@@ -67,7 +67,7 @@ flowchart LR
 
 `Detection` carries one geolocation from [`resolve_threads`](../backend/app/services/tweet_ingest/resolve.py) to [`detection.persist_detections`](../backend/app/services/detection.py). The public analyst guide lives at [`/import`](../frontend/src/app/import/page.tsx) (`#bot`, `#paste`, `#archive`; `/bot` and `/archive` redirect there).
 
-**Module layout.** [`tweet_ingest/`](../backend/app/services/tweet_ingest) separates pure modules (`records`, `extract`, `stitch`, `resolve`, `urls`) from I/O modules (`syndication`, `bluesky`, `chase/`, `acquire`, `archive`, `archive_zip`, `retry`). AT Protocol HTTP calls live in [`services/bluesky_api.py`](../backend/app/services/bluesky_api.py) next to [`services/x_api.py`](../backend/app/services/x_api.py). [`test_ingest_boundaries.py`](../backend/tests/test_ingest_boundaries.py) ensures no pure module imports `syndication` or `bluesky` and only `acquire` imports `chase/`.
+**Module layout.** [`tweet_ingest/`](../backend/app/services/tweet_ingest) separates pure modules (`records`, `extract`, `stitch`, `resolve`, `urls`) from I/O modules (`x_post`, `bluesky`, `chase/`, `acquire`, `archive`, `archive_zip`, `http`, `retry`). AT Protocol HTTP calls live in [`services/bluesky_api.py`](../backend/app/services/bluesky_api.py) next to [`services/x_api.py`](../backend/app/services/x_api.py). [`test_ingest_boundaries.py`](../backend/tests/test_ingest_boundaries.py) ensures no pure module imports `x_post` or `bluesky` and only `acquire` imports `chase/`.
 
 ## The contract
 
@@ -80,7 +80,7 @@ Every derived field is accurate or empty. A field fills only from an explicit si
 
 | Code | Raised when |
 |---|---|
-| `post_unreadable` | X syndication returns no readable body (deleted, protected, age-restricted, or withheld). |
+| `post_unreadable` | X serves the post to nobody (deleted, protected, suspended, or withheld). |
 | `coords_missing` | Analyst's own text contains no coordinate. |
 | `coords_invalid` | Coordinate-shaped string falls outside valid lat/lng bounds. |
 | `thread_truncated` | No coordinate found and [acquisition](#what-acquisition-reads) stopped early (replaces `coords_missing`). |
@@ -108,6 +108,7 @@ Every derived field is accurate or empty. A field fills only from an explicit si
 
 Live entries share [`acquire.py`](../backend/app/services/tweet_ingest/acquire.py), strictly bounded to same-author posts:
 
+- **X reads:** [`x_post.py`](../backend/app/services/tweet_ingest/x_post.py) reads each X post through the X API post lookup with the app's bearer token (`X_BOT_BEARER_TOKEN`). X bills each post, media object, and author that a read returns. A read is cached for one hour. A reply names its parent only when the same author wrote it, so acquisition never reads another author's parent.
 - **One hop:** A post with content (text beyond mentions, media, or a quote) reads itself plus at most the same-author parent it replies to.
 - **Bare-tag climb:** A reply containing only mentions and whitespace climbs same-author parents, joining each post into the thread until the first parent matching `scan_coords` on expanded text (including Google Maps links and invalid coordinates).
 - **Footage above coordinate:** If the coordinate parent lacks media and a fetch remains, acquisition checks one more same-author parent and joins it only when it carries media and no coordinate of its own.
@@ -115,11 +116,11 @@ Live entries share [`acquire.py`](../backend/app/services/tweet_ingest/acquire.p
 
 ### The chase
 
-[`chase_thread`](../backend/app/services/tweet_ingest/chase/__init__.py) spends at most one fetch per thread: an unresolved quote by status ID first, else the sole footage candidate URL. Already-embedded quotes and ambiguous threads chase nothing. A chased post by the thread's own author is a cross-reference, not footage.
+[`chase_thread`](../backend/app/services/tweet_ingest/chase/__init__.py) spends at most one fetch per thread: the thread's quote by status ID first, else the sole footage candidate URL. A quote joined in the archive, two distinct quotes, and ambiguous threads chase nothing. A chased post by the thread's own author is a cross-reference, not footage.
 
 | Target | Chaser | Fills |
 |---|---|---|
-| X status | [`syndication.py`](../backend/app/services/tweet_ingest/syndication.py) | Author, post date, media |
+| X status | [`x_post.py`](../backend/app/services/tweet_ingest/x_post.py) | Author, post date, media |
 | Bluesky post (`bsky.app/profile/<actor>/post/<rkey>`) | [`chase/bluesky.py`](../backend/app/services/tweet_ingest/chase/bluesky.py) | Author, post date, images (`cdn.bsky.app`) and allowlisted PDS video blobs |
 | Public `t.me/<channel>/<id>` | [`chase/telegram.py`](../backend/app/services/tweet_ingest/chase/telegram.py) | Post date and media (sensitive posts return date only) |
 | TikTok post (`/video/<id>`, `/photo/<id>`) or short link (`vm.tiktok.com`, `vt.tiktok.com`, `tiktok.com/t/`) | [`chase/tiktok.py`](../backend/app/services/tweet_ingest/chase/tiktok.py) (reads redirect without following non-post targets) | Post date plus video or photo images (never audio) |
@@ -307,7 +308,7 @@ The bot layers mention delivery and capped replies onto the shared engine. Manag
 
 - **Two deliveries, one table:** `POST /webhooks/x` (HMAC-verified in [`routers/webhooks.py`](../backend/app/routers/webhooks.py)) and the worker's daily 12:00 UTC paid catch-up ([`bot_catch_up_cursor`](../backend/app/models/bot_mention.py), when `X_BOT_BEARER_TOKEN` and `X_BOT_USER_ID` are set) both insert into [`bot_mentions`](../backend/app/models/bot_mention.py) via `enqueue_mentions` (`ON CONFLICT (mention_post_id) DO NOTHING`). Pre-queue filtering drops the bot's own posts and replies to the bot whose only `@ViditBot` sits in X's prefix. With `X_WEBHOOK_ENABLED=true`, fresh catch-up inserts log a `webhook gap` warning to stderr.
 - **Queue draining and ledger:** `bot.drain_mentions` claims rows via [`row_locks.claim_retryable_job`](../backend/app/services/row_locks.py) (`FOR UPDATE SKIP LOCKED`, 1 h stale window, 3 attempts). Finished rows clear `payload` and remain as the dedup and reply-cap ledger (`done` with outcome `created`, `updated`, `skipped`, `inherited`, `no_account`, `no_detection`, or `failed`). Unlinked handles ledger `no_account` silently.
-- **Inherited-tag suppression:** Any `@ViditBot` past a reply's leading mention run (including `.@ViditBot`) is explicit. If `@ViditBot` sits only inside the leading run, the bot checks the parent via syndication: if the parent mentions the bot or is unreadable, the mention ledgers `inherited` silently; otherwise it runs as a typed tag (preserving bare `@ViditBot` replies under coordinate threads).
+- **Inherited-tag suppression:** Any `@ViditBot` past a reply's leading mention run (including `.@ViditBot`) is explicit. If `@ViditBot` sits only inside the leading run, the bot reads the parent: if the parent mentions the bot or X serves it to nobody (deleted, protected, withheld), the mention ledgers `inherited` silently; otherwise it runs as a typed tag (preserving bare `@ViditBot` replies under coordinate threads). A parent read that fails upstream re-queues the mention within the attempt budget.
 - **Replies:** Success replies end with the event URL (every bot reply answers a tagging post, which X bills as a summoned reply at one rate with or without a URL). Each URL counts as 23 weighted characters toward X's 280-character cap, and overflow drops warning lines before the link. Replies stay unique per event or mention (avoiding 403 duplicate rejections) and capped by `BOT_MAX_REPLIES_PER_HOUR` (default 40) and `BOT_MAX_REPLIES_PER_AUTHOR_PER_HOUR` (default 10) seeded from the ledger. Exceeding a cap skips only the reply.
 
 | Outcome | Bot reply | Condition |

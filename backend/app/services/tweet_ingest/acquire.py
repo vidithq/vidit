@@ -1,4 +1,4 @@
-"""The live acquisition: a post and the same author's posts above it, read through syndication."""
+"""The live acquisition: a post and the same author's posts above it, read through the X API."""
 
 from __future__ import annotations
 
@@ -11,55 +11,28 @@ from .bluesky import fetch_bluesky_thread, post_view_to_record
 from .chase import chase_thread
 from .errors import InvalidTweetUrl, TweetFetchFailed, TweetNotAccessible
 from .extract import is_mentions_only, scan_coords
-from .records import SourcePost, TweetRecord, expand_shortlinks
+from .records import TweetRecord, expand_shortlinks
 from .resolve import COORDS_MISSING, THREAD_TRUNCATED, Resolution, resolve_threads
-from .syndication import extract_media, extract_source_links, fetch_syndication, source_post
 from .urls import normalise_tweet_url, parse_bluesky_post_url
-
-
-def _quoted_status_id(body: dict[str, Any]) -> str | None:
-    qt = body.get("quoted_tweet")
-    tweet_id = qt.get("id_str") if isinstance(qt, dict) else None
-    return tweet_id if isinstance(tweet_id, str) and tweet_id else None
-
-
-def _quoted_record(body: dict[str, Any]) -> SourcePost | None:
-    """The inline quoted post (the body embeds it, no extra fetch)."""
-    qt = body.get("quoted_tweet")
-    tweet_id = _quoted_status_id(body)
-    if not isinstance(qt, dict) or tweet_id is None:
-        return None
-    return source_post(qt, tweet_id)
+from .x_post import fetch_post
 
 
 def record_by_id(tweet_id: str, *, handle: str, client: httpx.Client | None = None) -> TweetRecord:
-    """The post ``tweet_id`` read through syndication; raises what ``fetch_syndication`` raises.
+    """The post ``tweet_id`` read through the X API; raises what ``fetch_post`` raises.
 
     ``handle`` is a fallback: the response's screen name wins (authoritative, and the only
-    source for a ``/i/web/status/<id>`` URL).
+    source for a ``/i/web/status/<id>`` URL). A quote stays an id for the chase to resolve.
     """
-    body = fetch_syndication(tweet_id, client=client)
-
-    author = handle
-    user = body.get("user")
-    if isinstance(user, dict):
-        screen_name = user.get("screen_name")
-        if isinstance(screen_name, str) and screen_name:
-            author = screen_name
-
-    text = body.get("text")
-    created_at = body.get("created_at")
-    in_reply_to_status = body.get("in_reply_to_status_id_str")
+    post = fetch_post(tweet_id, client=client)
     return TweetRecord(
         tweet_id=tweet_id,
-        handle=author,
-        text=text if isinstance(text, str) else "",
-        created_at=created_at if isinstance(created_at, str) else "",
-        media=list(extract_media(body, origin="op")),
-        in_reply_to_status_id=(in_reply_to_status if isinstance(in_reply_to_status, str) else None),
-        quoted=_quoted_record(body),
-        quoted_status_id=_quoted_status_id(body),
-        external_sources=extract_source_links(body),
+        handle=post.author or handle,
+        text=post.text,
+        created_at=post.created_at,
+        media=post.parsed_media("op"),
+        in_reply_to_status_id=post.own_parent_id,
+        quoted_status_id=post.quoted_id,
+        external_sources=list(post.links),
     )
 
 
@@ -97,7 +70,7 @@ def _self_reply_parent(
 
 
 # Parent fetches a bare tag may spend: the source reply, the coordinate post, and the footage
-# post above it. It bounds the shared syndication budget.
+# post above it. It bounds the billed reads one tag can spend.
 _BARE_TAG_MAX_CLIMB = 3
 
 
@@ -179,7 +152,7 @@ def acquire_thread(
 ) -> AcquiredThread:
     """The post ``tweet_id`` plus the same author's posts above it, chased.
 
-    The post itself raises what ``fetch_syndication`` raises; the rest is fail-soft.
+    The post itself raises what ``fetch_post`` raises; the rest is fail-soft.
     """
     return acquire_from_post(record_by_id(tweet_id, handle=handle, client=client), client=client)
 

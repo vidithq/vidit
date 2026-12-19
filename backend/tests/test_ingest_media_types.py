@@ -18,8 +18,7 @@ from app.services.tweet_ingest.records import (
     VIDEO_CONTENT_TYPE,
     ParsedMedia,
 )
-from app.services.tweet_ingest.syndication import extract_media
-from tests._fixtures import write_archive_js
+from tests._fixtures import write_archive_js, x_photo, x_post_of, x_post_response
 
 
 def test_the_stored_type_follows_the_kind_and_nothing_else() -> None:
@@ -46,7 +45,7 @@ def test_png_bytes_land_as_the_one_photo_format() -> None:
             assert image.format == "JPEG"
 
 
-def test_a_png_reads_the_same_off_the_export_and_off_syndication(tmp_path: Path) -> None:
+def test_a_png_reads_the_same_off_the_export_and_off_the_x_api(tmp_path: Path) -> None:
     """The same PNG gets one stored type whichever entry read the post."""
     url = "https://pbs.twimg.com/media/SHOT.png"
     archive = tmp_path / "arc"
@@ -64,10 +63,10 @@ def test_a_png_reads_the_same_off_the_export_and_off_syndication(tmp_path: Path)
 
     [record] = read_tweets(archive, handle="ana")
     [from_export] = record.media
-    [from_syndication] = extract_media(
-        {"mediaDetails": [{"type": "photo", "media_url_https": url}]}
-    )
+    [from_api] = x_post_of(
+        x_post_response("7001", "ana", "shot", media=[x_photo(url)])
+    ).parsed_media("op")
 
-    assert from_export.content_type == from_syndication.content_type == PHOTO_CONTENT_TYPE
+    assert from_export.content_type == from_api.content_type == PHOTO_CONTENT_TYPE
     # The basename only names the file the backfill reads off disk.
     assert from_export.remote_url == "tweets_media/7001-SHOT.png"

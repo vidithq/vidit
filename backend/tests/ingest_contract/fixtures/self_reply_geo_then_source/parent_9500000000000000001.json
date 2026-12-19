@@ -1,12 +1,21 @@
 {
-  "id_str": "9500000000000000001",
-  "created_at": "2026-04-05T08:30:00.000Z",
-  "user": { "screen_name": "relay_swift" },
-  "text": "Strike on the warehouse yard\n47.834100, 35.139900",
-  "mediaDetails": [
+  "data": [
     {
-      "type": "photo",
-      "media_url_https": "https://pbs.twimg.com/media/FAKEOP12.jpg"
+      "id": "9500000000000000001",
+      "text": "Strike on the warehouse yard\n47.834100, 35.139900",
+      "author_id": "uid-relay_swift",
+      "created_at": "2026-04-05T08:30:00.000Z",
+      "attachments": { "media_keys": ["9500000000000000001_0"] }
     }
-  ]
+  ],
+  "includes": {
+    "media": [
+      {
+        "media_key": "9500000000000000001_0",
+        "type": "photo",
+        "url": "https://pbs.twimg.com/media/FAKEOP12.jpg"
+      }
+    ],
+    "users": [{"id": "uid-relay_swift", "name": "relay_swift", "username": "relay_swift"}]
+  }
 }

@@ -39,9 +39,9 @@ def _imported_siblings(path: Path) -> set[str]:
 
 @pytest.mark.parametrize("module", PURE_MODULES)
 def test_a_pure_module_never_imports_the_fetch(module: str) -> None:
-    """No pure module imports ``syndication`` or ``bluesky``, the upstream I/O."""
+    """No pure module imports ``x_post`` or ``bluesky``, the upstream I/O."""
     imported = _imported_siblings(PACKAGE / f"{module}.py")
-    assert "syndication" not in imported
+    assert "x_post" not in imported
     assert "bluesky" not in imported
 
 

@@ -15,7 +15,7 @@ from app.services.tweet_ingest import (
     SOURCE_MISSING,
     Detection,
 )
-from app.services.tweet_ingest.records import SourceLink, SourcePost, TweetRecord
+from app.services.tweet_ingest.records import ParsedMedia, SourceLink, SourcePost, TweetRecord
 from app.services.tweet_ingest.resolve import (
     LinkSource,
     Resolution,
@@ -23,7 +23,6 @@ from app.services.tweet_ingest.resolve import (
     resolve_threads,
     split_media,
 )
-from app.services.tweet_ingest.syndication import ParsedMedia
 from app.services.tweet_ingest.urls import ContextHost, context_host, x_status_posted_at
 from tests._fixtures import single_detection
 from tests._fixtures import tweet_record as _rec

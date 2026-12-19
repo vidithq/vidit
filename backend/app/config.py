@@ -114,8 +114,9 @@ class Settings(BaseSettings):
     # promotes nobody.
     admin_emails: str = ""
 
-    # X bot (docs/ingestion.md). Reading mentions needs the bearer token and the
-    # bot's numeric user id (stored to skip a lookup per run); both empty means
+    # X API (docs/ingestion.md). Every read of an X post needs the app's bearer
+    # token; empty means no X post can be imported. Reading mentions also needs
+    # the bot's numeric user id (stored to skip a lookup per run); empty means
     # the worker skips the catch-up. Replies need all four OAuth 1.0a credentials;
     # empty means mentions are processed but nothing is posted.
     x_bot_bearer_token: str = ""
@@ -254,11 +255,9 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def _validate_x_bot_config(self) -> "Settings":
-        read_pair = (self.x_bot_bearer_token, self.x_bot_user_id)
-        if any(read_pair) and not all(read_pair):
+        if self.x_bot_user_id and not self.x_bot_bearer_token:
             raise ValueError(
-                "X_BOT_BEARER_TOKEN and X_BOT_USER_ID must be set together; "
-                "refusing a half-configured mentions read."
+                "X_BOT_USER_ID needs X_BOT_BEARER_TOKEN; refusing a half-configured mentions read."
             )
         write_creds = (
             self.x_api_consumer_key,

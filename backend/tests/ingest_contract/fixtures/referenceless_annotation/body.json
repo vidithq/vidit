@@ -1,16 +1,26 @@
 {
-  "id_str": "8700000000000000001",
-  "created_at": "2026-03-07T08:05:00.000Z",
-  "user": { "screen_name": "confirm_ibis" },
-  "text": "Geolocated to 50.004500, 36.231200 south of the bridge",
-  "mediaDetails": [
+  "data": [
     {
-      "type": "photo",
-      "media_url_https": "https://pbs.twimg.com/media/FAKEOP7A.jpg"
-    },
-    {
-      "type": "photo",
-      "media_url_https": "https://pbs.twimg.com/media/FAKEOP7B.jpg"
+      "id": "8700000000000000001",
+      "text": "Geolocated to 50.004500, 36.231200 south of the bridge",
+      "author_id": "uid-confirm_ibis",
+      "created_at": "2026-03-07T08:05:00.000Z",
+      "attachments": { "media_keys": ["8700000000000000001_0", "8700000000000000001_1"] }
     }
-  ]
+  ],
+  "includes": {
+    "media": [
+      {
+        "media_key": "8700000000000000001_0",
+        "type": "photo",
+        "url": "https://pbs.twimg.com/media/FAKEOP7A.jpg"
+      },
+      {
+        "media_key": "8700000000000000001_1",
+        "type": "photo",
+        "url": "https://pbs.twimg.com/media/FAKEOP7B.jpg"
+      }
+    ],
+    "users": [{"id": "uid-confirm_ibis", "name": "confirm_ibis", "username": "confirm_ibis"}]
+  }
 }

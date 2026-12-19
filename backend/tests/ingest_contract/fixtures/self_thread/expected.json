@@ -29,10 +29,10 @@
   ],
   "paths": {
     "bot": {
-      "skip": "Archive-only shape: the fixture holds raw export entries, not a syndication body, so there is no live post for this entry to be pointed at."
+      "skip": "Archive-only shape: the fixture holds raw export entries, not a lookup response, so there is no live post for this entry to be pointed at."
     },
     "paste": {
-      "skip": "Archive-only shape: the fixture holds raw export entries, not a syndication body, so there is no live post for this entry to be pointed at."
+      "skip": "Archive-only shape: the fixture holds raw export entries, not a lookup response, so there is no live post for this entry to be pointed at."
     }
   }
 }

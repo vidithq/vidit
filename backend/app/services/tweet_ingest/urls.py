@@ -291,7 +291,7 @@ def normalise_tweet_url(raw: str) -> NormalisedTweetUrl:
 
     Accepts ``x.com`` / ``twitter.com`` (with or without ``www.``), drops query
     and fragment. Anything else raises ``InvalidTweetUrl``. The handle's
-    existence is not checked (the syndication 404 becomes ``TweetNotAccessible``).
+    existence is not checked (a post X does not serve becomes ``TweetNotAccessible``).
     """
     status = _parse_x_status(raw)
     if status is None:

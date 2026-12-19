@@ -15,7 +15,7 @@ import secrets
 import threading
 import uuid
 import zipfile
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Sequence
 from datetime import UTC, date, datetime, time, timedelta
 from io import BytesIO
 from pathlib import Path
@@ -58,8 +58,9 @@ from app.models.tag import Tag
 from app.models.user import User
 from app.services.sanitize import html_from_text, html_text
 from app.services.storage import get_storage
-from app.services.tweet_ingest import Detection, resolve_threads
+from app.services.tweet_ingest import Detection, resolve_threads, x_post
 from app.services.tweet_ingest.records import TweetRecord
+from app.services.tweet_ingest.x_post import XPost
 
 # Shared by every module; the root conftest clears its cookie jar around each test.
 client = TestClient(app)
@@ -413,18 +414,97 @@ def mock_http_client_factory(
 _HTTPX_CLIENT = httpx.Client
 
 
-def syndication_client(
-    bodies: dict[str, dict[str, Any]],
+NOT_FOUND_PROBLEM = "https://api.x.com/2/problems/resource-not-found"
+NOT_AUTHORIZED_PROBLEM = "https://api.x.com/2/problems/not-authorized-for-resource"
+
+
+def x_api_problem(post_id: str, problem: str = NOT_FOUND_PROBLEM) -> dict[str, Any]:
+    """The 200 body the X API answers for a post it serves to nobody."""
+    return {
+        "errors": [
+            {"resource_id": post_id, "resource_type": "tweet", "type": problem, "title": "Error"}
+        ]
+    }
+
+
+def x_photo(url: str) -> dict[str, Any]:
+    return {"type": "photo", "url": url}
+
+
+def x_video(mp4_url: str) -> dict[str, Any]:
+    variant = {"content_type": "video/mp4", "bit_rate": 2176000, "url": mp4_url}
+    return {"type": "video", "variants": [variant]}
+
+
+def x_post_response(
+    post_id: str,
+    author: str,
+    text: str,
+    *,
+    created_at: str = "2026-03-11T12:00:00.000Z",
+    reply_to: str | None = None,
+    reply_to_author: str | None = None,
+    quoted_url: str | None = None,
+    links: Sequence[dict[str, str]] = (),
+    media: Sequence[dict[str, Any]] = (),
+) -> dict[str, Any]:
+    """The X API lookup response for one post.
+
+    ``reply_to`` is the parent's id and ``reply_to_author`` its author (the post's own when
+    omitted). ``quoted_url`` is the quoted post's permalink, which X lists among the links.
+    ``links`` are URL entities (``url``, ``expanded_url``); ``media`` are media objects
+    (:func:`x_photo`, :func:`x_video`).
+    """
+    author_id = f"uid-{author.lower()}"
+    post: dict[str, Any] = {
+        "id": post_id,
+        "author_id": author_id,
+        "created_at": created_at,
+        "text": text,
+    }
+    referenced: list[dict[str, str]] = []
+    urls = list(links)
+    if reply_to is not None:
+        referenced.append({"type": "replied_to", "id": reply_to})
+        post["in_reply_to_user_id"] = f"uid-{(reply_to_author or author).lower()}"
+    if quoted_url is not None:
+        referenced.append({"type": "quoted", "id": quoted_url.rsplit("/", 1)[-1]})
+        urls.append({"url": "https://t.co/quoted", "expanded_url": quoted_url})
+    if referenced:
+        post["referenced_tweets"] = referenced
+    if urls:
+        post["entities"] = {"urls": urls}
+    keyed = [{"media_key": f"{post_id}_{index}", **item} for index, item in enumerate(media)]
+    if keyed:
+        post["attachments"] = {"media_keys": [item["media_key"] for item in keyed]}
+    users = [{"id": author_id, "name": author, "username": author}]
+    return {"data": [post], "includes": {"media": keyed, "users": users}}
+
+
+def x_posts(*responses: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """Lookup responses keyed by post id, the form :func:`ingest_client` serves."""
+    return {response["data"][0]["id"]: response for response in responses}
+
+
+def x_post_of(response: dict[str, Any]) -> XPost:
+    """The post a read answered with ``response`` returns."""
+    post = response["data"][0]
+    return x_post._map_post(post["id"], post, response.get("includes") or {})
+
+
+def ingest_client(
+    posts: dict[str, dict[str, Any]],
     route: Callable[[httpx.Request], httpx.Response | None] | None = None,
 ) -> httpx.Client:
-    """A syndication transport serving ``bodies`` by post id, 404 elsewhere; ``route`` answers
-    first when it returns a response."""
+    """An X API transport serving the lookup responses ``posts`` by id, X's not-found answer
+    elsewhere; ``route`` answers first when it returns a response."""
 
     def handler(req: httpx.Request) -> httpx.Response:
         if route is not None and (answer := route(req)) is not None:
             return answer
-        body = bodies.get(req.url.params.get("id", ""))
-        return httpx.Response(200, json=body) if body is not None else httpx.Response(404)
+        post_id = req.url.params.get("ids", "")
+        body = posts.get(post_id)
+        return httpx.Response(200, json=body if body is not None else x_api_problem(post_id))
 
     return mock_http_client(handler)
 

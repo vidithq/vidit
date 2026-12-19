@@ -43,7 +43,7 @@ viewer_invite_pending  # set on EventRead by GET /events/{id}, read on the wire
 
 # Test-only helper
 # Called only from tests/, which the gate does not scan.
-_cache_clear  # services/tweet_ingest/syndication.py
+_cache_clear  # services/tweet_ingest/x_post.py
 
 # Starlette request-body cache, written by us, read by the framework
 # The body-size middleware caches the body onto ``request._body`` so Starlette

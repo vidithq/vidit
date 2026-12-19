@@ -1,7 +1,7 @@
 """The one retry schedule every ingest fetch shares, and what it is spent on.
 
 Covers the policy (attempts, which failures retry, ``Retry-After``) and the
-syndication read that runs it on a mock transport. The CDN stream and Telegram
+X post read that runs it on a mock transport. The CDN stream and Telegram
 embed callers are tested in ``test_archive`` and ``test_chase_telegram``.
 """
 
@@ -10,14 +10,14 @@ from __future__ import annotations
 import httpx
 import pytest
 
-from app.services.tweet_ingest import retry, syndication
+from app.services.tweet_ingest import retry, x_post
 from app.services.tweet_ingest.errors import (
     TweetFetchFailed,
     TweetNotAccessible,
     TweetUpstreamBusy,
     TweetUpstreamUnreachable,
 )
-from tests._fixtures import mock_http_client
+from tests._fixtures import mock_http_client, x_api_problem, x_post_response
 
 _TWEET_ID = "1657834636792287232"
 
@@ -54,7 +54,7 @@ def test_a_transient_failure_that_clears_answers_on_the_retry(retry_sleeps):
 
 @pytest.mark.parametrize(
     "failure",
-    [TweetNotAccessible("gone"), TweetFetchFailed("upstream returned __typename 'X'")],
+    [TweetNotAccessible("gone"), TweetFetchFailed("X API returned no post")],
 )
 def test_a_failure_a_retry_cannot_fix_is_raised_at_once(failure, retry_sleeps):
     """A deleted post or a drifted payload fails on the first attempt: a retry cannot change the answer."""
@@ -105,7 +105,7 @@ def test_retry_after_reads_the_delta_seconds_form_only(header, expected):
     assert retry.parse_retry_after(None) is None
 
 
-# ── The syndication read that runs it ─────────────────────────────────────
+# ── The X post read that runs it ──────────────────────────────────────────
 
 
 def _client(responses: list[httpx.Response]) -> tuple[httpx.Client, list[httpx.Request]]:
@@ -118,39 +118,38 @@ def _client(responses: list[httpx.Response]) -> tuple[httpx.Client, list[httpx.R
     return mock_http_client(handler), seen
 
 
-def test_a_throttled_syndication_read_retries_into_the_body(retry_sleeps):
+def _served(text: str = "hello") -> httpx.Response:
+    return httpx.Response(200, json=x_post_response(_TWEET_ID, "analyst", text))
+
+
+def test_a_throttled_post_read_retries_into_the_post(retry_sleeps):
     """A throttled first read is retried and the second serves the post."""
-    body = {"__typename": "Tweet", "id_str": _TWEET_ID, "text": "hello"}
-    client, seen = _client([httpx.Response(429), httpx.Response(200, json=body)])
+    client, seen = _client([httpx.Response(429), _served()])
     with client:
-        assert syndication.fetch_syndication(_TWEET_ID, client=client) == body
+        assert x_post.fetch_post(_TWEET_ID, client=client).text == "hello"
     assert len(seen) == 2
     assert retry_sleeps == [retry.BACKOFF_S[0]]
 
 
-def test_a_syndication_read_honours_the_retry_after_x_sends(retry_sleeps):
-    body = {"__typename": "Tweet", "id_str": _TWEET_ID}
-    client, _seen = _client(
-        [httpx.Response(429, headers={"Retry-After": "4"}), httpx.Response(200, json=body)]
-    )
+def test_a_post_read_honours_the_retry_after_x_sends(retry_sleeps):
+    client, _seen = _client([httpx.Response(429, headers={"Retry-After": "4"}), _served()])
     with client:
-        assert syndication.fetch_syndication(_TWEET_ID, client=client) == body
+        x_post.fetch_post(_TWEET_ID, client=client)
     assert retry_sleeps == [4.0]
 
 
-def test_a_deleted_post_costs_one_syndication_read(retry_sleeps):
-    client, seen = _client([httpx.Response(404)])
+def test_a_deleted_post_costs_one_read(retry_sleeps):
+    client, seen = _client([httpx.Response(200, json=x_api_problem(_TWEET_ID))])
     with client, pytest.raises(TweetNotAccessible):
-        syndication.fetch_syndication(_TWEET_ID, client=client)
+        x_post.fetch_post(_TWEET_ID, client=client)
     assert len(seen) == 1
     assert retry_sleeps == []
 
 
-def test_only_a_served_body_is_cached(retry_sleeps):
-    """The cache sits outside the retried round trip: the 429 caches nothing, and the won body is served next."""
-    body = {"__typename": "Tweet", "id_str": _TWEET_ID}
-    client, seen = _client([httpx.Response(429), httpx.Response(200, json=body)])
+def test_only_a_served_post_is_cached(retry_sleeps):
+    """The cache sits outside the retried round trip: the 429 caches nothing, and the won post is served next."""
+    client, seen = _client([httpx.Response(429), _served()])
     with client:
-        syndication.fetch_syndication(_TWEET_ID, client=client)
-        assert syndication.fetch_syndication(_TWEET_ID, client=client) == body
+        first = x_post.fetch_post(_TWEET_ID, client=client)
+        assert x_post.fetch_post(_TWEET_ID, client=client) == first
     assert len(seen) == 2

@@ -1,4 +1,4 @@
-"""Acquisition over canned syndication bodies (``MockTransport``, no network).
+"""Acquisition over canned X API responses (``MockTransport``, no network).
 
 Covers link extraction, the one-hop parent read, the bare-tag climb and the chase.
 What the acquired thread resolves to is pinned by ``tests/ingest_contract``.
@@ -16,11 +16,20 @@ from app.services.tweet_ingest import (
     acquire_thread,
     resolve_threads,
 )
-from app.services.tweet_ingest.records import ChaseResult, SourceLink, SourcePost
-from app.services.tweet_ingest.syndication import (
+from app.services.tweet_ingest.records import (
+    ChaseResult,
+    SourceLink,
+    SourcePost,
     extract_source_links,
 )
-from tests._fixtures import TELEGRAM_POST_URL, mock_http_client
+from tests._fixtures import (
+    TELEGRAM_POST_URL,
+    ingest_client,
+    x_photo,
+    x_post_response,
+    x_posts,
+    x_video,
+)
 
 
 def test_extract_source_links_expands_dedupes_skips_tco():
@@ -52,39 +61,24 @@ _COORD_TEXT = "POV: 57.567596, 39.935483"
 _EARLIER_COORD_TEXT = "Earlier: 48.012345, 37.802411"
 
 
-def _body(tweet_id: str, *, handle: str, text: str, reply_to: str | None = None) -> dict:
-    body: dict = {
-        "id_str": tweet_id,
-        "created_at": "2026-03-11T12:00:00.000Z",
-        "user": {"screen_name": handle},
-        "text": text,
-    }
-    if reply_to is not None:
-        body["in_reply_to_status_id_str"] = reply_to
-    return body
-
-
 def _client(
     bodies: dict[str, dict], seen: list[str] | None = None, *, down: frozenset[str] = frozenset()
 ) -> httpx.Client:
-    """A syndication transport serving ``bodies`` by tweet id, 503 for ``down``, 404 elsewhere."""
+    """An X API transport serving ``bodies`` by post id, 503 for ``down``, not found elsewhere."""
 
-    def handler(req: httpx.Request) -> httpx.Response:
-        tweet_id = req.url.params.get("id", "")
+    def route(req: httpx.Request) -> httpx.Response | None:
+        tweet_id = req.url.params.get("ids", "")
         if seen is not None:
             seen.append(tweet_id)
-        if tweet_id in down:
-            return httpx.Response(503)
-        body = bodies.get(tweet_id)
-        return httpx.Response(200, json=body) if body is not None else httpx.Response(404)
+        return httpx.Response(503) if tweet_id in down else None
 
-    return mock_http_client(handler)
+    return ingest_client(bodies, route)
 
 
 def test_acquire_thread_joins_the_same_authors_parent():
     bodies = {
-        _POST_ID: _body(_POST_ID, handle="analyst", text="Source: here", reply_to=_PARENT_ID),
-        _PARENT_ID: _body(_PARENT_ID, handle="analyst", text="48.123456, 37.654321"),
+        _POST_ID: x_post_response(_POST_ID, "analyst", "Source: here", reply_to=_PARENT_ID),
+        _PARENT_ID: x_post_response(_PARENT_ID, "analyst", "48.123456, 37.654321"),
     }
     with _client(bodies) as client:
         acquired = acquire_thread(_POST_ID, handle="analyst", client=client)
@@ -95,8 +89,8 @@ def test_acquire_thread_joins_the_same_authors_parent():
 def test_acquire_thread_joins_the_parent_whatever_case_the_caller_spelled():
     # The same-author guard runs on the screen names X answered with, not the caller's spelling.
     bodies = {
-        _POST_ID: _body(_POST_ID, handle="Analyst", text="reply", reply_to=_PARENT_ID),
-        _PARENT_ID: _body(_PARENT_ID, handle="Analyst", text="48.123456, 37.654321"),
+        _POST_ID: x_post_response(_POST_ID, "Analyst", "reply", reply_to=_PARENT_ID),
+        _PARENT_ID: x_post_response(_PARENT_ID, "Analyst", "48.123456, 37.654321"),
     }
     with _client(bodies) as client:
         acquired = acquire_thread(_POST_ID, handle="analyst", client=client)
@@ -106,9 +100,9 @@ def test_acquire_thread_joins_the_parent_whatever_case_the_caller_spelled():
 def test_acquire_thread_reads_one_hop_only():
     grandparent = "1940000000000000303"
     bodies = {
-        _POST_ID: _body(_POST_ID, handle="analyst", text="third", reply_to=_PARENT_ID),
-        _PARENT_ID: _body(_PARENT_ID, handle="analyst", text="second", reply_to=grandparent),
-        grandparent: _body(grandparent, handle="analyst", text="first"),
+        _POST_ID: x_post_response(_POST_ID, "analyst", "third", reply_to=_PARENT_ID),
+        _PARENT_ID: x_post_response(_PARENT_ID, "analyst", "second", reply_to=grandparent),
+        grandparent: x_post_response(grandparent, "analyst", "first"),
     }
     seen: list[str] = []
     with _client(bodies, seen) as client:
@@ -118,7 +112,7 @@ def test_acquire_thread_reads_one_hop_only():
 
 
 def test_acquire_thread_fetches_nothing_for_a_non_reply():
-    bodies = {_POST_ID: _body(_POST_ID, handle="analyst", text="standalone")}
+    bodies = {_POST_ID: x_post_response(_POST_ID, "analyst", "standalone")}
     seen: list[str] = []
     with _client(bodies, seen) as client:
         acquired = acquire_thread(_POST_ID, handle="analyst", client=client)
@@ -127,10 +121,16 @@ def test_acquire_thread_fetches_nothing_for_a_non_reply():
 
 
 def test_acquire_thread_drops_another_authors_parent():
-    # The guard runs on the fetched handle: syndication returns whoever really wrote it.
+    # The guard runs on the fetched handle: the X API returns whoever really wrote it.
     bodies = {
-        _POST_ID: _body(_POST_ID, handle="analyst", text="tagging this", reply_to=_PARENT_ID),
-        _PARENT_ID: _body(_PARENT_ID, handle="someone_else", text="48.123456, 37.654321"),
+        _POST_ID: x_post_response(
+            _POST_ID,
+            "analyst",
+            "tagging this",
+            reply_to=_PARENT_ID,
+            reply_to_author="someone_else",
+        ),
+        _PARENT_ID: x_post_response(_PARENT_ID, "someone_else", "48.123456, 37.654321"),
     }
     with _client(bodies) as client:
         acquired = acquire_thread(_POST_ID, handle="analyst", client=client)
@@ -139,7 +139,7 @@ def test_acquire_thread_drops_another_authors_parent():
 
 def test_acquire_thread_unreadable_parent_degrades_to_the_post_alone():
     # A deleted or protected parent leaves the post alone.
-    bodies = {_POST_ID: _body(_POST_ID, handle="analyst", text="reply", reply_to=_PARENT_ID)}
+    bodies = {_POST_ID: x_post_response(_POST_ID, "analyst", "reply", reply_to=_PARENT_ID)}
     with _client(bodies) as client:
         acquired = acquire_thread(_POST_ID, handle="analyst", client=client)
     assert [r.tweet_id for r in acquired.records] == [_POST_ID]
@@ -149,7 +149,7 @@ def test_acquire_thread_unreadable_parent_degrades_to_the_post_alone():
 
 
 def test_a_parent_x_will_not_serve_truncates_the_one_hop_read():
-    bodies = {_POST_ID: _body(_POST_ID, handle="analyst", text="reply", reply_to=_PARENT_ID)}
+    bodies = {_POST_ID: x_post_response(_POST_ID, "analyst", "reply", reply_to=_PARENT_ID)}
     with _client(bodies, down=frozenset({_PARENT_ID})) as client:
         acquired = acquire_thread(_POST_ID, handle="analyst", client=client)
     assert [r.tweet_id for r in acquired.records] == [_POST_ID]
@@ -158,7 +158,7 @@ def test_a_parent_x_will_not_serve_truncates_the_one_hop_read():
 
 
 def test_a_truncated_read_that_holds_a_coordinate_still_detects():
-    bodies = {_POST_ID: _body(_POST_ID, handle="analyst", text=_COORD_TEXT, reply_to=_PARENT_ID)}
+    bodies = {_POST_ID: x_post_response(_POST_ID, "analyst", _COORD_TEXT, reply_to=_PARENT_ID)}
     with _client(bodies, down=frozenset({_PARENT_ID})) as client:
         acquired = acquire_thread(_POST_ID, handle="analyst", client=client)
     assert acquired.truncated is True
@@ -179,19 +179,19 @@ def test_acquire_thread_raises_when_the_post_itself_is_unreadable():
 _CLIMB_IDS = [f"19400000000000005{n:02d}" for n in range(6)]
 
 
-def _photo() -> list[dict]:
-    """One photo entry in the shape ``extract_media`` reads."""
-    return [{"type": "photo", "media_url_https": "https://pbs.twimg.com/media/x.jpg"}]
+_PHOTO = [x_photo("https://pbs.twimg.com/media/x.jpg")]
 
 
-def _chain(*, texts: list[str], handle: str = "analyst") -> dict[str, dict]:
-    """Bodies for a reply chain: ``texts[0]`` is the tagged post, the last is the head."""
+def _chain(*, texts: list[str], extra: dict[int, dict] | None = None) -> dict[str, dict]:
+    """Posts for a reply chain: ``texts[0]`` is the tagged post, the last is the head.
+
+    ``extra`` gives a post, by its index, further ``x_post_response`` arguments.
+    """
     bodies: dict[str, dict] = {}
     for index, text in enumerate(texts):
         parent = _CLIMB_IDS[index + 1] if index + 1 < len(texts) else None
-        bodies[_CLIMB_IDS[index]] = _body(
-            _CLIMB_IDS[index], handle=handle, text=text, reply_to=parent
-        )
+        fields = {"text": text, "reply_to": parent, **(extra or {}).get(index, {})}
+        bodies[_CLIMB_IDS[index]] = x_post_response(_CLIMB_IDS[index], "analyst", **fields)
     return bodies
 
 
@@ -217,9 +217,9 @@ def test_the_climb_joins_the_footage_post_above_the_coordinate_post():
             f"2 | 2 {_COORD_TEXT}",
             "1 | 2 footage",
             "unrelated earlier post",
-        ]
+        ],
+        extra={2: {"media": _PHOTO}},
     )
-    bodies[_CLIMB_IDS[2]]["mediaDetails"] = _photo()
     seen: list[str] = []
     with _client(bodies, seen) as client:
         acquired = acquire_thread(_CLIMB_IDS[0], handle="analyst", client=client)
@@ -240,8 +240,9 @@ def test_the_climb_drops_a_post_above_that_carries_no_media():
 
 def test_a_coordinate_post_carrying_its_own_media_ends_the_read():
     # The coordinate post carries its own footage, so the fetch above it is not spent.
-    bodies = _chain(texts=["@viditbot", _COORD_TEXT, "the footage above"])
-    bodies[_CLIMB_IDS[1]]["mediaDetails"] = _photo()
+    bodies = _chain(
+        texts=["@viditbot", _COORD_TEXT, "the footage above"], extra={1: {"media": _PHOTO}}
+    )
     seen: list[str] = []
     with _client(bodies, seen) as client:
         acquired = acquire_thread(_CLIMB_IDS[0], handle="analyst", client=client)
@@ -251,8 +252,9 @@ def test_a_coordinate_post_carrying_its_own_media_ends_the_read():
 
 def test_serial_coordinate_posts_produce_one_detection():
     # A post above with a coordinate of its own is a separate geolocation, media or not.
-    bodies = _chain(texts=["@viditbot", _COORD_TEXT, _EARLIER_COORD_TEXT])
-    bodies[_CLIMB_IDS[2]]["mediaDetails"] = _photo()
+    bodies = _chain(
+        texts=["@viditbot", _COORD_TEXT, _EARLIER_COORD_TEXT], extra={2: {"media": _PHOTO}}
+    )
     with _client(bodies) as client:
         acquired = acquire_thread(_CLIMB_IDS[0], handle="analyst", client=client)
     assert [r.tweet_id for r in acquired.records] == [_CLIMB_IDS[1], _CLIMB_IDS[0]]
@@ -265,10 +267,11 @@ def test_a_coordinate_carried_only_by_a_maps_link_stops_the_climb():
     # A Google Maps ``@lat,lng`` link reaches the raw text as an opaque ``t.co`` token:
     # the climb scans the expanded text, as the resolution does.
     maps_url = "https://www.google.com/maps/@48.012345,37.802411,15z"
-    bodies = _chain(texts=["@viditbot", "Geolocated https://t.co/mapsLINK", _COORD_TEXT])
-    bodies[_CLIMB_IDS[1]]["entities"] = {
-        "urls": [{"url": "https://t.co/mapsLINK", "expanded_url": maps_url}]
-    }
+    link = {"url": "https://t.co/mapsLINK", "expanded_url": maps_url}
+    bodies = _chain(
+        texts=["@viditbot", "Geolocated https://t.co/mapsLINK", _COORD_TEXT],
+        extra={1: {"links": [link]}},
+    )
     with _client(bodies) as client:
         acquired = acquire_thread(_CLIMB_IDS[0], handle="analyst", client=client)
     assert [r.tweet_id for r in acquired.records] == [_CLIMB_IDS[1], _CLIMB_IDS[0]]
@@ -346,8 +349,10 @@ def test_a_footage_read_x_will_not_serve_leaves_the_detection_untouched():
 
 def test_the_cap_bounds_the_footage_read_too():
     # The footage read above the coordinate post counts against the same cap.
-    bodies = _chain(texts=["@viditbot", "one", "two", _COORD_TEXT, "the footage above"])
-    bodies[_CLIMB_IDS[4]]["mediaDetails"] = _photo()
+    bodies = _chain(
+        texts=["@viditbot", "one", "two", _COORD_TEXT, "the footage above"],
+        extra={4: {"media": _PHOTO}},
+    )
     seen: list[str] = []
     with _client(bodies, seen) as client:
         acquired = acquire_thread(_CLIMB_IDS[0], handle="analyst", client=client)
@@ -357,40 +362,44 @@ def test_the_cap_bounds_the_footage_read_too():
 
 def test_a_bare_tag_under_another_authors_post_acquires_the_tag_alone():
     # The same-author guard ends the climb and is the loop guard for a tag under the bot's reply.
-    bodies = _chain(texts=["@viditbot", _COORD_TEXT])
-    bodies[_CLIMB_IDS[1]]["user"]["screen_name"] = "someone_else"
-    with _client(bodies) as client:
+    tag = x_post_response(
+        _CLIMB_IDS[0],
+        "analyst",
+        "@viditbot",
+        reply_to=_CLIMB_IDS[1],
+        reply_to_author="someone_else",
+    )
+    bodies = x_posts(tag, x_post_response(_CLIMB_IDS[1], "someone_else", _COORD_TEXT))
+    seen: list[str] = []
+    with _client(bodies, seen) as client:
         acquired = acquire_thread(_CLIMB_IDS[0], handle="analyst", client=client)
     assert [r.tweet_id for r in acquired.records] == [_CLIMB_IDS[0]]
+    # The reply names its target's author, so the other author's post is never read.
+    assert seen == [_CLIMB_IDS[0]]
+
+
+_QUOTED_ID = "1940000000000000900"
 
 
 @pytest.mark.parametrize(
-    "content",
+    "content,chased",
     [
-        pytest.param({"text": "@viditbot geolocated below"}, id="text"),
-        pytest.param({"mediaDetails": _photo()}, id="media"),
+        pytest.param({"text": "@viditbot geolocated below"}, [], id="text"),
+        pytest.param({"media": _PHOTO}, [], id="media"),
         pytest.param(
-            {
-                "quoted_tweet": {
-                    "id_str": "1940000000000000900",
-                    "user": {"screen_name": "front_cam"},
-                    "text": "raw footage",
-                    "created_at": "2026-03-11T11:00:00.000Z",
-                }
-            },
-            id="quote",
+            {"quoted_url": f"https://x.com/front_cam/status/{_QUOTED_ID}"}, [_QUOTED_ID], id="quote"
         ),
     ],
 )
-def test_a_tag_carrying_content_of_its_own_reads_one_hop_only(content):
+def test_a_tag_carrying_content_of_its_own_reads_one_hop_only(content, chased):
     # Text, media or a quote beside the tag means the post is content, not a pointer.
-    bodies = _chain(texts=["@viditbot", "one", _COORD_TEXT])
-    bodies[_CLIMB_IDS[0]].update(content)
+    # A quote is an id on the post: the chase reads it once the thread is acquired.
+    bodies = _chain(texts=["@viditbot", "one", _COORD_TEXT], extra={0: content})
     seen: list[str] = []
     with _client(bodies, seen) as client:
         acquired = acquire_thread(_CLIMB_IDS[0], handle="analyst", client=client)
     assert [r.tweet_id for r in acquired.records] == [_CLIMB_IDS[1], _CLIMB_IDS[0]]
-    assert seen == [_CLIMB_IDS[0], _CLIMB_IDS[1]]
+    assert seen == [_CLIMB_IDS[0], _CLIMB_IDS[1], *chased]
 
 
 def test_a_dot_mention_tag_is_content_and_reads_one_hop_only():
@@ -408,27 +417,18 @@ _CHASED_ID = "1940000000000000401"
 
 
 def _linking_body(url: str, *, wrapper: str = "https://t.co/fakeLINK") -> dict:
-    body = _body(_POST_ID, handle="analyst", text=f"Geolocated 48.012345, 37.802411\n{wrapper}")
-    body["entities"] = {"urls": [{"url": wrapper, "expanded_url": url}]}
-    return body
+    return x_post_response(
+        _POST_ID,
+        "analyst",
+        f"Geolocated 48.012345, 37.802411\n{wrapper}",
+        links=[{"url": wrapper, "expanded_url": url}],
+    )
 
 
 def test_the_sole_x_status_candidate_is_chased_into_the_quote_slot():
-    chased = _body(_CHASED_ID, handle="front_cam", text="raw footage")
-    chased["mediaDetails"] = [
-        {
-            "type": "video",
-            "video_info": {
-                "variants": [
-                    {
-                        "bitrate": 2176000,
-                        "content_type": "video/mp4",
-                        "url": "https://video.twimg.com/v.mp4",
-                    }
-                ]
-            },
-        }
-    ]
+    chased = x_post_response(
+        _CHASED_ID, "front_cam", "raw footage", media=[x_video("https://video.twimg.com/v.mp4")]
+    )
     bodies = {
         _POST_ID: _linking_body(f"https://x.com/front_cam/status/{_CHASED_ID}"),
         _CHASED_ID: chased,
@@ -443,22 +443,20 @@ def test_the_sole_x_status_candidate_is_chased_into_the_quote_slot():
 
 def test_chasing_an_x_status_preserves_its_external_sources():
     maps_url = "https://www.google.com/maps/@48.123456,37.654321,15z"
-    chased = _body(_CHASED_ID, handle="front_cam", text="Geolocated https://t.co/chasedMAP")
-    chased["entities"] = {"urls": [{"url": "https://t.co/chasedMAP", "expanded_url": maps_url}]}
-    chased["mediaDetails"] = _photo()
-    op = _body(
-        _POST_ID,
-        handle="analyst",
-        text="Someone locate this https://t.co/fakeLINK",
+    chased = x_post_response(
+        _CHASED_ID,
+        "front_cam",
+        "Geolocated https://t.co/chasedMAP",
+        links=[{"url": "https://t.co/chasedMAP", "expanded_url": maps_url}],
+        media=_PHOTO,
     )
-    op["entities"] = {
-        "urls": [
-            {
-                "url": "https://t.co/fakeLINK",
-                "expanded_url": f"https://x.com/front_cam/status/{_CHASED_ID}",
-            }
-        ]
-    }
+    link = f"https://x.com/front_cam/status/{_CHASED_ID}"
+    op = x_post_response(
+        _POST_ID,
+        "analyst",
+        "Someone locate this https://t.co/fakeLINK",
+        links=[{"url": "https://t.co/fakeLINK", "expanded_url": link}],
+    )
     with _client({_POST_ID: op, _CHASED_ID: chased}) as client:
         acquired = acquire_thread(_POST_ID, handle="analyst", client=client)
     [record] = acquired.records
@@ -480,7 +478,7 @@ def test_a_chased_status_that_turns_out_to_be_the_analysts_own_is_dropped():
     # The ``i/web`` form slips the URL-level own-handle skip; the chased screen name reveals it.
     bodies = {
         _POST_ID: _linking_body(f"https://x.com/i/web/status/{_CHASED_ID}"),
-        _CHASED_ID: _body(_CHASED_ID, handle="analyst", text="my earlier post"),
+        _CHASED_ID: x_post_response(_CHASED_ID, "analyst", "my earlier post"),
     }
     with _client(bodies) as client:
         acquired = acquire_thread(_POST_ID, handle="analyst", client=client)
@@ -532,7 +530,7 @@ def test_nothing_is_chased_when_the_candidates_are_ambiguous(monkeypatch):
 
     monkeypatch.setattr(telegram_mod, "chase", fail)
     body = _linking_body(TELEGRAM_POST_URL)
-    body["entities"]["urls"].append(
+    body["data"][0]["entities"]["urls"].append(
         {"url": "https://t.co/second", "expanded_url": "https://youtu.be/xyz"}
     )
     with _client({_POST_ID: body}) as client:

@@ -14,8 +14,14 @@ import pytest
 
 from app.models.event import STATUS_DRAFT, Event
 from app.services.tweet_ingest import REFUSAL_MESSAGES, WARNING_MESSAGES
-from app.services.tweet_ingest.syndication import _cache_clear
-from tests._fixtures import mock_http_client_factory
+from app.services.tweet_ingest.x_post import _cache_clear
+from tests._fixtures import (
+    NOT_AUTHORIZED_PROBLEM,
+    mock_http_client_factory,
+    x_api_problem,
+    x_post_response,
+    x_posts,
+)
 from tests.conftest import login_as
 from tests.events._helpers import client
 
@@ -33,53 +39,28 @@ OTHER_AUTHOR_PARENT_ID = "1940000000000000009"
 SOURCED_ID = "1940000000000000010"
 _TIKTOK = "https://www.tiktok.com/@war/video/7"
 
-BODIES: dict[str, dict] = {
-    COORD_ID: {
-        "id_str": COORD_ID,
-        "created_at": "2026-04-02T10:00:00.000Z",
-        "user": {"screen_name": HANDLE},
-        "text": "Strike on the depot\n48.123456, 37.654321",
-    },
-    NO_COORD_ID: {
-        "id_str": NO_COORD_ID,
-        "created_at": "2026-04-02T11:00:00.000Z",
-        "user": {"screen_name": HANDLE},
-        "text": "No coordinate here, just a thought",
-    },
-    MULTI_COORD_ID: {
-        "id_str": MULTI_COORD_ID,
-        "created_at": "2026-04-02T12:00:00.000Z",
-        "user": {"screen_name": HANDLE},
-        "text": "Two impacts\n48.123456, 37.654321\n49.223456, 38.754321",
-    },
+_COORD_TEXT = "Strike on the depot\n48.123456, 37.654321"
+
+POSTS = x_posts(
+    x_post_response(COORD_ID, HANDLE, _COORD_TEXT, created_at="2026-04-02T10:00:00.000Z"),
+    x_post_response(NO_COORD_ID, HANDLE, "No coordinate here, just a thought"),
+    x_post_response(
+        MULTI_COORD_ID, HANDLE, "Two impacts\n48.123456, 37.654321\n49.223456, 38.754321"
+    ),
     # A TikTok link whose embed serves nothing: stored link-only, no date, no footage.
-    SOURCED_ID: {
-        "id_str": SOURCED_ID,
-        "created_at": "2026-04-02T10:30:00.000Z",
-        "user": {"screen_name": HANDLE},
-        "text": "Strike on the depot\n48.123456, 37.654321\nSource: https://t.co/tk",
-        "entities": {"urls": [{"url": "https://t.co/tk", "expanded_url": _TIKTOK}]},
-    },
-    OTHER_AUTHOR_ID: {
-        "id_str": OTHER_AUTHOR_ID,
-        "created_at": "2026-04-02T13:00:00.000Z",
-        "user": {"screen_name": "someone_else"},
-        "text": "Strike on the depot\n48.123456, 37.654321",
-    },
-    OTHER_AUTHOR_REPLY_ID: {
-        "id_str": OTHER_AUTHOR_REPLY_ID,
-        "created_at": "2026-04-02T14:00:00.000Z",
-        "user": {"screen_name": "someone_else"},
-        "text": "Source below",
-        "in_reply_to_status_id_str": OTHER_AUTHOR_PARENT_ID,
-    },
-    OTHER_AUTHOR_PARENT_ID: {
-        "id_str": OTHER_AUTHOR_PARENT_ID,
-        "created_at": "2026-04-02T13:30:00.000Z",
-        "user": {"screen_name": "someone_else"},
-        "text": "Strike on the depot\n48.123456, 37.654321",
-    },
-}
+    x_post_response(
+        SOURCED_ID,
+        HANDLE,
+        f"{_COORD_TEXT}\nSource: https://t.co/tk",
+        created_at="2026-04-02T10:30:00.000Z",
+        links=[{"url": "https://t.co/tk", "expanded_url": _TIKTOK}],
+    ),
+    x_post_response(OTHER_AUTHOR_ID, "someone_else", _COORD_TEXT),
+    x_post_response(
+        OTHER_AUTHOR_REPLY_ID, "someone_else", "Source below", reply_to=OTHER_AUTHOR_PARENT_ID
+    ),
+    x_post_response(OTHER_AUTHOR_PARENT_ID, "someone_else", _COORD_TEXT),
+)
 
 
 def _url(tweet_id: str, handle: str = HANDLE) -> str:
@@ -87,21 +68,21 @@ def _url(tweet_id: str, handle: str = HANDLE) -> str:
 
 
 @pytest.fixture(autouse=True)
-def _mock_syndication(monkeypatch):
-    """Serve the fixture bodies, 404 elsewhere; yields the tweet ids asked for."""
+def _mock_x_api(monkeypatch):
+    """Serve the fixture bodies, X's not-found answer elsewhere; yields the post ids asked for."""
     asked: list[str] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
-        tweet_id = request.url.params.get("id", "")
+        tweet_id = request.url.params.get("ids", "")
         asked.append(tweet_id)
         if tweet_id == TOMBSTONE_ID:
-            return httpx.Response(200, json={"__typename": "TweetTombstone", "tombstone": {}})
+            return httpx.Response(200, json=x_api_problem(tweet_id, NOT_AUTHORIZED_PROBLEM))
         if tweet_id == BUSY_ID:
             return httpx.Response(429)
         if tweet_id == DRIFT_ID:
             return httpx.Response(200, json={})
-        body = BODIES.get(tweet_id)
-        return httpx.Response(200, json=body) if body is not None else httpx.Response(404)
+        body = POSTS.get(tweet_id)
+        return httpx.Response(200, json=body if body is not None else x_api_problem(tweet_id))
 
     monkeypatch.setattr(httpx, "Client", mock_http_client_factory(handler))
     return asked
@@ -208,7 +189,9 @@ def test_pasting_the_same_post_twice_never_duplicates_the_detection(db, linked_a
 def test_pasting_an_edited_post_overwrites_the_open_detection(db, linked_author, monkeypatch):
     first = _post(linked_author, COORD_ID)
     assert first.status_code == 200, first.text
-    monkeypatch.setitem(BODIES[COORD_ID], "text", "Strike on the fuel depot\n48.123456, 37.654321")
+    monkeypatch.setitem(
+        POSTS[COORD_ID]["data"][0], "text", "Strike on the fuel depot\n48.123456, 37.654321"
+    )
     _cache_clear()  # else the hour-long fetch cache answers with the old body
 
     response = _post(linked_author, COORD_ID)
@@ -231,23 +214,23 @@ def test_someone_elses_post_is_refused(db, linked_author):
     assert _detections(db, linked_author) == []
 
 
-def test_a_strangers_post_is_refused_before_the_parent_hop(db, linked_author, _mock_syndication):
+def test_a_strangers_post_is_refused_before_the_parent_hop(db, linked_author, _mock_x_api):
     """A stranger's thread must not drive the parent hop on the shared budget."""
     response = _post(linked_author, OTHER_AUTHOR_REPLY_ID, handle="someone_else")
 
     assert response.status_code == 400
     assert response.json()["detail"]["code"] == "not_your_post"
-    assert _mock_syndication == [OTHER_AUTHOR_REPLY_ID]  # the parent was never read
+    assert _mock_x_api == [OTHER_AUTHOR_REPLY_ID]  # the parent was never read
     assert _detections(db, linked_author) == []
 
 
-def test_an_account_with_no_linked_handle_is_refused_before_the_fetch(author, _mock_syndication):
+def test_an_account_with_no_linked_handle_is_refused_before_the_fetch(author, _mock_x_api):
     response = _post(author, COORD_ID)
 
     assert response.status_code == 400
     assert response.json()["detail"]["code"] == "not_your_post"
-    # No syndication call: an unlinked caller never spends the shared budget.
-    assert _mock_syndication == []
+    # No X read: an unlinked caller never spends a billed read.
+    assert _mock_x_api == []
 
 
 def test_a_url_that_names_no_post_is_a_400(linked_author):
@@ -261,7 +244,7 @@ def test_a_url_that_names_no_post_is_a_400(linked_author):
 
 
 def test_a_post_x_will_not_serve_is_a_404(linked_author):
-    """A ``TweetTombstone`` body is an actionable 404, not a 502 that pages an operator."""
+    """A post X serves to nobody is an actionable 404, not a 502 that pages an operator."""
     response = _post(linked_author, TOMBSTONE_ID)
 
     assert response.status_code == 404, response.text

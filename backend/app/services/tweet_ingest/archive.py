@@ -1,7 +1,7 @@
 """Acquire from an X "Download your data" archive: ``tweets.js`` to TweetRecords.
 
-The export carries the reply edges and media inline that syndication cannot
-expose, so ``stitch`` can rebuild self-threads. Only the copy-allowlisted
+The export carries every reply edge and the media inline, so ``stitch`` can
+rebuild self-threads without a fetch. Only the copy-allowlisted
 entries are read (see ``archive_zip``).
 """
 
@@ -20,9 +20,16 @@ from app.services.storage import safe_local_path
 
 from .errors import MediaTooLarge, TweetImportError, TweetNotAccessible
 from .extract import is_retweet
-from .records import ParsedMedia, SourcePost, TweetRecord
+from .http import raise_if_busy, upstream_unreachable
+from .records import (
+    MediaKind,
+    ParsedMedia,
+    SourcePost,
+    TweetRecord,
+    best_mp4_url,
+    extract_source_links,
+)
 from .retry import retrying
-from .syndication import extract_source_links, media_entry, raise_if_busy, upstream_unreachable
 from .urls import is_trusted_media_url
 
 # Byte cap on one remote-media fetch, streamed into memory: the upload ceilings
@@ -59,11 +66,32 @@ def _tweet_text(tweet: dict[str, Any]) -> str:
     return ""
 
 
+def media_entry(entry: Any) -> tuple[MediaKind, str] | None:
+    """One export media entry's kind and declared URL, ``None`` when unusable.
+
+    ``type`` plus ``media_url_https`` for a photo, ``video_info.variants`` for a
+    video or gif. An unknown type, a URL-less photo and a video with no mp4 read
+    as ``None``.
+    """
+    if not isinstance(entry, dict):
+        return None
+    if entry.get("type") == "photo":
+        url = entry.get("media_url_https")
+        return ("image", url) if isinstance(url, str) and url else None
+    if entry.get("type") not in ("video", "animated_gif"):
+        return None
+    info = entry.get("video_info")
+    mp4 = best_mp4_url(
+        info.get("variants") if isinstance(info, dict) else None, bitrate_key="bitrate"
+    )
+    return ("video", mp4) if mp4 is not None else None
+
+
 def _archive_media(tweet: dict[str, Any], tweet_id: str) -> list[ParsedMedia]:
     """Map a tweet's inline media to archive-relative ``ParsedMedia``.
 
     ``remote_url`` is the path ``tweets_media/<tweet_id>-<basename>``, the basename
-    being the last segment of the declared URL (``syndication.media_entry`` picks
+    being the last segment of the declared URL (:func:`media_entry` picks
     a video's highest-bitrate mp4, the one the export saved). It names the file
     only (the stored type is ``records.PHOTO_CONTENT_TYPE``); a missing file
     degrades to an empty fetch.

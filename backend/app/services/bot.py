@@ -39,7 +39,6 @@ from app.services.tweet_ingest import (
     REFUSAL_MESSAGES,
     WARNING_MESSAGES,
     ParsedMedia,
-    TweetImportError,
     TweetNotAccessible,
     acquire_thread,
     fetch_cdn_media,
@@ -231,16 +230,17 @@ class BotRunOutcome:
 
 
 def _parent_carries_tag(parent_id: str, handle: str, *, client: httpx.Client | None) -> bool:
-    """Whether the post ``parent_id`` mentions the bot, or cannot be read.
+    """Whether the post ``parent_id`` mentions the bot, or X serves it to nobody.
 
-    One free syndication read, only for a reply whose sole ``@ViditBot`` sits
-    in X's prefix (:func:`_tag_is_inherited`). An unreadable parent (deleted,
-    protected, withheld) answers ``True``: silence beats a spurious failure
-    reply on someone else's thread.
+    One billed post read, only for a reply whose sole ``@ViditBot`` sits
+    in X's prefix (:func:`_tag_is_inherited`). A parent X serves to nobody
+    (deleted, protected, withheld) answers ``True``: silence beats a spurious
+    failure reply on someone else's thread. A read that fails upstream raises,
+    so the drain re-queues the mention: an outage says nothing about the tag.
     """
     try:
         parent = record_by_id(parent_id, handle=handle, client=client)
-    except TweetImportError:
+    except TweetNotAccessible:
         return True
     return tags_bot(parent.text, settings.x_bot_handle, inherits_prefix=False)
 
@@ -392,7 +392,7 @@ def _process_mention(
     mention: Mention,
     *,
     owner: User | None,
-    syndication_client: httpx.Client | None,
+    ingest_client: httpx.Client | None,
     x_write_client: httpx.Client | None,
     reply_allowed: bool,
 ) -> tuple[BotMentionOutcome, int, str | None, str | None]:
@@ -405,7 +405,7 @@ def _process_mention(
             mention=mention,
             command=assist_cmd,
             owner=owner,
-            syndication_client=syndication_client,
+            ingest_client=ingest_client,
         )
         if run_id is not None:
             reply_id = _reply_within_budget(
@@ -431,7 +431,7 @@ def _process_mention(
         acquired = acquire_thread(
             mention.tweet_id,
             handle=mention.author_handle,
-            client=syndication_client,
+            client=ingest_client,
         )
     except TweetNotAccessible:
         # Deleted, protected, age-restricted or withheld posts (conflict footage
@@ -447,7 +447,7 @@ def _process_mention(
         return "no_detection", 0, None, resolution.reason
 
     def _fetch_media(parsed: ParsedMedia) -> tuple[bytes, str] | None:
-        return fetch_cdn_media(parsed, client=syndication_client)
+        return fetch_cdn_media(parsed, client=ingest_client)
 
     assembled = persist_detections(
         db,
@@ -522,7 +522,7 @@ def _process_claimed(
     row_id: uuid.UUID,
     mention: Mention,
     *,
-    syndication_client: httpx.Client | None,
+    ingest_client: httpx.Client | None,
     x_write_client: httpx.Client | None,
     budget: GestureBudget,
     outcome: BotRunOutcome,
@@ -534,7 +534,7 @@ def _process_claimed(
     created: int = 0
     reply_id: str | None = None
     verdict: BotMentionOutcome
-    if _tag_is_inherited(mention, client=syndication_client):
+    if _tag_is_inherited(mention, client=ingest_client):
         # Unanswered, since a failure reply would refuse a tag nobody made.
         verdict = "inherited"
     else:
@@ -545,7 +545,7 @@ def _process_claimed(
                 db,
                 mention,
                 owner=owner,
-                syndication_client=syndication_client,
+                ingest_client=ingest_client,
                 x_write_client=x_write_client,
                 reply_allowed=budget.reply_allowed(mention.author_handle),
             )
@@ -716,7 +716,7 @@ def _mention_from_payload(payload: dict | None) -> Mention | None:
 def drain_mentions(
     db: Session,
     *,
-    syndication_client: httpx.Client | None = None,
+    ingest_client: httpx.Client | None = None,
     x_write_client: httpx.Client | None = None,
 ) -> BotRunOutcome:
     """Process every claimable mention through the pipeline, oldest first.
@@ -729,7 +729,7 @@ def drain_mentions(
     outcome = BotRunOutcome()
     budget = GestureBudget.from_ledger(db)
     with ExitStack() as stack:
-        syn_client = syndication_client or stack.enter_context(
+        ingest_client = ingest_client or stack.enter_context(
             httpx.Client(timeout=20.0, follow_redirects=False)
         )
         write_client = x_write_client or stack.enter_context(httpx.Client(timeout=15.0))
@@ -747,7 +747,7 @@ def drain_mentions(
                     db,
                     row_id,
                     mention,
-                    syndication_client=syn_client,
+                    ingest_client=ingest_client,
                     x_write_client=write_client,
                     budget=budget,
                     outcome=outcome,

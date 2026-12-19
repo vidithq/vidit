@@ -5,13 +5,13 @@ fixed catalogue of geolocation-tweet typologies. Fixtures are fully synthetic: i
 handles, text, ids, and ``pbs.twimg.com`` / ``video.twimg.com`` shaped media URLs.
 
 ``fixtures/<typology>/body.json``
-    The syndication body of the geolocation tweet (for ``self_thread``, the raw X-export
+    The X API lookup response for the geolocation post (for ``self_thread``, the raw X-export
     tweet entries, since a self-thread only exists in an archive).
 ``fixtures/<typology>/expected.json``
     The fields the engine must produce: rounded coordinates, ``source_url`` /
     ``source_posted_at``, title, media roles by kind, ``occurred_date``.
 ``fixtures/<typology>/chased_<id>.json``
-    The syndication body of the source tweet chased via an X status link, when the
+    The lookup response for the source post chased via an X status link, when the
     typology has one.
 
 ``loader`` turns a fixture into a ``TweetRecord`` (unit path) or raw archive entries plus

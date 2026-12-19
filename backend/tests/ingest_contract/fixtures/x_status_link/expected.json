@@ -1,5 +1,5 @@
 {
-  "description": "An X status link, no quote in the syndication body. The sole candidate is chased through syndication on every entry: chased_8500000000000000002.json fills the source media (video), the source date, and the canonical source url. The OP photo is proof. The archive run with the chase off leaves the same source url with no date and no source media.",
+  "description": "An X status link, no quote on the post. The sole candidate is chased through the X API on every entry: chased_8500000000000000002.json fills the source media (video), the source date, and the canonical source url. The OP photo is proof. The archive run with the chase off leaves the same source url with no date and no source media.",
   "chased_status_id": "8500000000000000002",
   "coords": [
     [

@@ -246,6 +246,11 @@ def test_settings_accept(monkeypatch, env, field, value):
             id="negative-proxy-hops",
         ),
         pytest.param(
+            {"X_BOT_USER_ID": "1234567890"},
+            "X_BOT_USER_ID needs X_BOT_BEARER_TOKEN",
+            id="x-bot-user-id-without-bearer-token",
+        ),
+        pytest.param(
             {"BLUESKY_BOT_HANDLE": "bot.example.com"},
             "BLUESKY_BOT_HANDLE and BLUESKY_BOT_APP_PASSWORD must be set together",
             id="bluesky-handle-without-password",

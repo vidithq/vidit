@@ -21,9 +21,11 @@ from tests._fixtures import (
     bot_settings,
     clear_bot_state,
     client,
+    ingest_client,
     mentions_response,
-    syndication_client,
     write_client,
+    x_post_response,
+    x_posts,
 )
 
 WEBHOOK_PATH = "/api/v1/webhooks/x"
@@ -39,58 +41,30 @@ ANALYST_THREAD_ID = "1940000000000000005"
 BOT_POST_ID = "1940000000000000006"
 SOURCE_ID = "1940000000000000042"
 
-BODIES = {
-    COORD_ID: {
-        "id_str": COORD_ID,
-        "created_at": "2026-07-18T10:00:00.000Z",
-        "user": {"screen_name": HANDLE},
-        "text": (
-            "@viditbot\n"
-            "T: Strike near the bridge\n"
-            "C: 55.751200, 37.617600\n"
-            "S: https://t.co/src\n"
-            "Shadows match the morning light"
-        ),
-        "entities": {
-            "urls": [
-                {
-                    "url": "https://t.co/src",
-                    "expanded_url": f"https://x.com/warfootage/status/{SOURCE_ID}",
-                }
-            ]
-        },
-    },
-    SOURCE_ID: {
-        "id_str": SOURCE_ID,
-        "created_at": "2026-07-17T09:00:00.000Z",
-        "user": {"screen_name": "warfootage"},
-        "text": "original footage",
-    },
-    BARE_ID: {
-        "id_str": BARE_ID,
-        "created_at": "2026-07-18T11:00:00.000Z",
-        "user": {"screen_name": HANDLE},
-        "text": "@viditbot nothing to see here",
-    },
-    BARE2_ID: {
-        "id_str": BARE2_ID,
-        "created_at": "2026-07-18T12:00:00.000Z",
-        "user": {"screen_name": HANDLE},
-        "text": "@viditbot still nothing here",
-    },
-    BOT_THREAD_ID: {
-        "id_str": BOT_THREAD_ID,
-        "created_at": "2026-07-18T13:00:00.000Z",
-        "user": {"screen_name": HANDLE},
-        "text": "@viditbot thanks, that is the one",
-    },
-    ANALYST_THREAD_ID: {
-        "id_str": ANALYST_THREAD_ID,
-        "created_at": "2026-07-18T13:05:00.000Z",
-        "user": {"screen_name": HANDLE},
-        "text": "@other_analyst @viditbot agreed",
-    },
+_COORD_TEXT = (
+    "@viditbot\n"
+    "T: Strike near the bridge\n"
+    "C: 55.751200, 37.617600\n"
+    "S: https://t.co/src\n"
+    "Shadows match the morning light"
+)
+_SOURCE_LINK = {
+    "url": "https://t.co/src",
+    "expanded_url": f"https://x.com/warfootage/status/{SOURCE_ID}",
 }
+
+POSTS = x_posts(
+    x_post_response(
+        COORD_ID, HANDLE, _COORD_TEXT, created_at="2026-07-18T10:00:00.000Z", links=[_SOURCE_LINK]
+    ),
+    x_post_response(
+        SOURCE_ID, "warfootage", "original footage", created_at="2026-07-17T09:00:00.000Z"
+    ),
+    x_post_response(BARE_ID, HANDLE, "@viditbot nothing to see here"),
+    x_post_response(BARE2_ID, HANDLE, "@viditbot still nothing here"),
+    x_post_response(BOT_THREAD_ID, HANDLE, "@viditbot thanks, that is the one"),
+    x_post_response(ANALYST_THREAD_ID, HANDLE, "@other_analyst @viditbot agreed"),
+)
 
 
 # A post id no fixture body uses, for rows the drain must refuse.
@@ -114,7 +88,7 @@ def _tweet_create_event(
     return {
         "id_str": tweet_id,
         "user": {"id_str": author_id, "screen_name": handle},
-        "text": text if text is not None else BODIES[tweet_id]["text"],
+        "text": text if text is not None else POSTS[tweet_id]["data"][0]["text"],
         "entities": {"user_mentions": [{"id_str": BOT_USER_ID if mentions_bot else "424242"}]},
         **extra,
     }
@@ -144,8 +118,8 @@ def _queued_mentions(db) -> list[dict]:
 
 def _drain(db):
     posted: list[dict[str, object]] = []
-    with syndication_client(BODIES) as syn, write_client(posted, "888") as write:
-        outcome = drain_mentions(db, syndication_client=syn, x_write_client=write)
+    with ingest_client(POSTS) as syn, write_client(posted, "888") as write:
+        outcome = drain_mentions(db, ingest_client=syn, x_write_client=write)
     return outcome, posted
 
 
@@ -162,7 +136,7 @@ def linked_owner(make_user):
 @pytest.fixture(autouse=True)
 def _cleanup():
     yield
-    clear_bot_state(BODIES, unfinished=True)
+    clear_bot_state(POSTS, unfinished=True)
 
 
 # ── CRC challenge ──────────────────────────────────────────────────────────
@@ -288,12 +262,12 @@ def test_extended_tweet_full_text_wins_over_truncated_text(db):
         COORD_ID,
         text="@viditbot archive 55.751200, 37.6…",
         truncated=True,
-        extended_tweet={"full_text": BODIES[COORD_ID]["text"]},
+        extended_tweet={"full_text": _COORD_TEXT},
     )
     resp = _post_payload({"for_user_id": BOT_USER_ID, "tweet_create_events": [event]})
     assert resp.json() == {"queued": 1}
     (mention,) = _queued_mentions(db)
-    assert mention["text"] == BODIES[COORD_ID]["text"]
+    assert mention["text"] == _COORD_TEXT
 
 
 def test_tag_only_in_extended_entities_is_kept(db):
@@ -304,14 +278,14 @@ def test_tag_only_in_extended_entities_is_kept(db):
         mentions_bot=False,
         truncated=True,
         extended_tweet={
-            "full_text": BODIES[COORD_ID]["text"],
+            "full_text": _COORD_TEXT,
             "entities": {"user_mentions": [{"id_str": BOT_USER_ID}]},
         },
     )
     resp = _post_payload({"for_user_id": BOT_USER_ID, "tweet_create_events": [event]})
     assert resp.json() == {"queued": 1}
     (mention,) = _queued_mentions(db)
-    assert mention["text"] == BODIES[COORD_ID]["text"]
+    assert mention["text"] == _COORD_TEXT
 
 
 def test_delivery_over_batch_cap_is_truncated(db):
@@ -444,7 +418,7 @@ def test_webhook_then_catch_up_queues_nothing_new(db, linked_owner):
 
     def poll_handler(_req: httpx.Request) -> httpx.Response:
         return mentions_response(
-            [{"id": COORD_ID, "author_id": "u1", "text": BODIES[COORD_ID]["text"]}], {"u1": HANDLE}
+            [{"id": COORD_ID, "author_id": "u1", "text": _COORD_TEXT}], {"u1": HANDLE}
         )
 
     with httpx.Client(transport=httpx.MockTransport(poll_handler)) as read:

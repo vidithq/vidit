@@ -19,10 +19,10 @@ _PATH = "bot"
 def _resolution(typology: str) -> Resolution:
     """Run the bot's detection half over the typology's post, as if tagged there."""
     body = loader.load_body(typology)
-    with loader.syndication_client(typology) as client:
+    with loader.ingest_client(typology) as client:
         # Both mention producers lowercase the author handle.
-        handle = body["user"]["screen_name"].lower()
-        acquired = acquire_thread(body["id_str"], handle=handle, client=client)
+        handle = loader.author(body).lower()
+        acquired = acquire_thread(loader.post_id(body), handle=handle, client=client)
     return resolve_threads([acquired.records])
 
 

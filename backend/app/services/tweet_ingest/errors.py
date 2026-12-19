@@ -12,8 +12,7 @@ class InvalidTweetUrl(TweetImportError):
 
 
 class TweetNotAccessible(TweetImportError):
-    """Not readable without a login: the syndication 404 (gone, protected), or the
-    ``TweetTombstone`` body X sends with a 200 (age-restricted, withheld)."""
+    """The upstream serves the post to nobody: gone, protected, suspended or withheld."""
 
 
 class TweetFetchFailed(TweetImportError):
@@ -23,8 +22,7 @@ class TweetFetchFailed(TweetImportError):
 class TweetUpstreamBusy(TweetFetchFailed):
     """The upstream declined to serve for now: a 429 or a 5xx.
 
-    The unauthenticated syndication budget is shared, so throttling is expected. A subclass
-    of ``TweetFetchFailed`` so fail-soft callers keep degrading. ``retry_after`` is the
+    A subclass of ``TweetFetchFailed`` so fail-soft callers keep degrading. ``retry_after`` is the
     ``Retry-After`` delay in seconds, ``None`` when absent or a date.
     """
 

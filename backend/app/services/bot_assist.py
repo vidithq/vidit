@@ -196,7 +196,7 @@ def handle_assist_mention(
     mention: Mention,
     command: AssistBotCommand,
     owner: User | None,
-    syndication_client: httpx.Client | None,
+    ingest_client: httpx.Client | None,
 ) -> tuple[str | None, str | None]:
     """Execute a `@ViditBot geolocate` or `prove` command without publishing a public Source.
 
@@ -219,7 +219,7 @@ def handle_assist_mention(
         return None, str(exc)
 
     try:
-        post = _resolve_source_post(mention, client=syndication_client)
+        post = _resolve_source_post(mention, client=ingest_client)
     except TweetNotAccessible:
         return None, "Post could not be read (deleted, protected, or age-restricted)."
     if post is None:
@@ -229,7 +229,7 @@ def handle_assist_mention(
     if media_item is None:
         return None, "No photo or video found on the parent or quoted post."
 
-    fetched = fetch_cdn_media(media_item, client=syndication_client)
+    fetched = fetch_cdn_media(media_item, client=ingest_client)
     if fetched is None:
         return None, "Could not fetch media from the source post."
     raw_bytes, content_type = fetched

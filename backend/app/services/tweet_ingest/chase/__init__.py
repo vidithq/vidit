@@ -10,11 +10,12 @@ import httpx
 from app.services.storage import scrub_log
 
 from ..errors import TweetImportError
+from ..http import USER_AGENT, http_get
 from ..records import ChaseResult, ParsedMedia, SourcePost, TweetRecord
 from ..resolve import sole_candidate
 from ..retry import is_transient, retrying
-from ..syndication import USER_AGENT, fetch_syndication, http_get, source_post
 from ..urls import x_status_id
+from ..x_post import fetch_post, source_post
 from . import bluesky, telegram, tiktok
 
 logger = logging.getLogger(__name__)
@@ -51,12 +52,12 @@ def embed_result(target: str, posted_at: str | None, media: list[ParsedMedia]) -
 
 
 def _chase_x(target: str, *, client: httpx.Client | None = None) -> ChaseResult:
-    """The X status ``target`` (a bare id or a status URL) read through syndication."""
+    """The X status ``target`` (a bare id or a status URL) read through the X API."""
     # ``isdigit`` alone accepts any Unicode decimal digit, which X cannot read.
     status_id = target if target.isascii() and target.isdigit() else x_status_id(target)
     if status_id is None:
         return ChaseResult(outcome="no_target")
-    post = source_post(fetch_syndication(status_id, client=client), status_id)
+    post = source_post(fetch_post(status_id, client=client))
     if post is None:
         return ChaseResult(outcome="not_accessible")
     return ChaseResult(outcome="chased", post=post)
@@ -112,16 +113,19 @@ def chase_thread(
 ) -> list[TweetRecord]:
     """``records`` with the thread's one chase target resolved onto it.
 
-    The target is a quoted post id the records do not already carry (an export holds only
-    the id for a post outside it), else the thread's sole source candidate. A failed chase
-    leaves the records as they were, bar ``TweetRecord.chase_outcome`` on the declaring one.
+    The target is the one quoted post the records name without carrying it (a read holds
+    only its id), else the thread's sole source candidate. Two distinct quotes are ambiguous
+    and none is chased. A failed chase leaves the records as they were, bar
+    ``TweetRecord.chase_outcome`` on the declaring one.
     """
     if any(record.quoted is not None for record in records):
         return records
-    quoted_id = next(
-        (record.quoted_status_id for record in records if record.quoted_status_id is not None),
-        None,
-    )
+    quoted_ids = {
+        record.quoted_status_id for record in records if record.quoted_status_id is not None
+    }
+    if len(quoted_ids) > 1:
+        return records
+    quoted_id = next(iter(quoted_ids), None)
     target = quoted_id if quoted_id is not None else sole_candidate(records)
     if target is None:
         return records

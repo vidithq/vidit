@@ -1,0 +1,21 @@
+{
+  "data": [
+    {
+      "id": "8100000000000000002",
+      "text": "Column moving south at dawn",
+      "author_id": "uid-front_cam",
+      "created_at": "2026-02-28T18:40:00.000Z",
+      "attachments": { "media_keys": ["8100000000000000002_0"] }
+    }
+  ],
+  "includes": {
+    "media": [
+      {
+        "media_key": "8100000000000000002_0",
+        "type": "photo",
+        "url": "https://pbs.twimg.com/media/FAKEQT1.jpg"
+      }
+    ],
+    "users": [{"id": "uid-front_cam", "name": "front_cam", "username": "front_cam"}]
+  }
+}
