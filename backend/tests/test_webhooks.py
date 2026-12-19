@@ -21,8 +21,8 @@ from tests._fixtures import (
     bot_settings,
     clear_bot_state,
     client,
+    ingest_client,
     mentions_response,
-    syndication_client,
     write_client,
 )
 
@@ -144,8 +144,8 @@ def _queued_mentions(db) -> list[dict]:
 
 def _drain(db):
     posted: list[dict[str, object]] = []
-    with syndication_client(BODIES) as syn, write_client(posted, "888") as write:
-        outcome = drain_mentions(db, syndication_client=syn, x_write_client=write)
+    with ingest_client(BODIES) as syn, write_client(posted, "888") as write:
+        outcome = drain_mentions(db, ingest_client=syn, x_write_client=write)
     return outcome, posted
 
 

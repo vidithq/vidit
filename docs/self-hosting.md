@@ -189,8 +189,8 @@ In addition to the shared startup variables, `api` uses the variables below. Obj
 | `NOTIFICATION_EMAIL_DAILY_CAP_PER_USER` | No | `10` | Maximum notification emails per recipient in a trailing 24 hours. |
 | `NOTIFICATION_EMAIL_DAILY_CAP_PER_ACTOR` | No | `10` | Maximum notification emails queued by one actor's actions in a trailing 24 hours. |
 | `IMPORT_WORKER_ONCE` | No | Empty | Set to a non-empty value (for example `1`) to drain one pass and exit instead of polling continuously. |
-| `X_BOT_BEARER_TOKEN` | Optional | Empty | X app-only bearer token for daily 12:00 UTC mentions catch-up. Must be set together with `X_BOT_USER_ID`. |
-| `X_BOT_USER_ID` | Optional | Empty | Numeric X user ID of the bot account. Must be set together with `X_BOT_BEARER_TOKEN`. |
+| `X_BOT_BEARER_TOKEN` | Optional | Empty | X app-only bearer token. Every read of an X post uses it (paste import, link staging, archive chase, bot), and X bills each read. Empty means no X post can be imported. The daily 12:00 UTC mentions catch-up also needs `X_BOT_USER_ID`. |
+| `X_BOT_USER_ID` | Optional | Empty | Numeric X user ID of the bot account. Requires `X_BOT_BEARER_TOKEN`. |
 | `X_BOT_HANDLE` | No | `viditbot` | Bot handle without `@`, stripped from stored proof text (also read by `api` on webhook ingestion). |
 | `X_API_CONSUMER_KEY` | Optional | Empty | OAuth 1.0a consumer key for posting bot replies. Set all four OAuth variables together or leave all four empty. |
 | `X_API_CONSUMER_SECRET` | Optional | Empty | OAuth 1.0a consumer secret (also verifies HMAC/CRC on `POST /api/v1/webhooks/x` in `api`). |

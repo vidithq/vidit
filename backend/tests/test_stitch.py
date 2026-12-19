@@ -1,6 +1,6 @@
 """Unit tests for ``stitch`` — union-find over reply edges.
 
-Pure, no DB. Synthetic records cover multi-edge thread assembly; the syndication
+Pure, no DB. Synthetic records cover multi-edge thread assembly; the X API
 path hands ``stitch`` a single record (the singleton case).
 """
 

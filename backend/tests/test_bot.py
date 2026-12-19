@@ -1,6 +1,6 @@
 """Integration tests for the bot pipeline: a mention becomes a detection.
 
-Every X surface is mocked through ``MockTransport`` (syndication by tweet id,
+Every X surface is mocked through ``MockTransport`` (the post read by post id,
 the paid mentions read, the reply write); the DB and the assemble step are
 real. The grammar itself is pinned by ``tests/ingest_contract``.
 """
@@ -49,12 +49,14 @@ from app.services.tweet_ingest import (
 from app.services.tweet_ingest.urls import TELEGRAM_HOST_RE
 from tests._fixtures import (
     BOT_USER_ID,
+    NOT_AUTHORIZED_PROBLEM,
     TINY_MP4,
     bot_settings,
     clear_bot_state,
+    ingest_client,
     mentions_response,
-    syndication_client,
     write_client,
+    x_api_problem,
 )
 from tests.ingest_contract.loader import load_body, load_chased, load_embed, load_expected
 
@@ -82,7 +84,7 @@ TYPED_UNDER_FOREIGN_ID = "9100000000000000023"
 BARE_TAG_ID = "9100000000000000024"
 # The analyst's follow-up under their own tagging post: the tag came with the prefix.
 OWN_FOLLOW_UP_ID = "9100000000000000025"
-# A reply whose parent syndication serves to nobody.
+# A reply whose parent X serves to nobody.
 ORPHAN_REPLY_ID = "9100000000000000026"
 # Absent from ``BODIES``, so the mock answers 404.
 UNREADABLE_PARENT_ID = "9100000000000000027"
@@ -334,24 +336,24 @@ BODIES = {
 }
 
 
-def _syndication_client(fetched: list[str] | None = None) -> httpx.Client:
-    """``fetched`` records every post id syndication was asked for, in order."""
+def _ingest_client(fetched: list[str] | None = None) -> httpx.Client:
+    """``fetched`` records every post id the X API was asked for, in order."""
 
     def route(req: httpx.Request) -> httpx.Response | None:
         if TELEGRAM_HOST_RE.match(req.url.host.lower()) is not None:
             # One client carries both upstreams, as in production.
             return httpx.Response(200, text=_telegram_embed())
-        tweet_id = req.url.params.get("id", "")
+        tweet_id = req.url.params.get("ids", "")
         if fetched is not None:
             fetched.append(tweet_id)
         if tweet_id == TOMBSTONE_ID:
-            # X's 200-with-no-tweet for a login-gated post (age-restricted, withheld).
-            return httpx.Response(200, json={"__typename": "TweetTombstone", "tombstone": {}})
+            # X's 200-with-no-post for a post it restricts (protected, withheld).
+            return httpx.Response(200, json=x_api_problem(tweet_id, NOT_AUTHORIZED_PROBLEM))
         if tweet_id == DOWN_PARENT_ID:
             return httpx.Response(503)
         return None
 
-    return syndication_client(BODIES, route)
+    return ingest_client(BODIES, route)
 
 
 def _mentions_client(
@@ -415,15 +417,13 @@ def _ledger(db, mention_id: str) -> BotMention:
 def _pass(
     db,
     *,
-    syndication_client: httpx.Client | None = None,
+    ingest_client: httpx.Client | None = None,
     x_read_client: httpx.Client | None = None,
     x_write_client: httpx.Client | None = None,
 ) -> BotRunOutcome:
     """One catch-up then one drain, as a worker pass runs them, with the counts of both."""
     seen = catch_up(db, x_read_client=x_read_client)
-    outcome = drain_mentions(
-        db, syndication_client=syndication_client, x_write_client=x_write_client
-    )
+    outcome = drain_mentions(db, ingest_client=ingest_client, x_write_client=x_write_client)
     outcome.mentions_seen, outcome.queued = seen.mentions_seen, seen.queued
     return outcome
 
@@ -441,11 +441,11 @@ def _run(
     seen_params = seen_params if seen_params is not None else []
     posted = posted if posted is not None else []
     with (
-        _syndication_client(fetched) as syn,
+        _ingest_client(fetched) as syn,
         _mentions_client(mention_ids, seen_params, reply_to, handle, parent_of) as read,
         write_client(posted) as write,
     ):
-        outcome = _pass(db, syndication_client=syn, x_read_client=read, x_write_client=write)
+        outcome = _pass(db, ingest_client=syn, x_read_client=read, x_write_client=write)
     return outcome, seen_params, posted
 
 
@@ -706,11 +706,11 @@ def test_catch_up_recovers_a_mention_the_webhook_dropped(db, linked_owner):
 
     posted: list[dict[str, object]] = []
     with (
-        _syndication_client() as syn,
+        _ingest_client() as syn,
         httpx.Client(transport=httpx.MockTransport(handler)) as read,
         write_client(posted) as write,
     ):
-        outcome = _pass(db, syndication_client=syn, x_read_client=read, x_write_client=write)
+        outcome = _pass(db, ingest_client=syn, x_read_client=read, x_write_client=write)
 
     assert outcome.created_event_count == 1  # the dropped mention processed
     assert outcome.queued == 1  # the ledgered one re-read, absorbed
@@ -865,7 +865,7 @@ def test_a_reply_that_only_inherits_the_tag_is_not_a_mention(db, linked_owner):
     assert outcome.outcomes["no_detection"] == 0
     assert outcome.created_event_count == 0
     assert posted == []
-    # One syndication read (the parent's), no billed call.
+    # One post read (the parent's), no reply.
     assert fetched == [INHERITED_PARENT_ID]
     assert db.query(Event).filter(Event.owner_id == linked_owner.id).count() == 0
     ledger = _ledger(db, INHERITED_REPLY_ID)
@@ -1004,9 +1004,9 @@ def test_the_bots_own_post_writes_no_row_and_the_cursor_passes_it(db):
 
     with (
         httpx.Client(transport=httpx.MockTransport(handler)) as read,
-        _syndication_client() as syn,
+        _ingest_client() as syn,
     ):
-        outcome = _pass(db, syndication_client=syn, x_read_client=read)
+        outcome = _pass(db, ingest_client=syn, x_read_client=read)
 
     assert (outcome.mentions_seen, outcome.queued, outcome.mentions_processed) == (1, 0, 0)
     assert db.query(BotMention).filter(BotMention.mention_post_id == NO_COORD_ID).count() == 0
@@ -1095,9 +1095,7 @@ def test_poll_flags_a_webhook_gap_for_every_fresh_verdict(db, linked_owner, monk
                 httpx.Client(transport=httpx.MockTransport(read_handler)) as read,
                 write_client(posted) as write,
             ):
-                outcome = _pass(
-                    db, syndication_client=syn, x_read_client=read, x_write_client=write
-                )
+                outcome = _pass(db, ingest_client=syn, x_read_client=read, x_write_client=write)
 
             assert outcome.outcomes["failed"] == 1
             assert any(

@@ -6,7 +6,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
-from .urls import canonical_tweet_url
+from .urls import T_CO_HOST_RE, canonical_tweet_url, hostname
 
 MediaKind = Literal["image", "video"]
 
@@ -15,9 +15,32 @@ MediaKind = Literal["image", "video"]
 # ``evidence_processing.DERIVATIVE_CONTENT_TYPE`` (``test_ingest_media_types``).
 PHOTO_CONTENT_TYPE = "image/jpeg"
 
-# Videos are stored as fetched (every reader picks an mp4 variant,
-# ``syndication.media_entry``).
+# Videos are stored as fetched (every reader picks an mp4 variant, :func:`best_mp4_url`).
 VIDEO_CONTENT_TYPE = "video/mp4"
+
+
+def best_mp4_url(variants: Any, *, bitrate_key: str) -> str | None:
+    """The highest-bitrate mp4 among a video's ``variants``, or ``None``.
+
+    ``bitrate_key`` names the bitrate field: ``bit_rate`` in the X API,
+    ``bitrate`` (serialised as a string) in an export.
+    """
+
+    def bitrate(variant: dict[str, Any]) -> int:
+        try:
+            return int(variant.get(bitrate_key) or 0)
+        except (TypeError, ValueError):
+            return 0
+
+    best: dict[str, Any] | None = None
+    for variant in variants if isinstance(variants, list) else []:
+        if not isinstance(variant, dict) or variant.get("content_type") != "video/mp4":
+            continue
+        if not isinstance(variant.get("url"), str) or not variant["url"]:
+            continue
+        if best is None or bitrate(variant) > bitrate(best):
+            best = variant
+    return str(best["url"]) if best is not None else None
 
 
 @dataclass(frozen=True)
@@ -51,6 +74,37 @@ class SourceLink:
 
     url: str
     shortlink: str | None = None
+
+
+def extract_source_links(post: dict[str, Any]) -> list[SourceLink]:
+    """Every URL the post links (``entities.urls``), in order and de-duplicated.
+
+    The one reader for an X API post and an export entry. Host-blind (the
+    resolution decides what can be a source). Reads ``expanded_url``, never a
+    bare ``t.co``, and skips the wrapper of the post's own media (``media_key``).
+    """
+    entities = post.get("entities")
+    urls = entities.get("urls") if isinstance(entities, dict) else None
+    if not isinstance(urls, list):
+        return []
+    out: list[SourceLink] = []
+    seen: set[str] = set()
+    for entry in urls:
+        if not isinstance(entry, dict) or "media_key" in entry:
+            continue
+        expanded = entry.get("expanded_url")
+        if not isinstance(expanded, str) or not expanded or expanded in seen:
+            continue
+        if T_CO_HOST_RE.match(hostname(expanded)):
+            continue
+        seen.add(expanded)
+        wrapper = entry.get("url")
+        out.append(
+            SourceLink(
+                url=expanded, shortlink=wrapper if isinstance(wrapper, str) and wrapper else None
+            )
+        )
+    return out
 
 
 def expand_shortlinks(text: str, links: Iterable[SourceLink]) -> str:
@@ -103,10 +157,10 @@ class TweetRecord:
     text: str
     created_at: str  # ISO 8601 UTC
     media: list[ParsedMedia] = field(default_factory=list)
-    # Reply edge: inline from an archive, from syndication when the payload has
-    # the parent pointer. ``stitch`` unions on it.
+    # Reply edge: any parent in an archive (``stitch`` unions on it), the same
+    # author's parent only in a live read (``x_post.XPost.own_parent_id``).
     in_reply_to_status_id: str | None = None
-    # Resolved inline (syndication) or joined in the export (archive).
+    # Joined in the export (archive), else filled by ``chase.chase_thread``.
     quoted: SourcePost | None = None
     # The quoted post's id, when declared. Differs from ``quoted`` only where
     # resolving it takes a fetch (``chase.chase_thread`` reads it).

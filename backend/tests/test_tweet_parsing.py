@@ -1,4 +1,4 @@
-"""Unit tests for the pure text and URL bricks, plus the syndication read.
+"""Unit tests for the pure text and URL bricks, plus the X API post read.
 
 Route-level integration lives in ``tests/events/test_import.py``.
 """
@@ -13,6 +13,7 @@ from pathlib import Path
 import httpx
 import pytest
 
+from app.config import settings
 from app.services.tweet_ingest import (
     InvalidTweetUrl,
     TweetFetchFailed,
@@ -22,7 +23,7 @@ from app.services.tweet_ingest import (
     derive_title,
     is_trusted_media_url,
     normalise_tweet_url,
-    syndication,
+    x_post,
 )
 from app.services.tweet_ingest.extract import scan_coords
 from app.services.tweet_ingest.urls import (
@@ -31,6 +32,7 @@ from app.services.tweet_ingest.urls import (
     x_status_handle,
     x_status_id,
 )
+from tests._fixtures import NOT_AUTHORIZED_PROBLEM, NOT_FOUND_PROBLEM, x_api_problem
 
 
 @pytest.mark.parametrize(
@@ -389,90 +391,208 @@ def test_is_trusted_media_url(url, expected):
     assert is_trusted_media_url(url) is expected
 
 
-_TOMBSTONE_TEXT = "Age-restricted adult content. This content might not be appropriate for all."
+_POST_ID = "1657834636792287232"
+_AUTHOR_ID = "4400000000000000001"
+
+# The shape of a lookup response as the X API serves it: a long self-reply quoting a post,
+# with a photo and a video. The values are synthetic.
+_LOOKUP = {
+    "data": [
+        {
+            "id": _POST_ID,
+            "author_id": _AUTHOR_ID,
+            "in_reply_to_user_id": _AUTHOR_ID,
+            "created_at": "2026-03-04T13:20:00.000Z",
+            "edit_history_tweet_ids": [_POST_ID],
+            "text": "@analyst Strike on the depot, cut at 280 characters… https://t.co/media1",
+            "note_tweet": {
+                "text": "@analyst Strike on the depot 48.012345, 37.802411 https://t.co/tg1",
+                "entities": {
+                    "urls": [
+                        {
+                            "start": 50,
+                            "end": 68,
+                            "url": "https://t.co/tg1",
+                            "expanded_url": "https://t.me/frontline/42",
+                            "display_url": "t.me/frontline/42",
+                        }
+                    ]
+                },
+            },
+            "referenced_tweets": [
+                {"type": "quoted", "id": "1650000000000000002"},
+                {"type": "replied_to", "id": "1650000000000000001"},
+            ],
+            "attachments": {"media_keys": ["3_1", "13_2", "3_missing"]},
+            "entities": {
+                "mentions": [{"start": 0, "end": 8, "username": "analyst", "id": _AUTHOR_ID}],
+                "urls": [
+                    {
+                        "url": "https://t.co/media1",
+                        "expanded_url": f"https://x.com/analyst/status/{_POST_ID}/photo/1",
+                        "media_key": "3_1",
+                    },
+                    {
+                        "url": "https://t.co/quote1",
+                        "expanded_url": "https://twitter.com/front_cam/status/1650000000000000002",
+                    },
+                ],
+            },
+        }
+    ],
+    "includes": {
+        "media": [
+            {
+                "media_key": "13_2",
+                "type": "video",
+                "preview_image_url": "https://pbs.twimg.com/amplify_video_thumb/2/img/t.jpg",
+                "variants": [
+                    {
+                        "bit_rate": 632000,
+                        "content_type": "video/mp4",
+                        "url": "https://video.twimg.com/amplify_video/2/vid/avc1/320x568/low.mp4",
+                    },
+                    {
+                        "content_type": "application/x-mpegURL",
+                        "url": "https://video.twimg.com/amplify_video/2/pl/list.m3u8",
+                    },
+                    {
+                        "bit_rate": 950000,
+                        "content_type": "video/mp4",
+                        "url": "https://video.twimg.com/amplify_video/2/vid/avc1/480x852/high.mp4",
+                    },
+                ],
+            },
+            {"media_key": "3_1", "type": "photo", "url": "https://pbs.twimg.com/media/SHOT.jpg"},
+        ],
+        "users": [{"id": _AUTHOR_ID, "name": "Analyst", "username": "Analyst"}],
+    },
+    "meta": {"result_count": 1},
+}
 
 
-@pytest.mark.parametrize(
-    "tombstone",
-    [{}, {"text": {"text": _TOMBSTONE_TEXT}}],
-    ids=["empty", "with-text"],
-)
-def test_fetch_syndication_tombstone_is_not_accessible(tombstone):
-    """A ``200`` ``TweetTombstone`` (login-only tweet) maps to ``TweetNotAccessible`` (404).
+def _fetch(response: httpx.Response) -> x_post.XPost:
+    with httpx.Client(transport=httpx.MockTransport(lambda _request: response)) as client:
+        return x_post.fetch_post(_POST_ID, client=client)
 
-    The ``tombstone`` object is sometimes empty, so only ``__typename`` decides.
-    """
-    body = {"__typename": "TweetTombstone", "tombstone": tombstone}
-    with (
-        httpx.Client(
-            transport=httpx.MockTransport(lambda _request: httpx.Response(200, json=body))
-        ) as client,
-        pytest.raises(TweetNotAccessible) as excinfo,
-    ):
-        syndication.fetch_syndication("1657834636792287232", client=client)
-    assert str(excinfo.value) == (
-        "Post not readable without an X login (age-restricted or withheld)"
+
+def _problem(problem: str) -> httpx.Response:
+    return httpx.Response(200, json=x_api_problem(_POST_ID, problem))
+
+
+def test_fetch_post_reads_a_lookup_response():
+    post = _fetch(httpx.Response(200, json=_LOOKUP))
+
+    assert post.post_id == _POST_ID
+    assert post.author == "Analyst"
+    assert post.created_at == "2026-03-04T13:20:00.000Z"
+    # The whole text of a long post, not the 280-character cut.
+    assert post.text == "@analyst Strike on the depot 48.012345, 37.802411 https://t.co/tg1"
+    # The post's order, a video as its best mp4; a key with no media object is dropped.
+    assert post.media == (
+        ("image", "https://pbs.twimg.com/media/SHOT.jpg"),
+        ("video", "https://video.twimg.com/amplify_video/2/vid/avc1/480x852/high.mp4"),
     )
+    assert post.own_parent_id == "1650000000000000001"
+    assert post.quoted_id == "1650000000000000002"
+    # The full text's links, then the quote's permalink; the media wrapper is no link.
+    assert [(link.url, link.shortlink) for link in post.links] == [
+        ("https://t.me/frontline/42", "https://t.co/tg1"),
+        ("https://twitter.com/front_cam/status/1650000000000000002", "https://t.co/quote1"),
+    ]
 
 
-def test_fetch_syndication_does_not_cache_a_tombstone():
-    """A cached tombstone would keep answering "not readable" after upstream lifts the restriction."""
+def test_fetch_post_sends_the_bearer_token_and_names_the_post():
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, json=_LOOKUP)
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        x_post.fetch_post(_POST_ID, client=client)
+
+    [request] = seen
+    assert (request.url.host, request.url.path) == ("api.x.com", "/2/tweets")
+    assert request.url.params["ids"] == _POST_ID
+    assert request.headers["Authorization"] == "Bearer test-bearer"
+
+
+def test_a_reply_to_another_author_names_no_parent():
+    """The acquisition never reads another author's parent, so the read hides its id."""
+    body = {"data": [{**_LOOKUP["data"][0], "in_reply_to_user_id": "4400000000000000009"}]}
+    assert _fetch(httpx.Response(200, json=body)).own_parent_id is None
+
+
+def test_a_post_without_an_author_object_reads_authorless():
+    body = {"data": [_LOOKUP["data"][0]], "includes": {}}
+    assert _fetch(httpx.Response(200, json=body)).author is None
+
+
+@pytest.mark.parametrize("problem", [NOT_FOUND_PROBLEM, NOT_AUTHORIZED_PROBLEM])
+def test_fetch_post_reads_a_post_x_serves_to_nobody_as_not_accessible(problem):
+    """X answers ``200`` with a problem and no post: gone, or protected, suspended, withheld."""
+    with pytest.raises(TweetNotAccessible):
+        _fetch(_problem(problem))
+
+
+def test_fetch_post_does_not_cache_a_refusal():
+    """A cached refusal would keep answering "not readable" after X lifts the restriction."""
     calls = 0
 
     def handler(_request: httpx.Request) -> httpx.Response:
         nonlocal calls
         calls += 1
-        return httpx.Response(200, json={"__typename": "TweetTombstone", "tombstone": {}})
+        return _problem(NOT_AUTHORIZED_PROBLEM)
 
     with httpx.Client(transport=httpx.MockTransport(handler)) as client:
         for _ in range(2):
             with pytest.raises(TweetNotAccessible):
-                syndication.fetch_syndication("1657834636792287232", client=client)
+                x_post.fetch_post(_POST_ID, client=client)
     assert calls == 2
 
 
-def _fetch(response: httpx.Response) -> dict:
-
-    with httpx.Client(transport=httpx.MockTransport(lambda _request: response)) as client:
-        return syndication.fetch_syndication("1657834636792287232", client=client)
-
-
-def test_fetch_syndication_carries_an_unknown_typename_into_the_failure():
-    """An unmapped ``__typename`` is schema drift: it stays a ``TweetFetchFailed`` (502, the alert).
-
-    The message names the value X sent so the log entry says what arrived.
-    """
+def test_fetch_post_carries_an_unknown_problem_into_the_failure():
+    """An unmapped problem stays a ``TweetFetchFailed`` (502, the alert) and names what X sent."""
     with pytest.raises(TweetFetchFailed) as excinfo:
-        _fetch(httpx.Response(200, json={"__typename": "TweetUnavailable"}))
-    assert "TweetUnavailable" in str(excinfo.value)
+        _fetch(_problem("https://api.x.com/2/problems/invalid-request"))
+    assert not isinstance(excinfo.value, TweetNotAccessible)
+    assert "invalid-request" in str(excinfo.value)
 
 
-def test_fetch_syndication_empty_body_names_the_rejected_token():
-    """``200 {}`` means X rejected the locally computed ``_syndication_token``: import is down for everyone."""
-    with pytest.raises(TweetFetchFailed) as excinfo:
+def test_fetch_post_fails_on_a_body_with_no_post_and_no_problem():
+    with pytest.raises(TweetFetchFailed):
         _fetch(httpx.Response(200, json={}))
-    assert str(excinfo.value) == "upstream returned an empty body, token rejected"
 
 
 @pytest.mark.parametrize("status", [429, 500, 503])
-def test_fetch_syndication_maps_a_refused_upstream_to_busy(status):
-    """Throttling on the shared unauthenticated budget reads as "retry" (503), not a payload change."""
+def test_fetch_post_maps_a_refused_upstream_to_busy(status):
+    """A throttled or failing X reads as "retry" (503), not a payload change."""
     with pytest.raises(TweetUpstreamBusy):
         _fetch(httpx.Response(status))
 
 
-def test_fetch_syndication_other_client_errors_stay_plain_failures():
-    """Only 429 and X's 5xx are busy; other refusals must not read as "retry in a minute"."""
+@pytest.mark.parametrize("status", [401, 402, 403])
+def test_fetch_post_other_refusals_stay_plain_failures(status):
+    """Bad credentials or spent credits must not read as "retry in a minute"."""
     with pytest.raises(TweetFetchFailed) as excinfo:
-        _fetch(httpx.Response(403))
+        _fetch(httpx.Response(status, json={"title": "refused"}))
     assert not isinstance(excinfo.value, TweetUpstreamBusy)
-    assert "403" in str(excinfo.value)
+    assert str(status) in str(excinfo.value)
 
 
-def test_fetch_syndication_serves_a_tweet_typed_body_untouched():
+def test_fetch_post_without_a_bearer_token_makes_no_request(monkeypatch):
+    monkeypatch.setattr(settings, "x_bot_bearer_token", "")
 
-    body = {"__typename": "Tweet", "id_str": "1657834636792287232", "text": "hello"}
-    assert _fetch(httpx.Response(200, json=body)) == body
+    def handler(_request: httpx.Request) -> httpx.Response:
+        pytest.fail("no request may leave without the bearer token")
+
+    with (
+        httpx.Client(transport=httpx.MockTransport(handler)) as client,
+        pytest.raises(TweetFetchFailed) as excinfo,
+    ):
+        x_post.fetch_post(_POST_ID, client=client)
+    assert "X_BOT_BEARER_TOKEN" in str(excinfo.value)
 
 
 def test_cache_lru_evicts_oldest_when_full(monkeypatch):
@@ -480,7 +600,7 @@ def test_cache_lru_evicts_oldest_when_full(monkeypatch):
     from app.cache import TTLCache
 
     cache = TTLCache(ttl=3600, max_size=3)
-    monkeypatch.setattr(syndication, "_cache", cache)
+    monkeypatch.setattr(x_post, "_cache", cache)
     cache.set("a", {"x": 1})
     cache.set("b", {"x": 2})
     cache.set("c", {"x": 3})
@@ -498,7 +618,7 @@ def test_cache_ttl_evicts_expired_on_get(monkeypatch):
     from app.cache import TTLCache
 
     cache = TTLCache(ttl=0.01, max_size=16)
-    monkeypatch.setattr(syndication, "_cache", cache)
+    monkeypatch.setattr(x_post, "_cache", cache)
     cache.set("a", {"x": 1})
     import time as _t
 

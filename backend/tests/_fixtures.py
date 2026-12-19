@@ -58,8 +58,9 @@ from app.models.tag import Tag
 from app.models.user import User
 from app.services.sanitize import html_from_text, html_text
 from app.services.storage import get_storage
-from app.services.tweet_ingest import Detection, resolve_threads
+from app.services.tweet_ingest import Detection, resolve_threads, x_post
 from app.services.tweet_ingest.records import TweetRecord
+from app.services.tweet_ingest.x_post import XPost
 
 # Shared by every module; the root conftest clears its cookie jar around each test.
 client = TestClient(app)
@@ -413,18 +414,140 @@ def mock_http_client_factory(
 _HTTPX_CLIENT = httpx.Client
 
 
-def syndication_client(
+def _author_id(body: dict[str, Any]) -> str:
+    user = body.get("user")
+    name = user.get("screen_name") if isinstance(user, dict) else None
+    return f"uid-{name.lower()}" if isinstance(name, str) and name else "uid-unknown"
+
+
+def _api_media(body: dict[str, Any]) -> list[dict[str, Any]]:
+    """The post's ``mediaDetails`` (else its ``photos``) as X API media objects."""
+    post_id = body.get("id_str", "0")
+    details = body.get("mediaDetails")
+    if not (isinstance(details, list) and details):
+        photos = body.get("photos")
+        details = [
+            {"type": "photo", "media_url_https": photo.get("url")}
+            for photo in (photos if isinstance(photos, list) else [])
+            if isinstance(photo, dict)
+        ]
+    media: list[dict[str, Any]] = []
+    for index, detail in enumerate(details):
+        if not isinstance(detail, dict):
+            continue
+        entry: dict[str, Any] = {"media_key": f"{post_id}_{index}", "type": detail.get("type")}
+        if "media_url_https" in detail and detail.get("type") == "photo":
+            entry["url"] = detail["media_url_https"]
+        info = detail.get("video_info")
+        if isinstance(info, dict) and isinstance(info.get("variants"), list):
+            entry["variants"] = [
+                {
+                    **{k: v for k, v in variant.items() if k != "bitrate"},
+                    **({"bit_rate": int(variant["bitrate"])} if "bitrate" in variant else {}),
+                }
+                for variant in info["variants"]
+                if isinstance(variant, dict)
+            ]
+        media.append(entry)
+    return media
+
+
+NOT_FOUND_PROBLEM = "https://api.x.com/2/problems/resource-not-found"
+NOT_AUTHORIZED_PROBLEM = "https://api.x.com/2/problems/not-authorized-for-resource"
+
+
+def x_api_problem(post_id: str, problem: str = NOT_FOUND_PROBLEM) -> dict[str, Any]:
+    """The 200 body the X API answers for a post it serves to nobody."""
+    return {
+        "errors": [
+            {"resource_id": post_id, "resource_type": "tweet", "type": problem, "title": "Error"}
+        ]
+    }
+
+
+def x_api_response(body: dict[str, Any], bodies: dict[str, dict[str, Any]]) -> dict[str, Any]:
+    """The X API lookup response for one post description.
+
+    A description names a post in compact keys: ``id_str``, ``text``, ``created_at``,
+    ``user.screen_name``, ``mediaDetails`` (or ``photos``), ``entities.urls``,
+    ``in_reply_to_status_id_str`` and an inline ``quoted_tweet``. The reply targets the
+    parent's author when ``bodies`` holds the parent, else the post's own. The quote
+    appears as X serves it: an id plus its permalink among the links.
+    """
+    post_id = body["id_str"]
+    author_id = _author_id(body)
+    post: dict[str, Any] = {"id": post_id, "text": body.get("text"), "author_id": author_id}
+    if "created_at" in body:
+        post["created_at"] = body["created_at"]
+    if "note_tweet" in body:
+        post["note_tweet"] = body["note_tweet"]
+    referenced: list[dict[str, str]] = []
+    urls = list((body.get("entities") or {}).get("urls") or [])
+    parent_id = body.get("in_reply_to_status_id_str")
+    if isinstance(parent_id, str):
+        referenced.append({"type": "replied_to", "id": parent_id})
+        parent = bodies.get(parent_id)
+        post["in_reply_to_user_id"] = _author_id(parent) if parent is not None else author_id
+    quoted = body.get("quoted_tweet")
+    if isinstance(quoted, dict) and isinstance(quoted.get("id_str"), str):
+        referenced.append({"type": "quoted", "id": quoted["id_str"]})
+        handle = (quoted.get("user") or {}).get("screen_name") or "i"
+        urls.append(
+            {
+                "url": f"https://t.co/quote{quoted['id_str']}",
+                "expanded_url": f"https://x.com/{handle}/status/{quoted['id_str']}",
+            }
+        )
+    if referenced:
+        post["referenced_tweets"] = referenced
+    if urls:
+        post["entities"] = {"urls": urls}
+    includes: dict[str, Any] = {}
+    media = _api_media(body)
+    if media:
+        post["attachments"] = {"media_keys": [entry["media_key"] for entry in media]}
+        includes["media"] = media
+    user = body.get("user")
+    if isinstance(user, dict) and user.get("screen_name"):
+        includes["users"] = [
+            {"id": author_id, "name": user["screen_name"], "username": user["screen_name"]}
+        ]
+    return {"data": [post], "includes": includes, "meta": {"result_count": 1}}
+
+
+def x_post_from(body: dict[str, Any]) -> XPost:
+    """The post a read of the description ``body`` returns."""
+    response = x_api_response(body, {})
+    return x_post._map_post(body["id_str"], response["data"][0], response["includes"])
+
+
+def with_quoted_posts(bodies: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    """``bodies`` plus every inline ``quoted_tweet``, which X serves as a post of its own."""
+    out = dict(bodies)
+    for body in bodies.values():
+        quoted = body.get("quoted_tweet")
+        if isinstance(quoted, dict) and isinstance(quoted.get("id_str"), str):
+            out.setdefault(quoted["id_str"], quoted)
+    return out
+
+
+def ingest_client(
     bodies: dict[str, dict[str, Any]],
     route: Callable[[httpx.Request], httpx.Response | None] | None = None,
 ) -> httpx.Client:
-    """A syndication transport serving ``bodies`` by post id, 404 elsewhere; ``route`` answers
-    first when it returns a response."""
+    """An X API transport serving the post descriptions ``bodies`` by id (see
+    :func:`x_api_response`), X's not-found answer elsewhere; ``route`` answers first when it
+    returns a response."""
+    served = with_quoted_posts(bodies)
 
     def handler(req: httpx.Request) -> httpx.Response:
         if route is not None and (answer := route(req)) is not None:
             return answer
-        body = bodies.get(req.url.params.get("id", ""))
-        return httpx.Response(200, json=body) if body is not None else httpx.Response(404)
+        post_id = req.url.params.get("ids", "")
+        body = served.get(post_id)
+        if body is None:
+            return httpx.Response(200, json=x_api_problem(post_id))
+        return httpx.Response(200, json=x_api_response(body, served))
 
     return mock_http_client(handler)
 

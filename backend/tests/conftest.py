@@ -85,7 +85,7 @@ from app.schema_gate import script_directory  # noqa: E402
 from app.services import email  # noqa: E402
 from app.services.auth import create_access_token, hash_password  # noqa: E402
 from app.services.auth_cookies import CSRF_COOKIE, CSRF_HEADER, SESSION_COOKIE  # noqa: E402
-from app.services.tweet_ingest import retry, syndication  # noqa: E402
+from app.services.tweet_ingest import retry, x_post  # noqa: E402
 from tests._fixtures import client as shared_client  # noqa: E402
 from tests._fixtures import reap_users  # noqa: E402
 
@@ -245,14 +245,20 @@ def _empty_local_storage(monkeypatch) -> None:
 
 @pytest.fixture(autouse=True)
 def _clear_shared_state():
-    """The shared client's cookie jar and the syndication fetch cache are process-wide: a
-    leftover cookie authenticates the next test as a deleted user, a cached body answers
-    another test's fetch."""
+    """The shared client's cookie jar and the X post cache are process-wide: a leftover
+    cookie authenticates the next test as a deleted user, a cached post answers another
+    test's read."""
     shared_client.cookies.clear()
-    syndication._cache_clear()
+    x_post._cache_clear()
     yield
     shared_client.cookies.clear()
-    syndication._cache_clear()
+    x_post._cache_clear()
+
+
+@pytest.fixture(autouse=True)
+def _x_bearer_token(monkeypatch):
+    """Every X post read needs the bearer token; the mock transports ignore its value."""
+    monkeypatch.setattr(settings, "x_bot_bearer_token", "test-bearer")
 
 
 @pytest.fixture

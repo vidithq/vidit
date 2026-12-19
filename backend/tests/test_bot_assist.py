@@ -301,7 +301,7 @@ def test_x_bot_prove_unlinked_silence_and_quota_preflight(db, regular_user, monk
         ),
         command=bot_assist.AssistBotCommand(mode="geolocate", note=""),
         owner=regular_user,
-        syndication_client=None,
+        ingest_client=None,
     )
     assert run_id is None
     assert refusal is not None and "restricted" in refusal.lower()

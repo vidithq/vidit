@@ -20,7 +20,7 @@ from app.services.tweet_ingest.records import (
     SourcePost,
     TweetRecord,
 )
-from tests._fixtures import TELEGRAM_POST_URL, single_detection
+from tests._fixtures import TELEGRAM_POST_URL, XPost, single_detection, x_post_from
 
 from . import loader
 
@@ -55,11 +55,11 @@ def test_x_status_link_chase_fills_source_from_chased_tweet(
     archive = tmp_path / "chase_archive"
     loader.build_consolidated_archive([typology], archive)
 
-    def fake_fetch(tweet_id: str, *, client: Any = None) -> dict[str, Any]:
+    def fake_fetch(tweet_id: str, *, client: Any = None) -> XPost:
         assert tweet_id == expected["chased_status_id"]
-        return chased_body
+        return x_post_from(chased_body)
 
-    monkeypatch.setattr(chase_mod, "fetch_syndication", fake_fetch)
+    monkeypatch.setattr(chase_mod, "fetch_post", fake_fetch)
     records = chase_thread(archive_mod.read_tweets(archive, handle=body["user"]["screen_name"]))
 
     detection = single_detection(records)

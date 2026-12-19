@@ -1,9 +1,9 @@
 """Load typology fixtures and assemble them into records / a test archive.
 
-A typology ships ``body.json`` (syndication shape, or raw archive entries under ``thread``
+A typology ships ``body.json`` (a post description, or raw archive entries under ``thread``
 for archive-only shapes), ``expected.json``, and any further body the acquisition reads:
 ``parent_<id>.json`` (reply parent), ``chased_<id>.json`` (linked status), ``embed.html``
-(linked Telegram post). :func:`syndication_client` serves them and 404s everything else,
+(linked Telegram post). :func:`ingest_client` serves them as X API responses and X's not-found answer elsewhere,
 so every path runs offline.
 """
 
@@ -21,7 +21,13 @@ import pytest
 from app.services.tweet_ingest import Detection, Resolution, acquire_thread, read_tweets, stitch
 from app.services.tweet_ingest.records import TweetRecord
 from app.services.tweet_ingest.urls import TELEGRAM_HOST_RE
-from tests._fixtures import TINY_MP4, write_archive_js
+from tests._fixtures import (
+    TINY_MP4,
+    with_quoted_posts,
+    write_archive_js,
+    x_api_problem,
+    x_api_response,
+)
 
 FIXTURES_DIR = Path(__file__).parent / "fixtures"
 
@@ -140,7 +146,7 @@ def assert_resolution_matches(typology: str, path: str, resolution: Resolution) 
 
 
 def is_self_thread(body: dict[str, Any]) -> bool:
-    """A ``self_thread`` fixture holds raw archive entries under ``thread``, not one syndication body."""
+    """A ``self_thread`` fixture holds raw archive entries under ``thread``, not one post description."""
     return "thread" in body
 
 
@@ -150,7 +156,7 @@ def owner_url(body: dict[str, Any]) -> str:
 
 
 def load_bodies(typology: str) -> dict[str, dict[str, Any]]:
-    """Every syndication body the typology ships, keyed by tweet id (``body.json``, ``parent_<id>.json``, ``chased_<id>.json``)."""
+    """Every post description the typology ships, keyed by tweet id (``body.json``, ``parent_<id>.json``, ``chased_<id>.json``)."""
     bodies: dict[str, dict[str, Any]] = {}
     body = load_body(typology)
     if not is_self_thread(body):
@@ -163,13 +169,13 @@ def load_bodies(typology: str) -> dict[str, dict[str, Any]]:
     return bodies
 
 
-def syndication_client(typology: str) -> httpx.Client:
-    """A transport serving the typology's bodies and embed, 404 elsewhere.
+def ingest_client(typology: str) -> httpx.Client:
+    """A transport serving the typology's bodies and embed, a not-found answer elsewhere.
 
     An ``x.com`` read answers from the bodies, a ``t.me`` read from ``embed.html``. A 404
     is X's answer for an invisible post, so an out-of-fixture chase fails soft offline.
     """
-    bodies = load_bodies(typology)
+    bodies = with_quoted_posts(load_bodies(typology))
     embed = load_embed(typology)
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -177,8 +183,11 @@ def syndication_client(typology: str) -> httpx.Client:
             if embed is None:
                 return httpx.Response(404)
             return httpx.Response(200, text=embed)
-        body = bodies.get(request.url.params.get("id", ""))
-        return httpx.Response(200, json=body) if body is not None else httpx.Response(404)
+        post_id = request.url.params.get("ids", "")
+        body = bodies.get(post_id)
+        if body is None:
+            return httpx.Response(200, json=x_api_problem(post_id))
+        return httpx.Response(200, json=x_api_response(body, bodies))
 
     return httpx.Client(transport=httpx.MockTransport(handler))
 
@@ -190,7 +199,7 @@ def thread_for(typology: str, tmp_path: Path) -> list[TweetRecord]:
         threads = stitch(thread_from_self_thread(typology, tmp_path))
         assert len(threads) == 1, f"{typology}: expected one stitched thread"
         return threads[0]
-    with syndication_client(typology) as client:
+    with ingest_client(typology) as client:
         return acquire_thread(
             body["id_str"], handle=body["user"]["screen_name"], client=client
         ).records
@@ -239,10 +248,10 @@ def _video_entry(mp4_url: str) -> dict[str, Any]:
     }
 
 
-def _media_entries_from_syndication(
+def _media_entries_from_details(
     details: list[dict[str, Any]],
 ) -> tuple[list[dict[str, Any]], list[tuple[str, bytes]]]:
-    """Translate a syndication ``mediaDetails`` list into archive media entries plus the ``(basename, bytes)`` pairs the reader finds on disk.
+    """Translate a ``mediaDetails`` list into archive media entries plus the ``(basename, bytes)`` pairs the reader finds on disk.
 
     Photos keep their FAKE basename; videos map to the mp4 variant basename.
     """
@@ -273,7 +282,7 @@ def _media_entries_from_syndication(
 def archive_tweet_from_body(
     body: dict[str, Any],
 ) -> tuple[dict[str, Any], list[ArchiveMediaFile]]:
-    """Convert a syndication-body fixture into one raw X-export tweet entry.
+    """Convert a post-description fixture into one raw X-export tweet entry.
 
     Quote fixtures are not routed here (an archive quote needs a join or a chase, tested separately).
     """
@@ -286,7 +295,7 @@ def archive_tweet_from_body(
     details = body.get("mediaDetails")
     files: list[ArchiveMediaFile] = []
     if isinstance(details, list) and details:
-        media_entries, media_files = _media_entries_from_syndication(details)
+        media_entries, media_files = _media_entries_from_details(details)
         if media_entries:
             entry["extended_entities"] = {"media": media_entries}
         files = [

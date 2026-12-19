@@ -25,6 +25,7 @@ from tests._fixtures import (
     mock_http_client_factory,
     single_detection,
     write_archive_js,
+    x_post_from,
 )
 
 
@@ -221,13 +222,16 @@ def test_several_third_party_status_links_are_ambiguous_no_chase(tmp_path, monke
 
     def fake_fetch(tweet_id, *, client=None):
         seen_ids.append(tweet_id)
-        return {
-            "user": {"screen_name": "other"},
-            "text": "footage",
-            "created_at": "2025-11-12T09:00:00.000Z",
-        }
+        return x_post_from(
+            {
+                "id_str": tweet_id,
+                "user": {"screen_name": "other"},
+                "text": "footage",
+                "created_at": "2025-11-12T09:00:00.000Z",
+            }
+        )
 
-    monkeypatch.setattr(chase_mod, "fetch_syndication", fake_fetch)
+    monkeypatch.setattr(chase_mod, "fetch_post", fake_fetch)
     records = _chased(archive, handle="ana")
     ambiguous = next(r for r in records if r.tweet_id == "1")
     assert ambiguous.quoted is None
@@ -268,7 +272,7 @@ def test_embedded_x_status_in_foreign_host_is_not_chased(tmp_path, monkeypatch):
     def fake_fetch(tweet_id, *, client=None):
         raise AssertionError("a non-X host must never be chased")
 
-    monkeypatch.setattr(chase_mod, "fetch_syndication", fake_fetch)
+    monkeypatch.setattr(chase_mod, "fetch_post", fake_fetch)
     [record] = _chased(archive, handle="ana")
     assert record.quoted is None
 

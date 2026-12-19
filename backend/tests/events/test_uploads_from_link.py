@@ -15,7 +15,7 @@ import pytest
 import app.services.tweet_ingest.archive as archive_mod
 from app.config import settings
 from app.services import uploads as uploads_service
-from tests._fixtures import TINY_JPEG, TINY_MP4, stored_path
+from tests._fixtures import TINY_JPEG, TINY_MP4, stored_path, x_api_problem, x_api_response
 from tests.conftest import login_as
 from tests.events._helpers import (
     client,
@@ -27,7 +27,7 @@ from tests.events._helpers import (
 
 Handler = Callable[[httpx.Request], httpx.Response]
 
-_SYNDICATION = "cdn.syndication.twimg.com"
+_X_API = "api.x.com"
 _STATUS_URL = "https://x.com/someone/status/1790000000000000000"
 _TELEGRAM_URL = "https://t.me/somechannel/12345"
 _TIKTOK_ID = "7400000000000000001"
@@ -43,16 +43,18 @@ def _answer(status: int = 200, **kwargs) -> Handler:
     return lambda _request: httpx.Response(status, **kwargs)
 
 
-def _syndication(*media: dict[str, object]) -> Handler:
+def _x_post(*media: dict[str, object]) -> Handler:
     return _answer(
-        json={
-            "__typename": "Tweet",
-            "id_str": "1790000000000000000",
-            "text": "footage",
-            "created_at": "2026-03-04T13:20:00.000Z",
-            "user": {"screen_name": "someone"},
-            "mediaDetails": list(media),
-        }
+        json=x_api_response(
+            {
+                "id_str": "1790000000000000000",
+                "text": "footage",
+                "created_at": "2026-03-04T13:20:00.000Z",
+                "user": {"screen_name": "someone"},
+                "mediaDetails": list(media),
+            },
+            {},
+        )
     )
 
 
@@ -109,7 +111,7 @@ def _import(user, url: str, **extra) -> httpx.Response:
 def test_an_x_post_file_is_staged_like_an_upload_and_taken_by_the_event_write(
     upstream, author, conflict
 ):
-    upstream.routes[_SYNDICATION] = _syndication(_PHOTO)
+    upstream.routes[_X_API] = _x_post(_PHOTO)
     response = _import(author, _STATUS_URL)
     assert response.status_code == 201, response.text
     staged = response.json()
@@ -153,8 +155,8 @@ def test_an_x_post_file_is_staged_like_an_upload_and_taken_by_the_event_write(
         ("t.me", _TELEGRAM_VIDEO_UNDATED, _TELEGRAM_URL, 0, "video", ["video"], None),
         ("www.tiktok.com", _tiktok(), _TIKTOK_URL, 0, "video", ["video"], "2026-03-04T13:20:00Z"),
         (
-            _SYNDICATION,
-            _syndication(_PHOTO, _VIDEO),
+            _X_API,
+            _x_post(_PHOTO, _VIDEO),
             _STATUS_URL,
             1,
             "video",
@@ -175,7 +177,7 @@ def test_the_file_at_the_index_is_staged(
     assert "pbs.twimg.com" not in upstream.seen
 
 
-_X_PHOTO = {_SYNDICATION: _syndication(_PHOTO)}
+_X_PHOTO = {_X_API: _x_post(_PHOTO)}
 _TG_VIDEO = {"t.me": _TELEGRAM_VIDEO}
 _TG_CDN = "cdn4.cdn-telegram.org"
 
@@ -185,9 +187,15 @@ _TG_CDN = "cdn4.cdn-telegram.org"
     [
         (_STATUS_URL, _X_PHOTO, 1, 404, "link_has_no_file"),
         (_TELEGRAM_URL, {"t.me": _TELEGRAM_SENSITIVE}, 0, 404, "link_has_no_file"),
-        (_STATUS_URL, {_SYNDICATION: _answer(404, json={})}, 0, 404, "link_not_accessible"),
+        (
+            _STATUS_URL,
+            {_X_API: _answer(json=x_api_problem("1790000000000000000"))},
+            0,
+            404,
+            "link_not_accessible",
+        ),
         (_STATUS_URL, {**_X_PHOTO, "pbs.twimg.com": _answer(403)}, 0, 404, "link_not_accessible"),
-        (_STATUS_URL, {_SYNDICATION: _answer(429, json={})}, 0, 503, "upstream_busy"),
+        (_STATUS_URL, {_X_API: _answer(429, json={})}, 0, 503, "upstream_busy"),
         (_TELEGRAM_URL, {**_TG_VIDEO, _TG_CDN: _answer(503)}, 0, 503, "upstream_busy"),
     ],
 )

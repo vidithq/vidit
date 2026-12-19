@@ -24,7 +24,7 @@ def test_typology_matches_the_paste_contract(typology: str) -> None:
         pytest.skip(block["skip"])
     body = loader.load_body(typology)
 
-    with loader.syndication_client(typology) as client:
+    with loader.ingest_client(typology) as client:
         post = read_pasted_post(loader.owner_url(body), client=client)
         acquired = acquire_from_post(post, client=client)
 

@@ -69,7 +69,7 @@ def import_from_tweet(
     except TweetUpstreamBusy as exc:
         # Ahead of ``TweetFetchFailed`` (its base class): throttling is a
         # temporary refusal, so a truthful 503 with its own detail, separate from schema-drift.
-        logger.warning("Tweet syndication busy for %s: %s", scrub_log(body.url), exc)
+        logger.warning("X post read busy for %s: %s", scrub_log(body.url), exc)
         _refuse(
             503,
             "upstream_busy",
@@ -77,7 +77,7 @@ def import_from_tweet(
         )
     except TweetFetchFailed as exc:
         # Log the detail; hide it from the client.
-        logger.warning("Tweet syndication fetch failed for %s: %s", scrub_log(body.url), exc)
+        logger.warning("X post read failed for %s: %s", scrub_log(body.url), exc)
         _refuse(502, "upstream_unreadable", "Couldn't read that post, try again later.")
     # Each code travels with its sentence from the one backend table the bot
     # reply and the archive email also read. Warnings keep the table's order.

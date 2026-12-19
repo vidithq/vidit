@@ -1,8 +1,8 @@
 """Paid X API v2 client: the bot's mentions read and reply write.
 
-Only the bot pipeline (``services/bot``) uses it; everything else reads X
-through the free ``tweet_ingest.syndication`` path. Two calls, no SDK, because
-each is billed per resource:
+Only the bot pipeline (``services/bot``) uses it; the post read every import
+shares is ``tweet_ingest.x_post``. Two calls, no SDK, because each is billed
+per resource:
 
 * ``GET /2/users/:id/mentions``: billed per post read. ``since_id`` keeps runs
   incremental.
@@ -29,7 +29,7 @@ import httpx
 
 logger = logging.getLogger(__name__)
 
-_API_BASE = "https://api.x.com/2"
+API_BASE = "https://api.x.com/2"
 _HTTP_TIMEOUT_S = 15.0
 _WEBHOOK_TIMEOUT_S = 30.0
 _USER_AGENT = "vidit-bot/1.0"
@@ -95,21 +95,21 @@ def _json_request(
     return body
 
 
-def _replied_to_id(tweet: dict[str, object]) -> str | None:
-    """The id of the post ``tweet`` replies to, or ``None``.
+def referenced_post_id(tweet: dict[str, object], kind: str) -> str | None:
+    """The id of the post ``tweet`` references as ``kind``, or ``None``.
 
-    Only the ``replied_to`` entry of ``referenced_tweets`` is the parent
-    (``quoted`` and ``retweeted`` share the list).
+    ``referenced_tweets`` lists the parent (``replied_to``), the quote
+    (``quoted``) and the repost (``retweeted``) together.
     """
     referenced = tweet.get("referenced_tweets")
     if not isinstance(referenced, list):
         return None
     for reference in referenced:
-        if not isinstance(reference, dict) or reference.get("type") != "replied_to":
+        if not isinstance(reference, dict) or reference.get("type") != kind:
             continue
-        parent_id = reference.get("id")
-        if isinstance(parent_id, str) and parent_id:
-            return parent_id
+        post_id = reference.get("id")
+        if isinstance(post_id, str) and post_id:
+            return post_id
     return None
 
 
@@ -126,7 +126,7 @@ def fetch_mentions(
     billed user lookup. Oldest-first lets the caller advance its cursor safely
     after a mid-batch failure.
     """
-    url = f"{_API_BASE}/users/{user_id}/mentions"
+    url = f"{API_BASE}/users/{user_id}/mentions"
     mentions: list[Mention] = []
     pagination_token: str | None = None
     for _ in range(_MENTIONS_MAX_PAGES):
@@ -192,7 +192,7 @@ def fetch_mentions(
                         author_handle=handle,
                         text=text if isinstance(text, str) else "",
                         in_reply_to_user_id=reply_to if isinstance(reply_to, str) else None,
-                        in_reply_to_status_id=_replied_to_id(tweet),
+                        in_reply_to_status_id=referenced_post_id(tweet, "replied_to"),
                     )
                 )
         meta = body.get("meta")
@@ -289,7 +289,7 @@ def post_reply(
     Callers reply to a post that tagged the bot so X bills it as a summoned
     reply (see module docstring).
     """
-    url = f"{_API_BASE}/tweets"
+    url = f"{API_BASE}/tweets"
     # RFC 5849: a JSON body is not signed.
     body = _json_request(
         "POST",
@@ -336,7 +336,7 @@ def webhook_bearer_request(
     """Run one app-only X webhook CRUD call and return ``(status_code, text)``."""
     return _webhook_raw_request(
         method,
-        f"{_API_BASE}{path}",
+        f"{API_BASE}{path}",
         headers={"Authorization": f"Bearer {bearer_token}"},
         json_body=json_body,
         client=client,
@@ -351,7 +351,7 @@ def webhook_user_request(
     client: httpx.Client | None = None,
 ) -> tuple[int, str]:
     """Run one OAuth 1.0a user-context X webhook subscription call and return ``(status_code, text)``."""
-    url = f"{_API_BASE}{path}"
+    url = f"{API_BASE}{path}"
     return _webhook_raw_request(
         method,
         url,

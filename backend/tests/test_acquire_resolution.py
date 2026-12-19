@@ -1,4 +1,4 @@
-"""Acquisition over canned syndication bodies (``MockTransport``, no network).
+"""Acquisition over canned X API responses (``MockTransport``, no network).
 
 Covers link extraction, the one-hop parent read, the bare-tag climb and the chase.
 What the acquired thread resolves to is pinned by ``tests/ingest_contract``.
@@ -16,11 +16,13 @@ from app.services.tweet_ingest import (
     acquire_thread,
     resolve_threads,
 )
-from app.services.tweet_ingest.records import ChaseResult, SourceLink, SourcePost
-from app.services.tweet_ingest.syndication import (
+from app.services.tweet_ingest.records import (
+    ChaseResult,
+    SourceLink,
+    SourcePost,
     extract_source_links,
 )
-from tests._fixtures import TELEGRAM_POST_URL, mock_http_client
+from tests._fixtures import TELEGRAM_POST_URL, ingest_client
 
 
 def test_extract_source_links_expands_dedupes_skips_tco():
@@ -67,18 +69,15 @@ def _body(tweet_id: str, *, handle: str, text: str, reply_to: str | None = None)
 def _client(
     bodies: dict[str, dict], seen: list[str] | None = None, *, down: frozenset[str] = frozenset()
 ) -> httpx.Client:
-    """A syndication transport serving ``bodies`` by tweet id, 503 for ``down``, 404 elsewhere."""
+    """An X API transport serving ``bodies`` by post id, 503 for ``down``, not found elsewhere."""
 
-    def handler(req: httpx.Request) -> httpx.Response:
-        tweet_id = req.url.params.get("id", "")
+    def route(req: httpx.Request) -> httpx.Response | None:
+        tweet_id = req.url.params.get("ids", "")
         if seen is not None:
             seen.append(tweet_id)
-        if tweet_id in down:
-            return httpx.Response(503)
-        body = bodies.get(tweet_id)
-        return httpx.Response(200, json=body) if body is not None else httpx.Response(404)
+        return httpx.Response(503) if tweet_id in down else None
 
-    return mock_http_client(handler)
+    return ingest_client(bodies, route)
 
 
 def test_acquire_thread_joins_the_same_authors_parent():
@@ -127,7 +126,7 @@ def test_acquire_thread_fetches_nothing_for_a_non_reply():
 
 
 def test_acquire_thread_drops_another_authors_parent():
-    # The guard runs on the fetched handle: syndication returns whoever really wrote it.
+    # The guard runs on the fetched handle: the X API returns whoever really wrote it.
     bodies = {
         _POST_ID: _body(_POST_ID, handle="analyst", text="tagging this", reply_to=_PARENT_ID),
         _PARENT_ID: _body(_PARENT_ID, handle="someone_else", text="48.123456, 37.654321"),
@@ -359,38 +358,46 @@ def test_a_bare_tag_under_another_authors_post_acquires_the_tag_alone():
     # The same-author guard ends the climb and is the loop guard for a tag under the bot's reply.
     bodies = _chain(texts=["@viditbot", _COORD_TEXT])
     bodies[_CLIMB_IDS[1]]["user"]["screen_name"] = "someone_else"
-    with _client(bodies) as client:
+    seen: list[str] = []
+    with _client(bodies, seen) as client:
         acquired = acquire_thread(_CLIMB_IDS[0], handle="analyst", client=client)
     assert [r.tweet_id for r in acquired.records] == [_CLIMB_IDS[0]]
+    # The reply names its target's author, so the other author's post is never read.
+    assert seen == [_CLIMB_IDS[0]]
+
+
+_QUOTED_ID = "1940000000000000900"
 
 
 @pytest.mark.parametrize(
-    "content",
+    "content,chased",
     [
-        pytest.param({"text": "@viditbot geolocated below"}, id="text"),
-        pytest.param({"mediaDetails": _photo()}, id="media"),
+        pytest.param({"text": "@viditbot geolocated below"}, [], id="text"),
+        pytest.param({"mediaDetails": _photo()}, [], id="media"),
         pytest.param(
             {
                 "quoted_tweet": {
-                    "id_str": "1940000000000000900",
+                    "id_str": _QUOTED_ID,
                     "user": {"screen_name": "front_cam"},
                     "text": "raw footage",
                     "created_at": "2026-03-11T11:00:00.000Z",
                 }
             },
+            [_QUOTED_ID],
             id="quote",
         ),
     ],
 )
-def test_a_tag_carrying_content_of_its_own_reads_one_hop_only(content):
+def test_a_tag_carrying_content_of_its_own_reads_one_hop_only(content, chased):
     # Text, media or a quote beside the tag means the post is content, not a pointer.
+    # A quote is an id on the post: the chase reads it once the thread is acquired.
     bodies = _chain(texts=["@viditbot", "one", _COORD_TEXT])
     bodies[_CLIMB_IDS[0]].update(content)
     seen: list[str] = []
     with _client(bodies, seen) as client:
         acquired = acquire_thread(_CLIMB_IDS[0], handle="analyst", client=client)
     assert [r.tweet_id for r in acquired.records] == [_CLIMB_IDS[1], _CLIMB_IDS[0]]
-    assert seen == [_CLIMB_IDS[0], _CLIMB_IDS[1]]
+    assert seen == [_CLIMB_IDS[0], _CLIMB_IDS[1], *chased]
 
 
 def test_a_dot_mention_tag_is_content_and_reads_one_hop_only():

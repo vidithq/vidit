@@ -8,7 +8,7 @@ proof JSON.
 
 A shape this entry cannot be pointed at declares ``paths.archive.skip`` beside the fixture.
 Offline: media bytes come from ``TINY_JPEG`` / ``TINY_MP4`` and the chased-source case stubs
-``acquire.fetch_syndication``.
+``chase.fetch_post``.
 """
 
 from __future__ import annotations
@@ -37,7 +37,7 @@ from app.services.tweet_ingest import (
     resolve_threads,
     stitch,
 )
-from tests._fixtures import TELEGRAM_POST_URL, TINY_JPEG, TINY_MP4
+from tests._fixtures import TELEGRAM_POST_URL, TINY_JPEG, TINY_MP4, XPost, x_post_from
 
 from . import loader
 
@@ -215,14 +215,14 @@ def test_x_status_link_chase_persists_source_media(db, owner, tmp_path, monkeypa
     archive = tmp_path / "chase_archive"
     loader.build_consolidated_archive([typology], archive)
 
-    def fake_fetch(tweet_id: str, *, client: Any = None) -> dict[str, Any]:
-        return chased_body
+    def fake_fetch(tweet_id: str, *, client: Any = None) -> XPost:
+        return x_post_from(chased_body)
 
     def fake_cdn(parsed: ParsedMedia, **_kwargs: Any) -> tuple[bytes, str] | None:
         # Stand in for the X CDN GET; photos still read from tweets_media/.
         return TINY_MP4, parsed.content_type
 
-    monkeypatch.setattr(chase_mod, "fetch_syndication", fake_fetch)
+    monkeypatch.setattr(chase_mod, "fetch_post", fake_fetch)
     monkeypatch.setattr(archive_mod, "fetch_cdn_media", fake_cdn)
 
     records = chase_thread(read_tweets(archive, handle=owner.x_handle))
