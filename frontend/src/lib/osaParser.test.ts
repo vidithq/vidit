@@ -53,7 +53,11 @@ describe("parseOsaFile", () => {
           id: "ev-1",
           title: "Bridge strike",
           location: { lat: 48.4647, lng: 35.0462 },
-          time: [{ value: "2026-05-01T14:30:00Z/2026-05-01T15:00:00Z", role: "occurred" }],
+          time: [
+            { value: "2026-05-01T14:30:00Z/2026-05-01T15:00:00Z", role: "occurred" },
+            { value: "2026-05-01", role: "observed", source: "src-1" },
+            { value: "2026-05-01T14:31:00Z", role: "observed", source: "src-1" },
+          ],
           topics: ["Q110999040"],
           tags: ["infrastructure"],
           sources: [{ id: "src-1", role: "direct" }],
@@ -97,6 +101,7 @@ describe("parseOsaFile", () => {
     expect(ev.occurredTime).toBe("14:30");
     expect(ev.matchedConflicts.map((c) => c.id)).toEqual(["c1"]);
     expect(ev.sources[0].cameraPosition).toEqual({ lat: 48.465, lng: 35.047 });
+    expect(ev.sources[0].capturedAt).toBe("2026-05-01T14:31:00Z");
     expect(ev.sources[0].source.captureDevice).toBe("dashcam");
     expect(ev.sources[0].source.isGraphic).toBe(true);
     expect(ev.sources[0].source.links[0].postedAtPrecision).toBe("day");

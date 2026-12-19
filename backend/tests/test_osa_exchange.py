@@ -536,6 +536,7 @@ def test_import_then_export_keeps_every_osa_field(db, regular_user):
                 tags=["logistics", "march-2026"],
                 license="CC-BY-4.0",
                 origin={"tool": "azimut", "url": "https://platform.example/cases/42"},
+                authors=[{"name": "Field Collective", "url": "https://collective.example"}],
                 **{"azimut:folders": ["verified", "leads"]},
             )
         ],
@@ -601,6 +602,7 @@ def test_import_then_export_keeps_every_osa_field(db, regular_user):
                 tags=["strike", "depot"],
                 license="CC0-1.0",
                 origin={"tool": "example", "url": "https://platform.example/events/1842"},
+                authors=[{"name": "analyst_a", "example:role": "lead"}],
                 **{"example:review": {"state": "checked"}},
             )
         ],
@@ -676,6 +678,8 @@ def test_import_then_export_keeps_every_osa_field(db, regular_user):
     assert out_case["license"] == "CC-BY-4.0"
     assert out_case["origin"] == case_doc["origin"]
     assert out_case["azimut:folders"] == ["verified", "leads"]
+    assert out_case["authors"][0] == case_doc["authors"][0]
+    assert [author["name"] for author in out_case["authors"][1:]] == [regular_user.username]
 
     ev_doc = incoming["events"][0]
     out_ev = exported["events"][0]
@@ -689,6 +693,8 @@ def test_import_then_export_keeps_every_osa_field(db, regular_user):
     assert out_ev["license"] == "CC0-1.0"
     assert out_ev["origin"] == ev_doc["origin"]
     assert out_ev["example:review"] == {"state": "checked"}
+    assert out_ev["authors"][0] == ev_doc["authors"][0]
+    assert [author["name"] for author in out_ev["authors"][1:]] == [regular_user.username]
 
     src_a_doc = incoming["sources"][0]
     out_sources = {s["id"]: s for s in exported["sources"]}
@@ -701,6 +707,10 @@ def test_import_then_export_keeps_every_osa_field(db, regular_user):
     assert out_sources[src_a_id]["example:views"] == 18400
     assert out_sources[src_b_id]["publisher"] == {"name": "@channel", "platform": "telegram"}
     assert out_sources[src_b_id]["links"][0]["posted_at"] == "2026-03-14"
+    assert "graphic" not in out_sources[src_b_id]
+
+    src_a = db.query(Source).filter(Source.osa_id == uuid.UUID(src_a_id)).one()
+    assert src_a.captured_at == datetime(2026, 3, 14, 8, 30, tzinfo=UTC)
 
 
 def test_import_json_without_media_lands_as_detected_and_invalid_returns_422(db, regular_user):

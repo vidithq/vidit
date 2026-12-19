@@ -82,6 +82,8 @@ def _fake_source(
     archive_provider: str | None = "wayback",
     archived_at: datetime | None = _NOW,
     capture_position: tuple[float, float] | None = None,
+    captured_at: datetime | None = None,
+    is_graphic: bool = False,
     extensions: dict | None = None,
     passive: dict | None = None,
 ) -> SimpleNamespace:
@@ -121,7 +123,8 @@ def _fake_source(
             if capture_position is not None
             else None
         ),
-        is_graphic=False,
+        captured_at=captured_at,
+        is_graphic=is_graphic,
         hidden_at=None,
         osa_extensions=build_osa_extensions(extensions or {}, merged_passive),
         links=links,
@@ -350,6 +353,7 @@ def test_build_osa_document_for_rich_event_validates_with_osa_and_hides_internal
     assert exported_src["media"]["credit"] == "Reporter"
     assert exported_src["media"]["license"] == "CC-BY-4.0"
     assert exported_src["azimut:note"] == "verified"
+    assert "graphic" not in exported_src
     assert set(media_index.keys()) == {src_media.sha256, proof_img.sha256}
 
 
@@ -416,6 +420,60 @@ def test_time_reconciliation_vidit_edits_win_and_dangling_observed_pruned(monkey
     month_doc, _ = build_osa_document(events=[month_ev], created_at=_NOW)
     osa.validate(month_doc)
     assert month_doc["events"][0]["time"] == [{"value": "2026-02", "role": "occurred"}]
+
+
+def test_capture_time_exports_as_observed_statement_and_wins_over_imported_instant():
+    owner = _fake_user("alice")
+    captured = datetime(2026, 3, 14, 9, 30, tzinfo=UTC)
+    src_imported = _fake_source(osa_id=uuid.uuid4(), captured_at=captured)
+    src_day = _fake_source(osa_id=uuid.uuid4(), captured_at=captured)
+    src_native = _fake_source(osa_id=uuid.uuid4(), captured_at=captured, is_graphic=True)
+    src_undated = _fake_source(osa_id=uuid.uuid4())
+    imported = {"role": "observed", "source": str(src_imported.osa_id), "confidence": "probable"}
+    day = {"value": "2026-03-14", "role": "observed", "source": str(src_day.osa_id)}
+
+    ev = _fake_event(
+        owner,
+        [(src, "direct") for src in (src_imported, src_day, src_native, src_undated)],
+        occurred_date=None,
+        occurred_time=None,
+        passive={"time": [{"value": "2026-03-14T08:00:00+02:00", **imported}, day]},
+    )
+    doc, _ = build_osa_document(events=[ev], created_at=_NOW)
+    osa.validate(doc)
+
+    assert doc["events"][0]["time"] == [
+        {"value": "2026-03-14T09:30:00Z", **imported},
+        day,
+        {"value": "2026-03-14T09:30:00Z", "role": "observed", "source": str(src_day.osa_id)},
+        {"value": "2026-03-14T09:30:00Z", "role": "observed", "source": str(src_native.osa_id)},
+    ]
+    graphic = {entry["id"]: entry.get("graphic") for entry in doc["sources"]}
+    assert graphic[str(src_native.osa_id)] is True
+    assert graphic[str(src_undated.osa_id)] is None
+
+
+def test_imported_authors_export_before_the_accounts_they_do_not_name(monkeypatch):
+    monkeypatch.setattr(settings, "frontend_url", "https://vidit.example")
+    alice = {"name": "alice", "url": "https://vidit.example/profile/alice"}
+    imported = [
+        {"name": "Field Collective", "url": "https://collective.example", "example:role": "lead"},
+        alice,
+        {"name": "bob"},
+    ]
+    event = _fake_event(
+        _fake_user("alice"),
+        [(_fake_source(), "direct")],
+        passive={"authors": [*imported, {"name": " "}]},
+        geolocators=[SimpleNamespace(user=_fake_user(name)) for name in ("bob", "carol")],
+    )
+
+    doc, _ = build_osa_document(events=[event], created_at=_NOW)
+    osa.validate(doc)
+    assert doc["events"][0]["authors"] == [
+        *imported,
+        {"name": "carol", "url": "https://vidit.example/profile/carol"},
+    ]
 
 
 def test_proof_points_reconciliation_prunes_dangling_and_synthesizes_camera():

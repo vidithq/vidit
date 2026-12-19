@@ -43,6 +43,7 @@ from app.schemas.osa import (
     TIME_ROLES,
     as_utc,
     extract_occurred_date_time,
+    instant_from_time_value,
     time_value_from_occurred,
 )
 from app.services import cases as cases_service
@@ -207,6 +208,36 @@ def _author_entry(user: User, *, frontend_base: str | None) -> dict[str, Any]:
     return entry
 
 
+def _serialize_author(raw: Any) -> dict[str, Any] | None:
+    if not isinstance(raw, Mapping):
+        return None
+    name = raw.get("name")
+    if not isinstance(name, str) or not name.strip():
+        return None
+    entry: dict[str, Any] = {"name": name.strip()}
+    author_url = _valid_osa_url(raw.get("url"))
+    if author_url is not None:
+        entry["url"] = author_url
+    return merge_extensions(raw, entry)
+
+
+def _export_authors(
+    passive_authors: Any, accounts: Sequence[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """The imported authors, then each account they do not name: by its profile URL, or by its
+    name when the imported author carries no URL."""
+    authors: list[dict[str, Any]] = []
+    if isinstance(passive_authors, Sequence) and not isinstance(passive_authors, (str, bytes)):
+        authors = [entry for raw in passive_authors if (entry := _serialize_author(raw))]
+    named = {entry.get("url", entry["name"]) for entry in authors}
+    authors.extend(
+        account
+        for account in accounts
+        if account.get("url") not in named and account["name"] not in named
+    )
+    return authors
+
+
 def _media_mime(media: Media) -> str:
     for candidate in (
         media.mime,
@@ -316,7 +347,8 @@ def _serialize_source(
         entry["links"] = links
     if media_obj is not None:
         entry["media"] = media_obj
-    entry["graphic"] = bool(source.is_graphic)
+    if source.is_graphic:
+        entry["graphic"] = True
     if source.capture_device is not None:
         entry["capture_device"] = source.capture_device
     if publisher := _serialize_publisher(passive.get("publisher")):
@@ -391,8 +423,14 @@ def _reconcile_event_times(
     *,
     passive_times: Any,
     source_ref_map: Mapping[str, str],
+    source_by_export_id: Mapping[str, Source],
 ) -> list[dict[str, Any]]:
     times: list[dict[str, Any]] = []
+    captured = {
+        export_id: format_instant(src.captured_at)
+        for export_id, src in source_by_export_id.items()
+        if src.captured_at is not None
+    }
     if isinstance(passive_times, Sequence) and not isinstance(passive_times, (str, bytes)):
         for raw in passive_times:
             if not isinstance(raw, Mapping):
@@ -412,6 +450,12 @@ def _reconcile_event_times(
                         continue
                 else:
                     time_entry["source"] = mapped
+                    if (
+                        role == "observed"
+                        and mapped in captured
+                        and instant_from_time_value(value) is not None
+                    ):
+                        time_entry["value"] = captured.pop(mapped)
             elif role == "observed":
                 continue
             confidence = raw.get("confidence")
@@ -433,6 +477,10 @@ def _reconcile_event_times(
                 times.pop(first_occ_idx)
     elif synthesized is not None:
         times.insert(0, {"value": synthesized, "role": "occurred"})
+    times.extend(
+        {"value": value, "role": "observed", "source": export_id}
+        for export_id, value in captured.items()
+    )
     return times
 
 
@@ -561,7 +609,9 @@ def _serialize_event(
     if not cited_sources:
         return None
 
-    authors = _event_authors(event, frontend_base=frontend_base)
+    authors = _export_authors(
+        passive.get("authors"), _event_authors(event, frontend_base=frontend_base)
+    )
     if not authors:
         return None
 
@@ -591,6 +641,7 @@ def _serialize_event(
         event,
         passive_times=passive.get("time"),
         source_ref_map=source_ref_map,
+        source_by_export_id=source_by_export_id,
     )
 
     proof: dict[str, Any] = {}
@@ -725,8 +776,11 @@ def build_osa_document(
             case_entry["events"] = case_event_refs
         if case_source_refs:
             case_entry["sources"] = case_source_refs
-        if case.owner is not None:
-            case_entry["authors"] = [_author_entry(case.owner, frontend_base=frontend_base)]
+        case_accounts = (
+            [_author_entry(case.owner, frontend_base=frontend_base)] if case.owner else []
+        )
+        if case_authors := _export_authors(passive.get("authors"), case_accounts):
+            case_entry["authors"] = case_authors
         if case.created_at is not None:
             case_entry["created_at"] = format_instant(case.created_at)
         if topics := _export_topics(passive.get("topics")):
