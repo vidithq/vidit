@@ -1,27 +1,14 @@
 "use client";
 
-import Link from "next/link";
-
 import { Card } from "@/components/ui/Card";
 import { ErrorNotice } from "@/components/ui/ErrorNotice";
 import { PageLoading } from "@/components/ui/PageShell";
 import { Pill } from "@/components/ui/Pill";
 import { SectionEyebrow } from "@/components/ui/SectionEyebrow";
 import { LIST_TILE } from "@/components/ui/form-styles";
-import { TEXT_LINK } from "@/components/ui/styles";
-import { useApiResource } from "@/hooks/useApiResource";
 import type { AssistStats } from "@/lib/admin";
-import {
-  ASSIST_MODE_LABELS,
-  assistStatusBadge,
-  formatAssistDuration,
-} from "@/lib/assist";
-import { formatDate, pluralNoun } from "@/lib/format";
-import { assistRunHref, profileHref } from "@/lib/routes";
-
-function formatUsd(amount: number): string {
-  return `$${amount.toFixed(2)}`;
-}
+import { formatUsd, pluralNoun } from "@/lib/format";
+import type { ReadableError } from "@/lib/errors";
 
 // Local to this panel: admin surfaces inline their markup rather than mint primitives.
 function Stat({
@@ -42,9 +29,13 @@ function Stat({
   );
 }
 
-export function AssistStatsPanel() {
-  const { data: stats, error } = useApiResource<AssistStats>("/admin/assist-stats");
-
+export function AssistStatsPanel({
+  stats,
+  error,
+}: {
+  stats: AssistStats | null;
+  error: ReadableError | null;
+}) {
   const finishedMonth = stats
     ? stats.month_place_runs +
       stats.month_area_runs +
@@ -158,58 +149,6 @@ export function AssistStatsPanel() {
               }
             />
           </div>
-
-          {stats.recent_runs.length > 0 && (
-            <div>
-              <p className="mb-2 text-xs text-neutral-500">Recent runs (all users)</p>
-              <div className="space-y-1.5">
-                {stats.recent_runs.map((run) => {
-                  const badge = assistStatusBadge(run.status, run.outcome, run.mode);
-                  const dur = formatAssistDuration(run.duration_s);
-                  return (
-                    <div
-                      key={run.id}
-                      className={`${LIST_TILE} flex flex-wrap items-center justify-between gap-2`}
-                    >
-                      <div className="min-w-0 flex-1">
-                        <Link
-                          href={assistRunHref(run.id)}
-                          className={`block truncate text-sm font-medium ${TEXT_LINK}`}
-                        >
-                          {run.title?.trim() || `${ASSIST_MODE_LABELS[run.mode]} run`}
-                        </Link>
-                        <p className="text-xs text-neutral-500">
-                          <Link
-                            href={profileHref(run.author_username)}
-                            className="hover:text-neutral-300 hover:underline"
-                          >
-                            {run.author_username}
-                          </Link>
-                          {" · "}
-                          {ASSIST_MODE_LABELS[run.mode]}
-                          {" · "}
-                          {formatDate(run.created_at)}
-                        </p>
-                      </div>
-                      <div className="flex shrink-0 items-center gap-2">
-                        {dur && (
-                          <span className="font-mono text-xs text-neutral-500 tabular-nums">
-                            {dur}
-                          </span>
-                        )}
-                        {run.cost_usd !== null && run.cost_usd !== undefined && (
-                          <span className="font-mono text-xs text-neutral-300 tabular-nums">
-                            {formatUsd(run.cost_usd)}
-                          </span>
-                        )}
-                        <Pill tone={badge.tone}>{badge.label}</Pill>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          )}
         </div>
       )}
     </Card>

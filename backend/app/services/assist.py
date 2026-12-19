@@ -2205,7 +2205,7 @@ def admin_assist_stats(db: Session) -> AdminAssistStatsRead:
         db.query(AssistRun)
         .options(joinedload(AssistRun.user))
         .order_by(AssistRun.created_at.desc(), AssistRun.id.desc())
-        .limit(10)
+        .limit(20)
         .all()
     )
     recent = [
