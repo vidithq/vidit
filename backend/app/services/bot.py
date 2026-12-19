@@ -16,6 +16,7 @@ from collections.abc import Iterable
 from contextlib import ExitStack
 from dataclasses import dataclass
 from datetime import UTC, datetime, time, timedelta
+from urllib.parse import urlencode
 
 import httpx
 from sqlalchemy import func
@@ -27,6 +28,7 @@ from app.models.bot_mention import BotCatchUpCursor, BotMention, BotMentionOutco
 from app.models.event import ORIGIN_X_BOT
 from app.models.user import User
 from app.services.bot_assist import (
+    AssistBotCommand,
     AssistCommandMode,
     handle_assist_mention,
     parse_assist_command,
@@ -317,6 +319,18 @@ def compose_assist_reply(run_id: str, *, mode: AssistCommandMode) -> str:
     return _within_reply_cap(f"{label}\n{app_url(f'/assist/{run_id}')}")
 
 
+def compose_assist_shots_reply(source_url: str, *, command: AssistBotCommand) -> str:
+    """In-thread reply when the footage holds several shots: the assist page, prefilled."""
+    # Query names mirror `AssistWorkspace` in `frontend/src/app/assist/page.tsx`.
+    query: dict[str, str | float] = {"mode": command.mode, "source_url": source_url}
+    if command.target is not None:
+        query |= {"lat": command.target.lat, "lng": command.target.lng}
+    return _within_reply_cap(
+        f"Several shots detected. Pick the ones to {command.mode}:\n"
+        f"{app_url(f'/assist?{urlencode(query)}')}"
+    )
+
+
 def compose_assist_failure_reply(detail: str, *, mention_id: str) -> str:
     """In-thread reply when a linked author's assist command cannot start."""
     ref = f" (m{mention_id[-5:]})"
@@ -400,26 +414,35 @@ def _process_mention(
     if assist_cmd is not None:
         if owner is None:
             return "no_account", 0, None, None
-        run_id, refusal = handle_assist_mention(
+        result = handle_assist_mention(
             db,
             mention=mention,
             command=assist_cmd,
             owner=owner,
             ingest_client=ingest_client,
         )
-        if run_id is not None:
+        if result.run_id is not None:
             reply_id = _reply_within_budget(
                 mention,
-                compose_assist_reply(run_id, mode=assist_cmd.mode),
+                compose_assist_reply(result.run_id, mode=assist_cmd.mode),
                 allowed=reply_allowed,
                 written="assist run started",
                 client=x_write_client,
             )
             return "created", 0, reply_id, None
-        if refusal is not None:
+        if result.shots_source_url is not None:
             reply_id = _reply_within_budget(
                 mention,
-                compose_assist_failure_reply(refusal, mention_id=mention.tweet_id),
+                compose_assist_shots_reply(result.shots_source_url, command=assist_cmd),
+                allowed=reply_allowed,
+                written="assist shots to pick",
+                client=x_write_client,
+            )
+            return "skipped", 0, reply_id, None
+        if result.refusal is not None:
+            reply_id = _reply_within_budget(
+                mention,
+                compose_assist_failure_reply(result.refusal, mention_id=mention.tweet_id),
                 allowed=reply_allowed,
                 written="assist run refused",
                 client=x_write_client,
