@@ -39,7 +39,6 @@ from app.services.tweet_ingest import (
     REFUSAL_MESSAGES,
     WARNING_MESSAGES,
     ParsedMedia,
-    TweetImportError,
     TweetNotAccessible,
     acquire_thread,
     fetch_cdn_media,
@@ -231,16 +230,17 @@ class BotRunOutcome:
 
 
 def _parent_carries_tag(parent_id: str, handle: str, *, client: httpx.Client | None) -> bool:
-    """Whether the post ``parent_id`` mentions the bot, or cannot be read.
+    """Whether the post ``parent_id`` mentions the bot, or X serves it to nobody.
 
     One free syndication read, only for a reply whose sole ``@ViditBot`` sits
-    in X's prefix (:func:`_tag_is_inherited`). An unreadable parent (deleted,
-    protected, withheld) answers ``True``: silence beats a spurious failure
-    reply on someone else's thread.
+    in X's prefix (:func:`_tag_is_inherited`). A parent X serves to nobody
+    (deleted, protected, withheld) answers ``True``: silence beats a spurious
+    failure reply on someone else's thread. A read that fails upstream raises,
+    so the drain re-queues the mention: an outage says nothing about the tag.
     """
     try:
         parent = record_by_id(parent_id, handle=handle, client=client)
-    except TweetImportError:
+    except TweetNotAccessible:
         return True
     return tags_bot(parent.text, settings.x_bot_handle, inherits_prefix=False)
 

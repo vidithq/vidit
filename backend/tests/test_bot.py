@@ -44,6 +44,7 @@ from app.services.tweet_ingest import (
     SOURCE_FOOTAGE_MISSING,
     THREAD_TRUNCATED,
     WARNING_MESSAGES,
+    TweetFetchFailed,
     tags_bot,
 )
 from app.services.tweet_ingest.urls import TELEGRAM_HOST_RE
@@ -949,6 +950,17 @@ def test_an_unreadable_parent_reads_as_an_inherited_tag(db, linked_owner):
     assert fetched == [UNREADABLE_PARENT_ID]
     ledger = _ledger(db, ORPHAN_REPLY_ID)
     assert ledger.outcome == "inherited"
+
+
+def test_a_parent_read_that_fails_upstream_requeues_the_mention(db, linked_owner):
+    # An outage says nothing about the tag: settling ``inherited`` would drop a typed one for good.
+    posted: list[dict[str, object]] = []
+    with pytest.raises(TweetFetchFailed):
+        _run(db, [ORPHAN_REPLY_ID], parent_of={ORPHAN_REPLY_ID: DOWN_PARENT_ID}, posted=posted)
+
+    assert posted == []
+    ledger = _ledger(db, ORPHAN_REPLY_ID)
+    assert (ledger.status, ledger.outcome, ledger.attempt_count) == ("queued", None, 1)
 
 
 @pytest.mark.parametrize("cap", ["bot_max_replies_per_hour", "bot_max_replies_per_author_per_hour"])
