@@ -22,13 +22,13 @@ from app.services.event_filters import visible_events
 logger = logging.getLogger(__name__)
 
 # Consumed tokens stay for replay debugging; expired unconsumed rows are dropped at once.
-PASSWORD_RESET_TOKEN_RETENTION_DAYS = 30
+RESET_LINK_RETENTION_DAYS = 30
 
 
 def reap_password_reset_tokens(db: Session, *, commit: bool = True) -> dict[str, int]:
     """Drop expired-unconsumed and old-consumed password_reset_tokens rows; returns both counts."""
     now = datetime.now(UTC)
-    retention_cutoff = now - timedelta(days=PASSWORD_RESET_TOKEN_RETENTION_DAYS)
+    retention_cutoff = now - timedelta(days=RESET_LINK_RETENTION_DAYS)
 
     expired = (
         db.query(PasswordResetToken)

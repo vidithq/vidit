@@ -23,6 +23,7 @@ import httpx
 
 from app.cache import TTLCache
 from app.core.urls import host_matches
+from app.services.storage import scrub_log
 
 logger = logging.getLogger(__name__)
 
@@ -192,7 +193,11 @@ def resolve_handle_best_effort(handle: str, *, client: httpx.Client | None = Non
     try:
         return resolve_handle(handle, client=client)
     except BlueskyApiError as exc:
-        logger.warning("Could not resolve Bluesky DID for %s: %s", handle, exc)
+        logger.warning(
+            "Could not resolve Bluesky DID for %s: %s",
+            scrub_log(handle),
+            scrub_log(str(exc)),
+        )
         return None
 
 

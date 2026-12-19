@@ -7,6 +7,8 @@ import logging
 
 import httpx
 
+from app.services.storage import scrub_log
+
 from ..errors import TweetImportError
 from ..records import ChaseResult, ParsedMedia, SourcePost, TweetRecord
 from ..resolve import sole_candidate
@@ -91,7 +93,7 @@ def chase_post(target: str, *, client: httpx.Client | None = None) -> ChaseResul
                 outcome="transient_failure" if is_transient(exc) else "not_accessible"
             )
         except Exception:
-            logger.debug("Chase of %s failed", target, exc_info=True)
+            logger.debug("Chase of %s failed", scrub_log(target), exc_info=True)
             return ChaseResult(outcome="not_accessible")
         if chased.outcome != "no_target":
             return chased

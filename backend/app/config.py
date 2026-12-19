@@ -7,7 +7,7 @@ from pydantic_settings import BaseSettings
 
 DEFAULT_JWT_SECRET = "changeme-in-production"
 DEFAULT_CORS_ORIGIN_REGEX = r"^https?://localhost:\d+$"
-DEFAULT_PASSWORD_RESET_TOKEN_MINUTES = 15
+DEFAULT_RESET_LINK_TTL_MINUTES = 15
 DEFAULT_X_BOT_HANDLE = "viditbot"
 LOCAL_DB_HOSTS = {"localhost", "127.0.0.1", "::1"}
 
@@ -108,7 +108,7 @@ class Settings(BaseSettings):
 
     # Reset token TTL (minutes). Short to bound the value of an intercepted
     # email. The registration confirmation TTL is in services/registration.py.
-    password_reset_token_minutes: int = DEFAULT_PASSWORD_RESET_TOKEN_MINUTES
+    password_reset_token_minutes: int = DEFAULT_RESET_LINK_TTL_MINUTES
 
     # Comma-separated emails auto-promoted to is_admin on login/register. Empty
     # promotes nobody.
