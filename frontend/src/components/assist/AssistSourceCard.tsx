@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
+import { Loader2 } from "lucide-react";
 
 import { sourceItem } from "@/components/items";
 import { ActionIcon, Button } from "@/components/ui/Button";
@@ -15,7 +16,7 @@ import { RemoveButton } from "@/components/ui/RemoveButton";
 import { SectionEyebrow } from "@/components/ui/SectionEyebrow";
 import { SegmentedControl, type SegmentedControlOption } from "@/components/ui/SegmentedControl";
 import { useMutation } from "@/hooks/useMutation";
-import { apiFetch } from "@/lib/api";
+import { apiFetch, errorMessage } from "@/lib/api";
 import {
   ASSIST_SOURCE_KIND_LABELS,
   detectAssistShots,
@@ -145,7 +146,10 @@ export function AssistSourceCard({
     onChangeRef.current = onChange;
   }, [onChange]);
 
-  const [shotOutcome, setShotOutcome] = useState<{ mediaKey: string; failed: boolean } | null>(null);
+  const [shotOutcome, setShotOutcome] = useState<{ mediaKey: string; error: string | null } | null>(
+    null,
+  );
+  const [shotAttempt, setShotAttempt] = useState(0);
   const [minWarnKey, setMinWarnKey] = useState<string | null>(null);
 
   const staged = assistStagedMedia(value);
@@ -169,7 +173,7 @@ export function AssistSourceCard({
       .then((res) => {
         if (controller.signal.aborted) return;
         const shots = res.shots ?? [];
-        setShotOutcome({ mediaKey: activeMediaKey, failed: false });
+        setShotOutcome({ mediaKey: activeMediaKey, error: null });
         onChangeRef.current({
           ...valueRef.current,
           shotSelection: {
@@ -179,12 +183,15 @@ export function AssistSourceCard({
           },
         });
       })
-      .catch(() => {
+      .catch((err) => {
         if (controller.signal.aborted) return;
-        setShotOutcome({ mediaKey: activeMediaKey, failed: true });
+        setShotOutcome({
+          mediaKey: activeMediaKey,
+          error: errorMessage(err, "Shot detection failed."),
+        });
       });
     return () => controller.abort();
-  }, [activeMediaKey, activeUploadId, activeSourceId]);
+  }, [activeMediaKey, activeUploadId, activeSourceId, shotAttempt]);
 
   const stageLinkMutation = useMutation(
     async (url: string) => {
@@ -682,11 +689,16 @@ export function AssistSourceCard({
               value.shotSelection?.mediaKey !== activeMediaKey &&
               shotOutcome?.mediaKey !== activeMediaKey
             }
-            failed={
+            error={
               value.shotSelection?.mediaKey !== activeMediaKey &&
-              shotOutcome?.mediaKey === activeMediaKey &&
-              shotOutcome.failed
+              shotOutcome?.mediaKey === activeMediaKey
+                ? shotOutcome.error
+                : null
             }
+            onRetry={() => {
+              setShotOutcome(null);
+              setShotAttempt((n) => n + 1);
+            }}
             minGuardVisible={minWarnKey === activeMediaKey}
             onToggle={(shotIndex) => {
               const current = value.shotSelection;
@@ -736,7 +748,8 @@ function ShotSelectionPanel({
   mediaKey,
   selection,
   loading,
-  failed,
+  error,
+  onRetry,
   minGuardVisible,
   onToggle,
   onSelectAll,
@@ -744,7 +757,8 @@ function ShotSelectionPanel({
   mediaKey: string;
   selection: AssistShotSelection | null;
   loading: boolean;
-  failed: boolean;
+  error: string | null;
+  onRetry: () => void;
   minGuardVisible: boolean;
   onToggle: (shotIndex: number) => void;
   onSelectAll: () => void;
@@ -752,18 +766,22 @@ function ShotSelectionPanel({
   if (loading) {
     return (
       <div className="mt-3 border-t border-neutral-800 pt-3">
-        <p role="status" className="text-xs text-neutral-400">
-          Detecting video shots…
+        <p role="status" className="flex items-center gap-2 text-xs text-neutral-400">
+          <Loader2 size={14} className="shrink-0 animate-spin" aria-hidden />
+          Detecting video shots. A long or high-resolution video can take up to two minutes.
         </p>
       </div>
     );
   }
-  if (failed) {
+  if (error !== null) {
     return (
-      <div className="mt-3 border-t border-neutral-800 pt-3">
-        <p role="status" className="text-xs text-neutral-500">
-          Shot detection unavailable; the full video will be analyzed.
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-neutral-800 pt-3">
+        <p role="status" className="text-xs text-neutral-400">
+          {error} The full video will be analyzed.
         </p>
+        <Button action="retry" variant="ghost" onClick={onRetry}>
+          Retry
+        </Button>
       </div>
     );
   }

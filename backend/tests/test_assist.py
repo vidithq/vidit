@@ -2203,6 +2203,24 @@ def test_assist_shots_access_validation_and_provider_relay(
     assert error_code(bad_req) == "assist_invalid_input"
     assert "video duration" in bad_req.json()["detail"]["message"]
 
+    # 6. A provider that runs out of time, by HTTP 504 or by read timeout, maps to a 502 that says so.
+    def gateway_timeout_handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(504, json={"detail": "shot detection timed out after 75s"})
+
+    def read_timeout_handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ReadTimeout("timed out", request=request)
+
+    for slow_handler in (gateway_timeout_handler, read_timeout_handler):
+        monkeypatch.setattr(httpx, "Client", mock_http_client_factory(slow_handler))
+        slow = client.post(
+            "/api/v1/assist/shots",
+            json={"upload_id": vid_upload_id},
+            headers=h_ok,
+        )
+        assert slow.status_code == 502
+        assert error_code(slow) == "assist_provider_error"
+        assert slow.json()["detail"]["message"] == "Shot detection timed out on this video."
+
 
 def test_create_assist_run_validates_and_forwards_clip_ranges(client, regular_user, monkeypatch):
     _enable_assist(monkeypatch, geolocate_limit=5)
