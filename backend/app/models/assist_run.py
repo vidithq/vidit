@@ -47,8 +47,8 @@ class AssistRun(Base):
     result_osa_key: Mapped[str | None] = mapped_column(Text)
     proof_image_key: Mapped[str | None] = mapped_column(Text)
     thumbnail_key: Mapped[str | None] = mapped_column(Text)
-    source_media_key: Mapped[str | None] = mapped_column(Text)
-    source_media_kind: Mapped[AssistSourceMediaKind | None] = mapped_column(String(16))
+    # Ordered ``{"key": storage key, "kind": AssistSourceMediaKind}`` entries, one per media file.
+    source_media: Mapped[list[dict[str, Any]] | None] = mapped_column(JSONB)
     published_event_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("events.id", ondelete="SET NULL")
     )
@@ -65,12 +65,6 @@ class AssistRun(Base):
         literal_check("status", AssistStatus, "ck_assist_runs_status_valid"),
         literal_check("outcome", AssistOutcome, "ck_assist_runs_outcome_valid", nullable=True),
         literal_check("source_kind", AssistSourceKind, "ck_assist_runs_source_kind_valid"),
-        literal_check(
-            "source_media_kind",
-            AssistSourceMediaKind,
-            "ck_assist_runs_source_media_kind_valid",
-            nullable=True,
-        ),
         Index("ix_assist_runs_user_id_created_at", "user_id", "created_at"),
         Index("ix_assist_runs_status_created_at", "status", "created_at"),
     )

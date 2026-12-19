@@ -47,7 +47,7 @@ from app.models.source import (
 from app.models.tag import NAME_MAX_LENGTH as TAG_NAME_MAX_LENGTH
 from app.models.user_preferences import APPROVAL_REQUEST_AUDIENCE_DEFAULT
 from app.schemas import USERNAME_PATTERN
-from app.schemas.assist import ASSIST_MAX_CLIP_RANGES
+from app.schemas.assist import ASSIST_MAX_CLIP_RANGES, ASSIST_MAX_MEDIA
 from app.schemas.auth import BCRYPT_MAX_BYTES, MIN_LENGTH_CHARS
 from app.schemas.case import DESCRIPTION_MAX_LENGTH, MAX_CREATE_EVENTS
 from app.schemas.event import CLOSE_REASON_MAX_LENGTH, VERSION_NOTE_MAX_LENGTH
@@ -103,6 +103,7 @@ def frontend_constants() -> dict[str, object]:
         "API_TOKEN_NAME_MAX_LEN": LABEL_MAX_LENGTH,
         "APPROVAL_REQUEST_AUDIENCE_DEFAULT": APPROVAL_REQUEST_AUDIENCE_DEFAULT,
         "ASSIST_MAX_CLIP_RANGES": ASSIST_MAX_CLIP_RANGES,
+        "ASSIST_MAX_MEDIA": ASSIST_MAX_MEDIA,
         "BIO_MAX_LEN": BIO_MAX_LEN,
         "BULK_ADD_MAX_EVENTS": MAX_CREATE_EVENTS,
         "CASE_DESCRIPTION_MAX_LEN": DESCRIPTION_MAX_LENGTH,

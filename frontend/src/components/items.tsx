@@ -210,9 +210,10 @@ export function assistRunItem(
   const duration = formatAssistDuration(run.duration_s);
   const extra: string[] = [ASSIST_MODE_LABELS[run.mode]];
   if (duration) extra.push(duration);
+  const lead = run.source_media?.[0] ?? null;
   const mediaFile =
-    run.source_media_url && run.source_media_kind === "video"
-      ? { storage_url: run.source_media_url, kind: "video" as const, role: "source" as const }
+    lead?.kind === "video"
+      ? { storage_url: lead.url, kind: "video" as const, role: "source" as const }
       : run.thumbnail_url
         ? {
             storage_url: run.thumbnail_url,
@@ -220,10 +221,10 @@ export function assistRunItem(
             role: "source" as const,
             hasDerivatives: false,
           }
-        : run.source_media_url && run.source_media_kind
+        : lead
           ? {
-              storage_url: run.source_media_url,
-              kind: run.source_media_kind,
+              storage_url: lead.url,
+              kind: lead.kind,
               role: "source" as const,
               hasDerivatives: false,
             }

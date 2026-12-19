@@ -24,6 +24,7 @@ import {
   parseViditSourceId,
   type AssistShotRead,
 } from "@/lib/assist";
+import { ASSIST_MAX_MEDIA } from "@/lib/api-constants";
 import { cn } from "@/lib/cn";
 import { parseHttp, safeHostname } from "@/lib/format";
 import {
@@ -42,17 +43,23 @@ const SOURCE_OPTIONS: SegmentedControlOption<AssistUiSourceKind>[] = [
   { value: "source", label: ASSIST_SOURCE_KIND_LABELS.source },
 ];
 
+/** One staged media of a run. `postIndex` is its position in the fetched post; a file the
+ *  analyst added has none. */
+export interface AssistStagedMedia {
+  upload: Upload;
+  postIndex?: number;
+}
+
 export interface AssistLinkState {
   url: string;
-  upload: Upload | null;
+  media: AssistStagedMedia[];
   postedAt: string | null;
   postText: string | null;
-  mediaIndex: number;
-  mediaCount: number;
+  postKinds: Upload["kind"][];
 }
 
 export interface AssistUploadState {
-  upload: Upload | null;
+  media: AssistStagedMedia[];
   sourceUrl: string;
 }
 
@@ -60,6 +67,7 @@ export interface AssistReusedRunMedia {
   runId: string;
   label: string;
   thumbnailUrl: string | null;
+  mediaCount: number;
 }
 
 export interface AssistShotSelection {
@@ -78,10 +86,39 @@ export interface AssistSourceValue {
   shotSelection: AssistShotSelection | null;
 }
 
+export function emptyAssistLink(url: string): AssistLinkState {
+  return { url, media: [], postedAt: null, postText: null, postKinds: [] };
+}
+
+/** The staged media of the active source kind, in the order the run sends them. */
+export function assistStagedMedia(value: AssistSourceValue): AssistStagedMedia[] {
+  if (value.reusedRun) return [];
+  if (value.kind === "link") return value.link.media;
+  if (value.kind === "upload") return value.directUpload.media;
+  return [];
+}
+
+function withStagedMedia(value: AssistSourceValue, media: AssistStagedMedia[]): AssistSourceValue {
+  return value.kind === "link"
+    ? { ...value, link: { ...value.link, media } }
+    : { ...value, directUpload: { ...value.directUpload, media } };
+}
+
+/** The post media a run takes: every image and the first video, up to the media limit. */
+function postMediaIndices(kinds: Upload["kind"][]): number[] {
+  const firstVideo = kinds.indexOf("video");
+  const picked = kinds.flatMap((kind, index) =>
+    index === 0 || kind === "image" || index === firstVideo ? [index] : [],
+  );
+  return (picked.length > 0 ? picked : [0]).slice(0, ASSIST_MAX_MEDIA);
+}
+
+const ONE_VIDEO_ERROR = "A run takes one video at most. Remove the staged video to use this one.";
+
 /**
- * Source input section for `/assist`, switching between a staged social link upload, a direct
- * photo or video upload (with a required original source link), or an existing Vidit source.
- * All staged media previews use the shared `Item` list component.
+ * Source input section for `/assist`, switching between the media of a social link, uploaded
+ * photos and one video (with a required original source link), or an existing Vidit source.
+ * Staged media are views of the same place, one `Item` row each.
  */
 export function AssistSourceCard({
   value,
@@ -115,13 +152,8 @@ export function AssistSourceCard({
   const [shotAttempt, setShotAttempt] = useState(0);
   const [minWarnKey, setMinWarnKey] = useState<string | null>(null);
 
-  const activeUploadId = value.reusedRun
-    ? null
-    : value.kind === "link" && value.link.upload?.kind === "video"
-      ? value.link.upload.id
-      : value.kind === "upload" && value.directUpload.upload?.kind === "video"
-        ? value.directUpload.upload.id
-        : null;
+  const staged = assistStagedMedia(value);
+  const activeUploadId = staged.find((entry) => entry.upload.kind === "video")?.upload.id ?? null;
   const activeSourceId =
     !value.reusedRun && value.kind === "source" && value.matchedSource?.media?.kind === "video"
       ? value.matchedSource.id
@@ -162,27 +194,67 @@ export function AssistSourceCard({
   }, [activeMediaKey, activeUploadId, activeSourceId, shotAttempt]);
 
   const stageLinkMutation = useMutation(
-    async (url: string, index: number) => importSourceFile(url, index),
+    async (url: string) => {
+      const first = await importSourceFile(url, 0);
+      const indices = postMediaIndices(first.post_media);
+      const media: AssistStagedMedia[] = [];
+      for (const index of indices) {
+        try {
+          const { post_media, posted_at, post_text, ...upload } =
+            index === 0 ? first : await importSourceFile(url, index);
+          media.push({ upload, postIndex: index });
+        } catch {
+          // The files that did import stay staged; the count below names the rest.
+        }
+      }
+      return { first, media, missed: indices.length - media.length };
+    },
     {
       fallback: "Could not import media from that link.",
-      onSuccess: (result, url, index) => {
-        const { post_media, posted_at, post_text, ...upload } = result;
+      onSuccess: ({ first, media, missed }, url) => {
         onChange({
           ...valueRef.current,
           reusedRun: null,
           shotSelection: null,
           link: {
             url,
-            upload,
-            postedAt: posted_at ?? null,
-            postText: post_text ?? null,
-            mediaIndex: index,
-            mediaCount: post_media.length,
+            media,
+            postedAt: first.posted_at ?? null,
+            postText: first.post_text ?? null,
+            postKinds: first.post_media,
           },
         });
-        if (post_text && post_text.trim()) {
-          onPostTextExtracted?.(post_text.trim());
+        if (missed > 0) {
+          stageLinkMutation.setError(
+            `Could not import ${missed} of the ${media.length + missed} media files of that post.`,
+          );
         }
+        if (first.post_text && first.post_text.trim()) {
+          onPostTextExtracted?.(first.post_text.trim());
+        }
+      },
+    },
+  );
+
+  const swapLinkVideoMutation = useMutation(
+    async (url: string, index: number) => importSourceFile(url, index),
+    {
+      fallback: "Could not import that video.",
+      onSuccess: (result, _url, index) => {
+        const { post_media, posted_at, post_text, ...upload } = result;
+        const current = valueRef.current;
+        onChange({
+          ...current,
+          shotSelection: null,
+          link: {
+            ...current.link,
+            media: current.link.media.map((entry) =>
+              entry.postIndex !== undefined && entry.upload.kind === "video"
+                ? { upload, postIndex: index }
+                : entry,
+            ),
+          },
+        });
       },
     },
   );
@@ -197,16 +269,18 @@ export function AssistSourceCard({
     },
     {
       fallback: "Could not stage that media file.",
-      onSuccess: (staged) => {
-        onChange({
-          ...valueRef.current,
-          reusedRun: null,
-          shotSelection: null,
-          directUpload: {
-            ...valueRef.current.directUpload,
-            upload: staged,
-          },
-        });
+      onSuccess: (upload) => {
+        const current = valueRef.current;
+        const media = assistStagedMedia(current);
+        if (media.some((entry) => entry.upload.sha256 === upload.sha256)) {
+          directUploadMutation.setError("That file is already staged.");
+          return;
+        }
+        if (upload.kind === "video" && media.some((entry) => entry.upload.kind === "video")) {
+          directUploadMutation.setError(ONE_VIDEO_ERROR);
+          return;
+        }
+        onChange(withStagedMedia({ ...current, reusedRun: null }, [...media, { upload }]));
       },
     },
   );
@@ -255,7 +329,7 @@ export function AssistSourceCard({
     return () => controller.abort();
   }, [autoLookupSourceId]);
 
-  const handleStageLink = (index = 0, explicitUrl?: string) => {
+  const handleStageLink = (explicitUrl?: string) => {
     const trimmed = (explicitUrl ?? value.link.url).trim();
     if (!trimmed) {
       stageLinkMutation.setError("Paste a link to stage its media.");
@@ -265,7 +339,9 @@ export function AssistSourceCard({
       stageLinkMutation.setError("Paste a direct X, Bluesky, Telegram, or TikTok post URL.");
       return;
     }
-    void stageLinkMutation.run(trimmed, index);
+    swapLinkVideoMutation.reset();
+    directUploadMutation.reset();
+    void stageLinkMutation.run(trimmed);
   };
 
   const handleLookupSource = () => {
@@ -278,8 +354,6 @@ export function AssistSourceCard({
     void lookupSourceMutation.run(id);
   };
 
-  const stagedLinkUpload = value.link.upload;
-  const stagedDirectUpload = value.directUpload.upload;
   const reusedRun = value.reusedRun;
   const trimmedUploadUrl = value.directUpload.sourceUrl.trim();
   const uploadUrlError =
@@ -297,7 +371,11 @@ export function AssistSourceCard({
           ? { file: { storage_url: reusedRun.thumbnailUrl, kind: "image", role: "proof" } }
           : undefined
       }
-      extra={["Reusing media from previous run"]}
+      extra={[
+        reusedRun.mediaCount > 1
+          ? `Reusing ${reusedRun.mediaCount} media files from previous run`
+          : "Reusing media from previous run",
+      ]}
       badge={<Pill tone="accent">Ready</Pill>}
       actions={
         <RemoveButton
@@ -307,6 +385,113 @@ export function AssistSourceCard({
       }
     />
   );
+
+  const postVideoIndices = value.link.postKinds.flatMap((kind, index) =>
+    kind === "video" ? [index] : [],
+  );
+
+  const stagedList = staged.length > 0 && (
+    <div className="space-y-2">
+      {staged.map((entry) => {
+        const { upload, postIndex } = entry;
+        const title =
+          upload.original_filename ||
+          (postIndex !== undefined ? safeHostname(value.link.url) : "Uploaded media");
+        const videoPosition =
+          upload.kind === "video" && postIndex !== undefined
+            ? postVideoIndices.indexOf(postIndex)
+            : -1;
+        const swappable = videoPosition >= 0 && postVideoIndices.length > 1;
+        return (
+          <Item
+            key={upload.id}
+            variant="list"
+            kind="source"
+            title={title}
+            media={{ file: { storage_url: upload.storage_url, kind: upload.kind, role: "proof" } }}
+            extra={[
+              swappable
+                ? `Video ${videoPosition + 1} of ${postVideoIndices.length}`
+                : upload.kind === "video"
+                  ? "Video"
+                  : "Image",
+            ]}
+            badge={<Pill tone="accent">Ready</Pill>}
+            actions={
+              <div className="flex items-center gap-1">
+                {swappable && (
+                  <Button
+                    action="next"
+                    variant="ghost"
+                    disabled={swapLinkVideoMutation.loading}
+                    onClick={() =>
+                      void swapLinkVideoMutation.run(
+                        value.link.url.trim(),
+                        postVideoIndices[(videoPosition + 1) % postVideoIndices.length],
+                      )
+                    }
+                  >
+                    Next
+                  </Button>
+                )}
+                <RemoveButton
+                  label={`Remove ${title}`}
+                  onClick={() => {
+                    directUploadMutation.reset();
+                    onChange(
+                      withStagedMedia(
+                        {
+                          ...value,
+                          shotSelection: upload.kind === "video" ? null : value.shotSelection,
+                        },
+                        staged.filter((other) => other !== entry),
+                      ),
+                    );
+                  }}
+                />
+              </div>
+            }
+          />
+        );
+      })}
+    </div>
+  );
+
+  const addZone = !reusedRun &&
+    staged.length < ASSIST_MAX_MEDIA &&
+    (value.kind === "upload" || staged.length > 0) && (
+      <>
+        <FileManager
+          layout="stack"
+          accept="image/*,video/*"
+          addLabel={
+            directUploadMutation.loading
+              ? "Uploading media…"
+              : staged.length === 0
+                ? "Choose a photo or video"
+                : "Add a photo or video of the same place"
+          }
+          addHint={
+            staged.length === 0
+              ? "or drag it onto this box"
+              : `Up to ${ASSIST_MAX_MEDIA} files, one video`
+          }
+          onAddFile={(picked) => {
+            if (
+              picked.type.startsWith("video/") &&
+              staged.some((entry) => entry.upload.kind === "video")
+            ) {
+              directUploadMutation.setError(ONE_VIDEO_ERROR);
+              return;
+            }
+            directUploadMutation.reset();
+            void directUploadMutation.run(picked);
+          }}
+          item={null}
+        />
+        <FieldError alert>{directUploadMutation.error}</FieldError>
+      </>
+    );
 
   return (
     <section>
@@ -318,6 +503,7 @@ export function AssistSourceCard({
           value={value.kind}
           onChange={(kind) => {
             stageLinkMutation.reset();
+            swapLinkVideoMutation.reset();
             directUploadMutation.reset();
             lookupSourceMutation.reset();
             onChange({
@@ -346,14 +532,7 @@ export function AssistSourceCard({
                       ...value,
                       reusedRun: null,
                       shotSelection: null,
-                      link: {
-                        url: e.target.value,
-                        upload: null,
-                        postedAt: null,
-                        postText: null,
-                        mediaIndex: 0,
-                        mediaCount: 0,
-                      },
+                      link: emptyAssistLink(e.target.value),
                     });
                   }}
                   onPaste={(e) => {
@@ -365,22 +544,15 @@ export function AssistSourceCard({
                         ...value,
                         reusedRun: null,
                         shotSelection: null,
-                        link: {
-                          url: pasted,
-                          upload: null,
-                          postedAt: null,
-                          postText: null,
-                          mediaIndex: 0,
-                          mediaCount: 0,
-                        },
+                        link: emptyAssistLink(pasted),
                       });
-                      handleStageLink(0, pasted);
+                      handleStageLink(pasted);
                     }
                   }}
                   onKeyDown={(e) => {
                     if (e.key === "Enter") {
                       e.preventDefault();
-                      handleStageLink(0);
+                      handleStageLink();
                     }
                   }}
                   placeholder="https://x.com/user/status/..., https://t.me/..., or https://bsky.app/..."
@@ -390,16 +562,16 @@ export function AssistSourceCard({
                   action="import"
                   variant="secondary"
                   disabled={stageLinkMutation.loading || !value.link.url.trim()}
-                  onClick={() => handleStageLink(0)}
+                  onClick={() => handleStageLink()}
                   className="shrink-0 whitespace-nowrap"
                 >
                   {stageLinkMutation.loading ? "Fetching…" : "Fetch media"}
                 </Button>
               </div>
-              <FieldError alert>{stageLinkMutation.error}</FieldError>
+              <FieldError alert>{stageLinkMutation.error ?? swapLinkVideoMutation.error}</FieldError>
               {!stageLinkMutation.error &&
                 !stageLinkMutation.loading &&
-                !stagedLinkUpload &&
+                staged.length === 0 &&
                 !reusedRun &&
                 value.link.url.trim().length > 0 && (
                   <p className="text-xs text-neutral-500">
@@ -409,116 +581,16 @@ export function AssistSourceCard({
             </div>
 
             {reusedItem}
-
-            {stagedLinkUpload && (
-              <Item
-                variant="list"
-                kind="source"
-                title={stagedLinkUpload.original_filename || safeHostname(value.link.url)}
-                media={{
-                  file: {
-                    storage_url: stagedLinkUpload.storage_url,
-                    kind: stagedLinkUpload.kind,
-                    role: "proof",
-                  },
-                }}
-                extra={[
-                  stagedLinkUpload.kind === "video" ? "Video" : "Image",
-                  ...(value.link.mediaCount > 1
-                    ? [`Item ${value.link.mediaIndex + 1} of ${value.link.mediaCount}`]
-                    : []),
-                ]}
-                badge={<Pill tone="accent">Ready</Pill>}
-                actions={
-                  <div className="flex items-center gap-1">
-                    {value.link.mediaCount > 1 && (
-                      <Button
-                        action="next"
-                        variant="ghost"
-                        disabled={stageLinkMutation.loading}
-                        onClick={() =>
-                          handleStageLink((value.link.mediaIndex + 1) % value.link.mediaCount)
-                        }
-                      >
-                        Next
-                      </Button>
-                    )}
-                    <RemoveButton
-                      label="Remove staged media"
-                      onClick={() =>
-                        onChange({
-                          ...value,
-                          shotSelection: null,
-                          link: {
-                            ...value.link,
-                            upload: null,
-                            postedAt: null,
-                            postText: null,
-                            mediaIndex: 0,
-                            mediaCount: 0,
-                          },
-                        })
-                      }
-                    />
-                  </div>
-                }
-              />
-            )}
+            {stagedList}
+            {addZone}
           </div>
         )}
 
         {value.kind === "upload" && (
           <div className="space-y-3">
-            {reusedRun ? (
-              reusedItem
-            ) : stagedDirectUpload ? (
-              <Item
-                variant="list"
-                kind="source"
-                title={stagedDirectUpload.original_filename || "Uploaded media"}
-                media={{
-                  file: {
-                    storage_url: stagedDirectUpload.storage_url,
-                    kind: stagedDirectUpload.kind,
-                    role: "proof",
-                  },
-                }}
-                extra={[stagedDirectUpload.kind === "video" ? "Video" : "Image"]}
-                badge={<Pill tone="accent">Ready</Pill>}
-                actions={
-                  <RemoveButton
-                    label="Remove uploaded media"
-                    onClick={() => {
-                      directUploadMutation.reset();
-                      onChange({
-                        ...value,
-                        shotSelection: null,
-                        directUpload: { ...value.directUpload, upload: null },
-                      });
-                    }}
-                  />
-                }
-              />
-            ) : (
-              <>
-                <FileManager
-                  layout="stack"
-                  accept="image/*,video/*"
-                  addLabel={
-                    directUploadMutation.loading
-                      ? "Uploading media…"
-                      : "Choose a photo or video"
-                  }
-                  addHint="or drag it onto this box"
-                  onAddFile={(picked) => {
-                    directUploadMutation.reset();
-                    void directUploadMutation.run(picked);
-                  }}
-                  item={null}
-                />
-                <FieldError alert>{directUploadMutation.error}</FieldError>
-              </>
-            )}
+            {reusedItem}
+            {stagedList}
+            {addZone}
 
             <div className="space-y-1.5">
               <FieldLabel

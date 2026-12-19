@@ -1,10 +1,12 @@
 "use client";
 
+import { useState } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 
 import { LocationCard } from "@/components/records/LocationCard";
 import { DetailCard, DetailRow } from "@/components/ui/DetailRow";
+import { MediaLightbox } from "@/components/ui/MediaLightbox";
 import { SectionEyebrow } from "@/components/ui/SectionEyebrow";
 import { SourceLabel } from "@/components/ui/SourceLabel";
 import { TEXT_LINK } from "@/components/ui/styles";
@@ -19,9 +21,11 @@ import { sourceHref } from "@/lib/routes";
 
 const PointMap = dynamic(() => import("@/components/map/PointMap"), { ssr: false });
 
+const MEDIA_TILE = "overflow-hidden rounded-lg border border-neutral-700";
+
 /**
- * Source card on `/assist/[id]`, displaying only the submitted source media, link or Vidit
- * source reference, and source publication date.
+ * Source card on `/assist/[id]`, displaying only the submitted source media (one tile each),
+ * link or Vidit source reference, and source publication date.
  */
 export function AssistRunSourceCard({
   run,
@@ -30,28 +34,41 @@ export function AssistRunSourceCard({
   run: AssistRunRead;
   wide?: boolean;
 }) {
+  const [viewing, setViewing] = useState<string | null>(null);
+  const media = run.source_media ?? [];
+  const several = media.length > 1;
+
   const leadMedia =
-    run.source_media_url && run.source_media_kind === "video" ? (
-      <div className="overflow-hidden rounded-lg border border-neutral-700 bg-neutral-950">
-        <VideoPlayer
-          src={run.source_media_url}
-          source={{ src: run.source_media_url, filename: `assist-${run.id}-source.mp4` }}
-          title="Source video"
-          compact
-          className="aspect-video w-full"
-        />
-      </div>
-    ) : run.source_media_url && run.source_media_kind === "image" ? (
-      <div className="overflow-hidden rounded-lg border border-neutral-700 bg-neutral-900">
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img
-          src={run.source_media_url}
-          alt="Source media"
-          className="aspect-video w-full object-cover"
-        />
+    media.length > 0 ? (
+      <div className={several ? "grid grid-cols-2 gap-2" : undefined}>
+        {media.map((item, index) => {
+          const name = several ? `Source media ${index + 1}` : "Source media";
+          return item.kind === "video" ? (
+            <div key={item.url} className={`${MEDIA_TILE} bg-neutral-950`}>
+              <VideoPlayer
+                src={item.url}
+                source={{ src: item.url, filename: `assist-${run.id}-source.mp4` }}
+                title="Source video"
+                compact
+                className="aspect-video w-full"
+              />
+            </div>
+          ) : (
+            <button
+              key={item.url}
+              type="button"
+              aria-label={`View ${name.toLowerCase()}`}
+              onClick={() => setViewing(item.url)}
+              className={`${MEDIA_TILE} block w-full cursor-zoom-in bg-neutral-900`}
+            >
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={item.url} alt={name} className="aspect-video w-full object-cover" />
+            </button>
+          );
+        })}
       </div>
     ) : run.thumbnail_url ? (
-      <div className="overflow-hidden rounded-lg border border-neutral-700 bg-neutral-900">
+      <div className={`${MEDIA_TILE} bg-neutral-900`}>
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
           src={run.thumbnail_url}
@@ -94,6 +111,13 @@ export function AssistRunSourceCard({
           <DetailRow label="Posted" value={formatDate(run.source_posted_at)} />
         )}
       </DetailCard>
+      {viewing && (
+        <MediaLightbox
+          source={{ src: viewing, kind: "image" }}
+          alt="Source media"
+          onClose={() => setViewing(null)}
+        />
+      )}
     </section>
   );
 }
