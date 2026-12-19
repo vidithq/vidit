@@ -17,7 +17,7 @@ from app.services.tweet_ingest.errors import (
     TweetUpstreamBusy,
     TweetUpstreamUnreachable,
 )
-from tests._fixtures import mock_http_client, x_api_problem, x_api_response
+from tests._fixtures import mock_http_client, x_api_problem, x_post_response
 
 _TWEET_ID = "1657834636792287232"
 
@@ -119,7 +119,7 @@ def _client(responses: list[httpx.Response]) -> tuple[httpx.Client, list[httpx.R
 
 
 def _served(text: str = "hello") -> httpx.Response:
-    return httpx.Response(200, json=x_api_response({"id_str": _TWEET_ID, "text": text}, {}))
+    return httpx.Response(200, json=x_post_response(_TWEET_ID, "analyst", text))
 
 
 def test_a_throttled_post_read_retries_into_the_post(retry_sleeps):

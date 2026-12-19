@@ -15,7 +15,15 @@ import pytest
 import app.services.tweet_ingest.archive as archive_mod
 from app.config import settings
 from app.services import uploads as uploads_service
-from tests._fixtures import TINY_JPEG, TINY_MP4, stored_path, x_api_problem, x_api_response
+from tests._fixtures import (
+    TINY_JPEG,
+    TINY_MP4,
+    stored_path,
+    x_api_problem,
+    x_photo,
+    x_post_response,
+    x_video,
+)
 from tests.conftest import login_as
 from tests.events._helpers import (
     client,
@@ -34,9 +42,8 @@ _TIKTOK_ID = "7400000000000000001"
 _TIKTOK_URL = f"https://www.tiktok.com/@someone/video/{_TIKTOK_ID}"
 _CDN_HOSTS = ("pbs.twimg.com", "video.twimg.com", "cdn4.cdn-telegram.org", "v16m.tiktokcdn-eu.com")
 
-_PHOTO = {"type": "photo", "media_url_https": "https://pbs.twimg.com/media/strike.jpg"}
-_VARIANT = {"content_type": "video/mp4", "url": "https://video.twimg.com/vid/strike.mp4"}
-_VIDEO = {"type": "video", "video_info": {"variants": [_VARIANT]}}
+_PHOTO = x_photo("https://pbs.twimg.com/media/strike.jpg")
+_VIDEO = x_video("https://video.twimg.com/vid/strike.mp4")
 
 
 def _answer(status: int = 200, **kwargs) -> Handler:
@@ -45,15 +52,12 @@ def _answer(status: int = 200, **kwargs) -> Handler:
 
 def _x_post(*media: dict[str, object]) -> Handler:
     return _answer(
-        json=x_api_response(
-            {
-                "id_str": "1790000000000000000",
-                "text": "footage",
-                "created_at": "2026-03-04T13:20:00.000Z",
-                "user": {"screen_name": "someone"},
-                "mediaDetails": list(media),
-            },
-            {},
+        json=x_post_response(
+            "1790000000000000000",
+            "someone",
+            "footage",
+            created_at="2026-03-04T13:20:00.000Z",
+            media=media,
         )
     )
 

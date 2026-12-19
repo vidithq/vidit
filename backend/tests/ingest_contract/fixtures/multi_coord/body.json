@@ -1,12 +1,21 @@
 {
-  "id_str": "9000000000000000001",
-  "created_at": "2026-03-10T19:40:00.000Z",
-  "user": { "screen_name": "dual_wren" },
-  "text": "Two impacts overnight 48.012345, 37.802411 and 50.450100, 30.523400 across the district",
-  "mediaDetails": [
+  "data": [
     {
-      "type": "photo",
-      "media_url_https": "https://pbs.twimg.com/media/FAKEOP10.jpg"
+      "id": "9000000000000000001",
+      "text": "Two impacts overnight 48.012345, 37.802411 and 50.450100, 30.523400 across the district",
+      "author_id": "uid-dual_wren",
+      "created_at": "2026-03-10T19:40:00.000Z",
+      "attachments": { "media_keys": ["9000000000000000001_0"] }
     }
-  ]
+  ],
+  "includes": {
+    "media": [
+      {
+        "media_key": "9000000000000000001_0",
+        "type": "photo",
+        "url": "https://pbs.twimg.com/media/FAKEOP10.jpg"
+      }
+    ],
+    "users": [{"id": "uid-dual_wren", "name": "dual_wren", "username": "dual_wren"}]
+  }
 }

@@ -18,7 +18,7 @@ from app.services.tweet_ingest.records import (
     VIDEO_CONTENT_TYPE,
     ParsedMedia,
 )
-from tests._fixtures import write_archive_js, x_post_from
+from tests._fixtures import write_archive_js, x_photo, x_post_of, x_post_response
 
 
 def test_the_stored_type_follows_the_kind_and_nothing_else() -> None:
@@ -63,8 +63,8 @@ def test_a_png_reads_the_same_off_the_export_and_off_the_x_api(tmp_path: Path) -
 
     [record] = read_tweets(archive, handle="ana")
     [from_export] = record.media
-    [from_api] = x_post_from(
-        {"id_str": "7001", "mediaDetails": [{"type": "photo", "media_url_https": url}]}
+    [from_api] = x_post_of(
+        x_post_response("7001", "ana", "shot", media=[x_photo(url)])
     ).parsed_media("op")
 
     assert from_export.content_type == from_api.content_type == PHOTO_CONTENT_TYPE

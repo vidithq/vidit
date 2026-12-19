@@ -25,7 +25,8 @@ from tests._fixtures import (
     mock_http_client_factory,
     single_detection,
     write_archive_js,
-    x_post_from,
+    x_post_of,
+    x_post_response,
 )
 
 
@@ -222,13 +223,8 @@ def test_several_third_party_status_links_are_ambiguous_no_chase(tmp_path, monke
 
     def fake_fetch(tweet_id, *, client=None):
         seen_ids.append(tweet_id)
-        return x_post_from(
-            {
-                "id_str": tweet_id,
-                "user": {"screen_name": "other"},
-                "text": "footage",
-                "created_at": "2025-11-12T09:00:00.000Z",
-            }
+        return x_post_of(
+            x_post_response(tweet_id, "other", "footage", created_at="2025-11-12T09:00:00.000Z")
         )
 
     monkeypatch.setattr(chase_mod, "fetch_post", fake_fetch)

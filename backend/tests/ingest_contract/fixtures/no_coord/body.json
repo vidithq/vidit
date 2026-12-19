@@ -1,12 +1,21 @@
 {
-  "id_str": "8900000000000000001",
-  "created_at": "2026-03-09T09:00:00.000Z",
-  "user": { "screen_name": "quiet_teal" },
-  "text": "Just some commentary on the situation, nothing to pin down here",
-  "mediaDetails": [
+  "data": [
     {
-      "type": "photo",
-      "media_url_https": "https://pbs.twimg.com/media/FAKEOP9.jpg"
+      "id": "8900000000000000001",
+      "text": "Just some commentary on the situation, nothing to pin down here",
+      "author_id": "uid-quiet_teal",
+      "created_at": "2026-03-09T09:00:00.000Z",
+      "attachments": { "media_keys": ["8900000000000000001_0"] }
     }
-  ]
+  ],
+  "includes": {
+    "media": [
+      {
+        "media_key": "8900000000000000001_0",
+        "type": "photo",
+        "url": "https://pbs.twimg.com/media/FAKEOP9.jpg"
+      }
+    ],
+    "users": [{"id": "uid-quiet_teal", "name": "quiet_teal", "username": "quiet_teal"}]
+  }
 }

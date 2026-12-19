@@ -37,7 +37,7 @@ from app.services.tweet_ingest import (
     resolve_threads,
     stitch,
 )
-from tests._fixtures import TELEGRAM_POST_URL, TINY_JPEG, TINY_MP4, XPost, x_post_from
+from tests._fixtures import TELEGRAM_POST_URL, TINY_JPEG, TINY_MP4, XPost, x_post_of
 
 from . import loader
 
@@ -55,7 +55,7 @@ def _head_url(owner: User, typology: str) -> str:
     if loader.is_self_thread(body):
         head_id = loader.load_expected(typology)["head_tweet_id"]
     else:
-        head_id = body["id_str"]
+        head_id = loader.post_id(body)
     return f"https://x.com/{owner.x_handle}/status/{head_id}"
 
 
@@ -216,7 +216,7 @@ def test_x_status_link_chase_persists_source_media(db, owner, tmp_path, monkeypa
     loader.build_consolidated_archive([typology], archive)
 
     def fake_fetch(tweet_id: str, *, client: Any = None) -> XPost:
-        return x_post_from(chased_body)
+        return x_post_of(chased_body)
 
     def fake_cdn(parsed: ParsedMedia, **_kwargs: Any) -> tuple[bytes, str] | None:
         # Stand in for the X CDN GET; photos still read from tweets_media/.

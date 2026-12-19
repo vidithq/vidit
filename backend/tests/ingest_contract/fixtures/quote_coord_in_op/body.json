@@ -1,24 +1,30 @@
 {
-  "id_str": "8100000000000000001",
-  "created_at": "2026-03-01T09:15:00.000Z",
-  "user": { "screen_name": "geo_owl" },
-  "text": "Depot hit confirmed 48.012345, 37.802411 near the rail yard",
-  "mediaDetails": [
+  "data": [
     {
-      "type": "photo",
-      "media_url_https": "https://pbs.twimg.com/media/FAKEOP1.jpg"
+      "id": "8100000000000000001",
+      "text": "Depot hit confirmed 48.012345, 37.802411 near the rail yard",
+      "author_id": "uid-geo_owl",
+      "created_at": "2026-03-01T09:15:00.000Z",
+      "referenced_tweets": [{"type": "quoted", "id": "8100000000000000002"}],
+      "entities": {
+        "urls": [
+          {
+            "url": "https://t.co/quote8100000000000000002",
+            "expanded_url": "https://x.com/front_cam/status/8100000000000000002"
+          }
+        ]
+      },
+      "attachments": { "media_keys": ["8100000000000000001_0"] }
     }
   ],
-  "quoted_tweet": {
-    "id_str": "8100000000000000002",
-    "created_at": "2026-02-28T18:40:00.000Z",
-    "user": { "screen_name": "front_cam" },
-    "text": "Column moving south at dawn",
-    "mediaDetails": [
+  "includes": {
+    "media": [
       {
+        "media_key": "8100000000000000001_0",
         "type": "photo",
-        "media_url_https": "https://pbs.twimg.com/media/FAKEQT1.jpg"
+        "url": "https://pbs.twimg.com/media/FAKEOP1.jpg"
       }
-    ]
+    ],
+    "users": [{"id": "uid-geo_owl", "name": "geo_owl", "username": "geo_owl"}]
   }
 }

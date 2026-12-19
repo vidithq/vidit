@@ -1,20 +1,27 @@
 {
-  "id_str": "8500000000000000002",
-  "created_at": "2026-03-04T21:30:00.000Z",
-  "user": { "screen_name": "source_gull" },
-  "text": "Raw footage from the scene",
-  "mediaDetails": [
+  "data": [
     {
-      "type": "video",
-      "video_info": {
+      "id": "8500000000000000002",
+      "text": "Raw footage from the scene",
+      "author_id": "uid-source_gull",
+      "created_at": "2026-03-04T21:30:00.000Z",
+      "attachments": { "media_keys": ["8500000000000000002_0"] }
+    }
+  ],
+  "includes": {
+    "media": [
+      {
+        "media_key": "8500000000000000002_0",
+        "type": "video",
         "variants": [
           {
-            "bitrate": "832000",
             "content_type": "video/mp4",
-            "url": "https://video.twimg.com/ext_tw_video/85/vid/480x852/FAKECHASE.mp4?tag=12"
+            "url": "https://video.twimg.com/ext_tw_video/85/vid/480x852/FAKECHASE.mp4?tag=12",
+            "bit_rate": 832000
           }
         ]
       }
-    }
-  ]
+    ],
+    "users": [{"id": "uid-source_gull", "name": "source_gull", "username": "source_gull"}]
+  }
 }

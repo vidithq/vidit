@@ -1,20 +1,27 @@
 {
-  "id_str": "9210000000000000002",
-  "created_at": "2026-03-12T18:40:00.000Z",
-  "user": { "screen_name": "front_owl" },
-  "text": "Column moving at first light",
-  "mediaDetails": [
+  "data": [
     {
-      "type": "video",
-      "video_info": {
+      "id": "9210000000000000002",
+      "text": "Column moving at first light",
+      "author_id": "uid-front_owl",
+      "created_at": "2026-03-12T18:40:00.000Z",
+      "attachments": { "media_keys": ["9210000000000000002_0"] }
+    }
+  ],
+  "includes": {
+    "media": [
+      {
+        "media_key": "9210000000000000002_0",
+        "type": "video",
         "variants": [
           {
-            "bitrate": "832000",
             "content_type": "video/mp4",
-            "url": "https://video.twimg.com/ext_tw_video/93/vid/480x852/FAKERELAY.mp4?tag=12"
+            "url": "https://video.twimg.com/ext_tw_video/93/vid/480x852/FAKERELAY.mp4?tag=12",
+            "bit_rate": 832000
           }
         ]
       }
-    }
-  ]
+    ],
+    "users": [{"id": "uid-front_owl", "name": "front_owl", "username": "front_owl"}]
+  }
 }

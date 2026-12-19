@@ -1,10 +1,11 @@
 """Load typology fixtures and assemble them into records / a test archive.
 
-A typology ships ``body.json`` (a post description, or raw archive entries under ``thread``
-for archive-only shapes), ``expected.json``, and any further body the acquisition reads:
-``parent_<id>.json`` (reply parent), ``chased_<id>.json`` (linked status), ``embed.html``
-(linked Telegram post). :func:`ingest_client` serves them as X API responses and X's not-found answer elsewhere,
-so every path runs offline.
+A typology ships ``body.json`` (the X API lookup response for the post, or raw archive
+entries under ``thread`` for archive-only shapes), ``expected.json``, and the response for
+any further post the acquisition reads: ``parent_<id>.json`` (reply parent),
+``quoted_<id>.json`` (quoted post), ``chased_<id>.json`` (linked status), plus
+``embed.html`` (linked Telegram post). :func:`ingest_client` serves them and X's not-found
+answer elsewhere, so every path runs offline.
 """
 
 from __future__ import annotations
@@ -21,13 +22,8 @@ import pytest
 from app.services.tweet_ingest import Detection, Resolution, acquire_thread, read_tweets, stitch
 from app.services.tweet_ingest.records import TweetRecord
 from app.services.tweet_ingest.urls import TELEGRAM_HOST_RE
-from tests._fixtures import (
-    TINY_MP4,
-    with_quoted_posts,
-    write_archive_js,
-    x_api_problem,
-    x_api_response,
-)
+from tests import _fixtures
+from tests._fixtures import TINY_JPEG, TINY_MP4, write_archive_js
 
 FIXTURES_DIR = Path(__file__).parent / "fixtures"
 
@@ -146,50 +142,46 @@ def assert_resolution_matches(typology: str, path: str, resolution: Resolution) 
 
 
 def is_self_thread(body: dict[str, Any]) -> bool:
-    """A ``self_thread`` fixture holds raw archive entries under ``thread``, not one post description."""
+    """A ``self_thread`` fixture holds raw archive entries under ``thread``, not a lookup response."""
     return "thread" in body
 
 
-def owner_url(body: dict[str, Any]) -> str:
-    handle = body["user"]["screen_name"]
-    return f"https://x.com/{handle}/status/{body['id_str']}"
+def post_id(response: dict[str, Any]) -> str:
+    return response["data"][0]["id"]
 
 
-def load_bodies(typology: str) -> dict[str, dict[str, Any]]:
-    """Every post description the typology ships, keyed by tweet id (``body.json``, ``parent_<id>.json``, ``chased_<id>.json``)."""
-    bodies: dict[str, dict[str, Any]] = {}
-    body = load_body(typology)
-    if not is_self_thread(body):
-        bodies[body["id_str"]] = body
-    for path in sorted((FIXTURES_DIR / typology).glob("*.json")):
-        if path.name in ("body.json", "expected.json"):
-            continue
-        extra = json.loads(path.read_text(encoding="utf-8"))
-        bodies[extra["id_str"]] = extra
-    return bodies
+def author(response: dict[str, Any]) -> str:
+    return response["includes"]["users"][0]["username"]
+
+
+def owner_url(response: dict[str, Any]) -> str:
+    return f"https://x.com/{author(response)}/status/{post_id(response)}"
+
+
+def load_posts(typology: str) -> dict[str, dict[str, Any]]:
+    """Every lookup response the typology ships, keyed by post id."""
+    responses = (
+        json.loads(path.read_text(encoding="utf-8"))
+        for path in sorted((FIXTURES_DIR / typology).glob("*.json"))
+        if path.name != "expected.json"
+    )
+    return _fixtures.x_posts(*(r for r in responses if not is_self_thread(r)))
 
 
 def ingest_client(typology: str) -> httpx.Client:
-    """A transport serving the typology's bodies and embed, a not-found answer elsewhere.
+    """A transport serving the typology's posts and embed, a not-found answer elsewhere.
 
-    An ``x.com`` read answers from the bodies, a ``t.me`` read from ``embed.html``. A 404
-    is X's answer for an invisible post, so an out-of-fixture chase fails soft offline.
+    An X read answers from the lookup responses, a ``t.me`` read from ``embed.html``. An
+    out-of-fixture chase gets X's not-found answer, so it fails soft offline.
     """
-    bodies = with_quoted_posts(load_bodies(typology))
     embed = load_embed(typology)
 
-    def handler(request: httpx.Request) -> httpx.Response:
-        if TELEGRAM_HOST_RE.match(request.url.host.lower()) is not None:
-            if embed is None:
-                return httpx.Response(404)
-            return httpx.Response(200, text=embed)
-        post_id = request.url.params.get("ids", "")
-        body = bodies.get(post_id)
-        if body is None:
-            return httpx.Response(200, json=x_api_problem(post_id))
-        return httpx.Response(200, json=x_api_response(body, bodies))
+    def route(request: httpx.Request) -> httpx.Response | None:
+        if TELEGRAM_HOST_RE.match(request.url.host.lower()) is None:
+            return None
+        return httpx.Response(404) if embed is None else httpx.Response(200, text=embed)
 
-    return httpx.Client(transport=httpx.MockTransport(handler))
+    return _fixtures.ingest_client(load_posts(typology), route)
 
 
 def thread_for(typology: str, tmp_path: Path) -> list[TweetRecord]:
@@ -200,9 +192,7 @@ def thread_for(typology: str, tmp_path: Path) -> list[TweetRecord]:
         assert len(threads) == 1, f"{typology}: expected one stitched thread"
         return threads[0]
     with ingest_client(typology) as client:
-        return acquire_thread(
-            body["id_str"], handle=body["user"]["screen_name"], client=client
-        ).records
+        return acquire_thread(post_id(body), handle=author(body), client=client).records
 
 
 # Handle the unit-path ``self_thread`` archive is read under; the expected fields do not depend on it.
@@ -248,63 +238,41 @@ def _video_entry(mp4_url: str) -> dict[str, Any]:
     }
 
 
-def _media_entries_from_details(
-    details: list[dict[str, Any]],
-) -> tuple[list[dict[str, Any]], list[tuple[str, bytes]]]:
-    """Translate a ``mediaDetails`` list into archive media entries plus the ``(basename, bytes)`` pairs the reader finds on disk.
+def _best_mp4(variants: list[dict[str, Any]]) -> str | None:
+    return next((v["url"] for v in variants if v.get("content_type") == "video/mp4"), None)
 
-    Photos keep their FAKE basename; videos map to the mp4 variant basename.
-    """
-    from tests._fixtures import TINY_JPEG
 
-    entries: list[dict[str, Any]] = []
-    files: list[tuple[str, bytes]] = []
-    for detail in details:
-        etype = detail.get("type")
-        if etype == "photo":
-            url = detail["media_url_https"]
-            entries.append(_photo_entry(url))
-            files.append((url.rsplit("/", 1)[-1], TINY_JPEG))
-        elif etype in ("video", "animated_gif"):
-            variants = detail.get("video_info", {}).get("variants", [])
-            mp4 = next(
-                (v["url"] for v in variants if v.get("content_type") == "video/mp4"),
-                None,
-            )
-            if mp4 is None:
-                continue
-            entries.append(_video_entry(mp4))
-            basename = mp4.rsplit("/", 1)[-1].split("?", 1)[0]
-            files.append((basename, TINY_MP4))
-    return entries, files
+def _media_basename(url: str) -> str:
+    return url.rsplit("/", 1)[-1].split("?", 1)[0]
 
 
 def archive_tweet_from_body(
-    body: dict[str, Any],
+    response: dict[str, Any],
 ) -> tuple[dict[str, Any], list[ArchiveMediaFile]]:
-    """Convert a post-description fixture into one raw X-export tweet entry.
+    """Convert a lookup-response fixture into one raw X-export tweet entry plus the media
+    files the reader finds on disk (a photo under its basename, a video under its mp4's).
 
     Quote fixtures are not routed here (an archive quote needs a join or a chase, tested separately).
     """
-    tweet_id = body["id_str"]
+    post = response["data"][0]
     entry: dict[str, Any] = {
-        "id_str": tweet_id,
-        "created_at": _iso_to_twitter(body["created_at"]),
-        "full_text": body.get("text", ""),
+        "id_str": post["id"],
+        "created_at": _iso_to_twitter(post["created_at"]),
+        "full_text": post["text"],
     }
-    details = body.get("mediaDetails")
+    media: list[dict[str, Any]] = []
     files: list[ArchiveMediaFile] = []
-    if isinstance(details, list) and details:
-        media_entries, media_files = _media_entries_from_details(details)
-        if media_entries:
-            entry["extended_entities"] = {"media": media_entries}
-        files = [
-            ArchiveMediaFile(relative_path=f"tweets_media/{tweet_id}-{name}", data=data)
-            for name, data in media_files
-        ]
-    entities = body.get("entities")
-    if isinstance(entities, dict):
-        entry["entities"] = entities
+    for item in response["includes"].get("media", []):
+        mp4 = _best_mp4(item.get("variants", []))
+        url, data = (item["url"], TINY_JPEG) if item["type"] == "photo" else (mp4, TINY_MP4)
+        if url is None:
+            continue
+        media.append(_photo_entry(url) if item["type"] == "photo" else _video_entry(url))
+        files.append(ArchiveMediaFile(f"tweets_media/{post['id']}-{_media_basename(url)}", data))
+    if media:
+        entry["extended_entities"] = {"media": media}
+    if "entities" in post:
+        entry["entities"] = post["entities"]
     return entry, files
 
 
@@ -312,35 +280,15 @@ def archive_tweet_from_thread_entry(
     entry: dict[str, Any],
 ) -> list[ArchiveMediaFile]:
     """The ``tweets_media/`` files a raw ``self_thread`` entry (already in export shape) references."""
-    from tests._fixtures import TINY_JPEG
-
-    tweet_id = entry["id_str"]
     container = entry.get("extended_entities") or entry.get("entities") or {}
-    media = container.get("media") if isinstance(container, dict) else None
     files: list[ArchiveMediaFile] = []
-    if not isinstance(media, list):
-        return files
-    for item in media:
-        etype = item.get("type")
-        if etype == "photo":
-            basename = item["media_url_https"].rsplit("/", 1)[-1]
-            files.append(
-                ArchiveMediaFile(
-                    relative_path=f"tweets_media/{tweet_id}-{basename}", data=TINY_JPEG
-                )
-            )
-        elif etype in ("video", "animated_gif"):
-            variants = item.get("video_info", {}).get("variants", [])
-            mp4 = next(
-                (v["url"] for v in variants if v.get("content_type") == "video/mp4"),
-                None,
-            )
-            if mp4 is None:
-                continue
-            basename = mp4.rsplit("/", 1)[-1].split("?", 1)[0]
-            files.append(
-                ArchiveMediaFile(relative_path=f"tweets_media/{tweet_id}-{basename}", data=TINY_MP4)
-            )
+    for item in container.get("media") or []:
+        mp4 = _best_mp4(item.get("video_info", {}).get("variants", []))
+        photo = item["type"] == "photo"
+        url, data = (item["media_url_https"], TINY_JPEG) if photo else (mp4, TINY_MP4)
+        if url is not None:
+            path = f"tweets_media/{entry['id_str']}-{_media_basename(url)}"
+            files.append(ArchiveMediaFile(path, data))
     return files
 
 

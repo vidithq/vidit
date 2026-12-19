@@ -1,5 +1,5 @@
 {
-  "description": "Archive-only typology: a self-thread the analyst posted. The head tweet carries the footage video; the reply carries the coordinate. stitch rejoins them on the reply edge, resolve_thread finds the coord in the reply and keeps the head video as proof (no source declared). Represented as raw X-export tweet entries (not a post description) because this shape only exists in an archive.",
+  "description": "Archive-only typology: a self-thread the analyst posted. The head tweet carries the footage video; the reply carries the coordinate. stitch rejoins them on the reply edge, resolve_thread finds the coord in the reply and keeps the head video as proof (no source declared). Represented as raw X-export tweet entries (not a lookup response) because this shape only exists in an archive.",
   "thread": [
     {
       "id_str": "9120000000000000001",

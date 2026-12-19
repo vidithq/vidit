@@ -1,20 +1,29 @@
 {
-  "id_str": "8500000000000000001",
-  "created_at": "2026-03-05T16:05:00.000Z",
-  "user": { "screen_name": "trace_heron" },
-  "text": "Geolocated 49.988100, 36.232500 industrial zone\nSource: https://t.co/fakeXLINK",
-  "mediaDetails": [
+  "data": [
     {
-      "type": "photo",
-      "media_url_https": "https://pbs.twimg.com/media/FAKEOP5.jpg"
+      "id": "8500000000000000001",
+      "text": "Geolocated 49.988100, 36.232500 industrial zone\nSource: https://t.co/fakeXLINK",
+      "author_id": "uid-trace_heron",
+      "created_at": "2026-03-05T16:05:00.000Z",
+      "entities": {
+        "urls": [
+          {
+            "url": "https://t.co/fakeXLINK",
+            "expanded_url": "https://x.com/source_gull/status/8500000000000000002"
+          }
+        ]
+      },
+      "attachments": { "media_keys": ["8500000000000000001_0"] }
     }
   ],
-  "entities": {
-    "urls": [
+  "includes": {
+    "media": [
       {
-        "url": "https://t.co/fakeXLINK",
-        "expanded_url": "https://x.com/source_gull/status/8500000000000000002"
+        "media_key": "8500000000000000001_0",
+        "type": "photo",
+        "url": "https://pbs.twimg.com/media/FAKEOP5.jpg"
       }
-    ]
+    ],
+    "users": [{"id": "uid-trace_heron", "name": "trace_heron", "username": "trace_heron"}]
   }
 }
