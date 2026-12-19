@@ -49,6 +49,7 @@ from app.schemas.osa import (
     OsaSourceImportCounts,
     as_utc,
     extract_occurred_date_time,
+    instant_from_time_value,
 )
 from app.services import versions
 from app.services.cases import sync_case_sources
@@ -173,6 +174,7 @@ def _build_event_passive(
     if proof_media_passive:
         passive["proof_media"] = copy.deepcopy(dict(proof_media_passive))
 
+    passive["authors"] = copy.deepcopy(list(ev_doc["authors"]))
     if ev_doc.get("topics"):
         passive["topics"] = list(ev_doc["topics"])
     if isinstance(lic := ev_doc.get("license"), str) and lic.strip():
@@ -185,6 +187,8 @@ def _build_event_passive(
 
 def _build_case_passive(case_doc: Mapping[str, Any]) -> dict[str, Any]:
     passive: dict[str, Any] = {}
+    if case_doc.get("authors"):
+        passive["authors"] = copy.deepcopy(list(case_doc["authors"]))
     if case_doc.get("topics"):
         passive["topics"] = list(case_doc["topics"])
     if case_doc.get("tags"):
@@ -618,8 +622,10 @@ def import_osa_payload(
     ]
     snapshots = {event.id: versions.build_snapshot(event) for event in rewritten_events}
 
-    # A source's capture position is the camera point of the last rewritten event citing it.
+    # A source's capture position and capture time are the camera point and the observed
+    # instant of the last rewritten event citing it.
     capture_positions: dict[str, Any] = {}
+    captured_ats: dict[str, datetime | None] = {}
     for ev_doc, _existing, skip in event_plans:
         if skip:
             continue
@@ -631,8 +637,15 @@ def import_osa_payload(
                     src_ref,
                     from_shape(Point(float(pt_doc["lng"]), float(pt_doc["lat"])), srid=4326),
                 )
+        observed: dict[str, datetime] = {}
+        for time_doc in ev_doc.get("time", []):
+            src_ref = time_doc.get("source")
+            instant = instant_from_time_value(str(time_doc["value"]))
+            if time_doc.get("role") == "observed" and isinstance(src_ref, str) and instant:
+                observed.setdefault(src_ref, instant)
         for ref in ev_doc.get("sources", []):
             capture_positions[ref["id"]] = cameras.get(ref["id"])
+            captured_ats[ref["id"]] = observed.get(ref["id"])
 
     event_counts = OsaImportCounts()
     case_counts = OsaImportCounts()
@@ -770,6 +783,7 @@ def import_osa_payload(
                     set_graphic(db, source, True)
             if src_id_str in capture_positions:
                 source.capture_position = capture_positions[src_id_str]
+                source.captured_at = captured_ats[src_id_str]
             source.osa_extensions = build_osa_extensions(
                 extract_extensions(src_doc),
                 _build_source_passive(src_doc),

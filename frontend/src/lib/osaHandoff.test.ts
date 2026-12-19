@@ -121,7 +121,7 @@ describe("stageOsaEventToDraft and stageOsaSourcesToDraft", () => {
       osaId: "s1",
       title: "Dashcam",
       captureDevice: "dashcam",
-      capturedAt: "2026-05-01T10:15:00Z",
+      capturedAt: null,
       capturePosition: { lat: 48.46, lng: 35.04 },
       isGraphic: true,
       links: [
@@ -192,8 +192,13 @@ describe("stageOsaEventToDraft and stageOsaSourcesToDraft", () => {
         },
       ],
       sources: [
-        { source: bundledSource, role: "direct", cameraPosition: { lat: 48.47, lng: 35.05 } },
-        { source: missingMediaSource, role: "indirect", cameraPosition: null },
+        {
+          source: bundledSource,
+          role: "direct",
+          cameraPosition: { lat: 48.47, lng: 35.05 },
+          capturedAt: "2026-05-01T10:15:00Z",
+        },
+        { source: missingMediaSource, role: "indirect", cameraPosition: null, capturedAt: null },
       ],
     };
 

@@ -87,6 +87,7 @@ async function stageParsedSource(
   source: ParsedOsaSource,
   role: SourceRole,
   cameraPosition: { lat: number; lng: number } | null,
+  capturedAt: string | null,
   tags: Tag[],
   warnings: string[],
 ): Promise<SourceDraft> {
@@ -118,8 +119,8 @@ async function stageParsedSource(
     title: source.title,
     role,
     captureDevice: source.captureDevice,
-    ...seedCapturedDateTime(source.capturedAt),
-    storedCapturedAt: source.capturedAt,
+    ...seedCapturedDateTime(capturedAt),
+    storedCapturedAt: capturedAt,
     captureLat: pos ? String(pos.lat) : "",
     captureLng: pos ? String(pos.lng) : "",
     isGraphic: source.isGraphic,
@@ -144,6 +145,7 @@ export async function stageOsaEventToDraft(
         ref.source,
         ref.role ?? "direct",
         ref.cameraPosition,
+        ref.capturedAt,
         options.tags,
         warnings,
       ),
@@ -202,7 +204,14 @@ export async function stageOsaSourcesToDraft(
   const drafts: SourceDraft[] = [];
   for (const source of sources) {
     drafts.push(
-      await stageParsedSource(source, "direct", source.capturePosition, options.tags, warnings),
+      await stageParsedSource(
+        source,
+        "direct",
+        source.capturePosition,
+        source.capturedAt,
+        options.tags,
+        warnings,
+      ),
     );
   }
   if (drafts.length === 0) drafts.push(newSourceDraft());

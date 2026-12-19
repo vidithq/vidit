@@ -49,6 +49,7 @@ export interface ParsedOsaEventSourceRef {
   source: ParsedOsaSource;
   role: SourceRole | null;
   cameraPosition: { lat: number; lng: number } | null;
+  capturedAt: string | null;
 }
 
 export interface ParsedOsaEvent {
@@ -415,6 +416,24 @@ export async function parseOsaFile(
       }
     }
 
+    // A source's capture time is the first observed statement that names it and holds an instant.
+    const capturedBySource = new Map<string, string>();
+    if (Array.isArray(raw.time)) {
+      for (const entry of raw.time) {
+        if (!isRecord(entry) || entry.role !== "observed") continue;
+        const srcRef = asString(entry.source);
+        const value = asString(entry.value);
+        const isInstant =
+          value !== null &&
+          value.includes("T") &&
+          !value.includes("/") &&
+          !Number.isNaN(Date.parse(value));
+        if (srcRef && isInstant && !capturedBySource.has(srcRef)) {
+          capturedBySource.set(srcRef, value);
+        }
+      }
+    }
+
     const proof = isRecord(raw.proof) ? raw.proof : null;
     const proofMarkdown = proof && typeof proof.text === "string" ? proof.text : "";
     const proofMedia: ParsedOsaMedia[] = [];
@@ -456,6 +475,7 @@ export async function parseOsaFile(
           source,
           role,
           cameraPosition: cameraBySource.get(refId) ?? source.capturePosition,
+          capturedAt: capturedBySource.get(refId) ?? source.capturedAt,
         });
       }
     }

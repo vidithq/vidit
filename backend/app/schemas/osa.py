@@ -77,6 +77,13 @@ def extract_occurred_date_time(value: str) -> tuple[date | None, time | None]:
     return None, None
 
 
+def instant_from_time_value(value: str) -> datetime | None:
+    """The UTC instant an OSA time value states, or ``None`` for a date or an interval."""
+    if "T" not in value or "/" in value or not osa.is_time_value(value):
+        return None
+    return datetime.fromisoformat(value).astimezone(UTC)
+
+
 class OsaImportCounts(BaseModel):
     """Per-entity counters returned by ``POST /osa/import``."""
 

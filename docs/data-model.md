@@ -695,7 +695,7 @@ Coordinates and site contours use PostGIS `GEOMETRY` columns (`POINT` SRID 4326 
 
 ### OSA 0.5.0 lossless extensions
 
-`events`, `cases`, `sources`, and `case_sources` include `osa_extensions` JSONB columns (and `events`, `cases`, and `sources` include nullable `osa_id` UUIDs). Passive OSA 0.5.0 fields that Vidit does not query or edit (`location.confidence`, `location.radius_m`, `location.footprint`, `time` statements, `proof.points`, `topics`, `license`, `origin`, `publisher`, file `credit`/`license`) and unknown `prefix:key` extensions persist in `osa_extensions` so imported records round-trip losslessly on OSA export without bloating relational tables.
+`events`, `cases`, `sources`, and `case_sources` include `osa_extensions` JSONB columns (and `events`, `cases`, and `sources` include nullable `osa_id` UUIDs). Passive OSA 0.5.0 fields that Vidit does not query or edit (`location.confidence`, `location.radius_m`, `location.footprint`, `time` statements, `proof.points`, `authors`, `topics`, `license`, `origin`, `publisher`, file `credit`/`license`) and unknown `prefix:key` extensions persist in `osa_extensions` so imported records round-trip losslessly on OSA export without bloating relational tables.
 
 ### Media derivatives, two-layer uploads, and SHA-256 tracking
 
