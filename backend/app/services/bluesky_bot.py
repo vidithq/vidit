@@ -191,7 +191,7 @@ def compose_reply(
     plural = "s" if detections > 1 else ""
     verb = "updated" if updated else "saved"
     raised = set(warnings)
-    lines = [f"✅ {detections} detection{plural} {verb}"]
+    lines = [f"✅ {detections} draft{plural} {verb}"]
     lines.extend(f"⚠ {message}" for code, message in WARNING_MESSAGES.items() if code in raised)
     lines.append(app_url(f"/events/{created_id}"))
     return _within_reply_cap("\n".join(lines))

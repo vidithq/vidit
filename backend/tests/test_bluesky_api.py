@@ -289,7 +289,7 @@ def test_chase_bluesky_post_and_not_found() -> None:
 
 
 def test_pds_session_mentions_and_reply_facets() -> None:
-    reply_text = "✅ 1 detection saved\n⚠ No footage link in the post. Add one at review\nhttps://vidit.example/events/abc"
+    reply_text = "✅ 1 draft saved\n⚠ No footage link in the post. Add one at review\nhttps://vidit.example/events/abc"
     facets = bluesky_api.build_link_facets(reply_text)
     assert len(facets) == 1
     byte_slice = reply_text.encode("utf-8")[

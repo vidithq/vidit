@@ -57,7 +57,7 @@ DUPLICATE_SOURCE = "duplicate_source"
 # The one sentence every surface shows per code; an unworded code fails ``test_engine_copy``.
 # Each sentence stays well under ``bot.REPLY_MAX_WEIGHTED_LEN`` so warnings fit beside the reply link.
 WARNING_MESSAGES: dict[str, str] = {
-    SEVERAL_COORDINATES: "Several coordinates, one detection each",
+    SEVERAL_COORDINATES: "Several coordinates, one draft each",
     SOURCE_AMBIGUOUS: "Several source links. Move or drop them at review",
     SOURCE_MISSING: "No footage link in the post. Add one at review",
     SOURCE_FOOTAGE_MISSING: "The source served no footage. Add it at review",
