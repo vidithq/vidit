@@ -292,8 +292,8 @@ export default function ImportGuidePage() {
           </div>
         </div>
         <p className={NOTE}>
-          The bot answers in-thread with your draft&apos;s reference and
-          with what to fix at review: an empty source, several coordinates, a
+          The bot answers in-thread with a link to your draft and with
+          what to fix at review: an empty source, several coordinates, a
           missing footage file or post date, or media already on Vidit. When
           nothing imports, it names why. Replies are capped per hour, so a
           burst of tags still creates every draft while some of them go
@@ -301,7 +301,8 @@ export default function ImportGuidePage() {
         </p>
         <div className="sm:max-w-md">
           <MockPost {...MOCK_BOT} replyingTo={MOCK_ANALYST.handle}>
-            {"✅ 1 draft saved · ref 94183d44\nReview from your profile"}
+            {"✅ 1 draft saved\n"}
+            <MockPostLink>…/events/94183d44</MockPostLink>
           </MockPost>
         </div>
       </Card>
