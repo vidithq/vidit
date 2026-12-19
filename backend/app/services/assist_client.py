@@ -22,7 +22,8 @@ from app.services.storage import scrub_log
 logger = logging.getLogger(__name__)
 
 _SUBMIT_TIMEOUT = httpx.Timeout(connect=10.0, read=60.0, write=120.0, pool=10.0)
-_SHOTS_TIMEOUT = httpx.Timeout(connect=10.0, read=45.0, write=60.0, pool=10.0)
+_SHOTS_TIMEOUT = httpx.Timeout(connect=10.0, read=120.0, write=60.0, pool=10.0)
+_SHOTS_TIMED_OUT = "Shot detection timed out on this video."
 _POLL_TIMEOUT = httpx.Timeout(connect=5.0, read=15.0, write=10.0, pool=5.0)
 _RESULT_TIMEOUT = httpx.Timeout(connect=10.0, read=60.0, write=10.0, pool=10.0)
 _MAX_SHOT_THUMB_BYTES = 512 * 1024
@@ -234,10 +235,16 @@ def detect_shots(
                 headers=headers,
                 files={"file": (filename, video_file, content_type)},
             )
+    except httpx.ReadTimeout as exc:
+        logger.warning("Geolocation assist provider shot detection timed out")
+        raise AssistProviderError(_SHOTS_TIMED_OUT) from exc
     except httpx.HTTPError as exc:
         logger.warning("Geolocation assist provider shot detection failed: %s", scrub_log(str(exc)))
         raise AssistProviderError("Could not reach the geolocation assist provider.") from exc
 
+    if resp.status_code == 504:
+        logger.warning("Geolocation assist provider shot detection returned HTTP 504")
+        raise AssistProviderError(_SHOTS_TIMED_OUT)
     _raise_for_provider_status(resp, action="shot detection")
     data = _decode_json_object(resp, action="shot detection")
     duration_s = _parse_optional_float(data.get("duration_s"))
