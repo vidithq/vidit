@@ -93,6 +93,7 @@ function AssistWorkspace() {
     }
   }, [userId, refreshConfig]);
 
+  // Mirror: `bot.compose_assist_shots_reply` links here with `mode`, `source_url`, `lat` and `lng`.
   const initialMode: AssistMode = searchParams.get("mode") === "prove" ? "prove" : "geolocate";
   const prefillLat = cleanNumber(searchParams.get("lat") ?? "");
   const prefillLng = cleanNumber(searchParams.get("lng") ?? "");

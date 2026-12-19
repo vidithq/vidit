@@ -10,10 +10,11 @@ from typing import Literal
 import httpx
 from sqlalchemy.orm import Session
 
-from app.errors import CodedError
+from app.errors import AssistProviderError, CodedError
 from app.models.user import User
 from app.schemas.assist import ASSIST_CONTEXT_MAX_LENGTH, AssistRunCreate, AssistTarget
 from app.services import assist as assist_service
+from app.services import assist_client
 from app.services import uploads as uploads_service
 from app.services.tweet_ingest import (
     ParsedMedia,
@@ -43,6 +44,16 @@ class AssistBotCommand:
     note: str
     target: AssistTarget | None = None
     missing_target: bool = False
+
+
+@dataclass(frozen=True)
+class AssistMentionResult:
+    """What an assist command led to. All empty: the author has no linked account."""
+
+    run_id: str | None = None
+    refusal: str | None = None
+    shots_source_url: str | None = None
+    """The footage post, when its video holds several shots and no run started."""
 
 
 @dataclass(frozen=True)
@@ -190,6 +201,15 @@ def _compose_context(post: _SourcePostCandidate, note: str) -> str | None:
     return combined[:ASSIST_CONTEXT_MAX_LENGTH] if combined else None
 
 
+def _has_several_shots(data: bytes, content_type: str) -> bool:
+    """Whether the provider cuts the video into several shots. False when it cannot say."""
+    try:
+        shots = assist_client.detect_shots(data, content_type=content_type).shots
+    except AssistProviderError:
+        return False
+    return len(shots) > 1
+
+
 def handle_assist_mention(
     db: Session,
     *,
@@ -197,42 +217,45 @@ def handle_assist_mention(
     command: AssistBotCommand,
     owner: User | None,
     ingest_client: httpx.Client | None,
-) -> tuple[str | None, str | None]:
+) -> AssistMentionResult:
     """Execute a `@ViditBot geolocate` or `prove` command without publishing a public Source.
 
-    Returns `(run_id, refusal_message)`:
-    - `(run_id, None)` when an assist run was started.
-    - `(None, None)` when the author has no linked Vidit account (stay silent).
-    - `(None, message)` when a linked author's request could not start.
+    A video holding several shots starts no run: the analyst picks the shots on the assist page.
     """
     if owner is None:
-        return None, None
+        return AssistMentionResult()
     if not assist_service.is_configured():
-        return None, "Geolocation assist is not enabled on this instance."
+        return AssistMentionResult(refusal="Geolocation assist is not enabled on this instance.")
     if command.mode == "prove" and command.missing_target:
-        return None, "Include target coordinates after prove (e.g. 48.2791, 37.1880)."
+        return AssistMentionResult(
+            refusal="Include target coordinates after prove (e.g. 48.2791, 37.1880)."
+        )
 
     # Check access, active run, daily quota, and monthly budget before fetching external media.
     try:
         assist_service.check_can_start_run(db, user=owner, mode=command.mode)
     except CodedError as exc:
-        return None, str(exc)
+        return AssistMentionResult(refusal=str(exc))
 
     try:
         post = _resolve_source_post(mention, client=ingest_client)
     except TweetNotAccessible:
-        return None, "Post could not be read (deleted, protected, or age-restricted)."
+        return AssistMentionResult(
+            refusal="Post could not be read (deleted, protected, or age-restricted)."
+        )
     if post is None:
-        return None, "No photo or video found on the parent or quoted post."
+        return AssistMentionResult(refusal="No photo or video found on the parent or quoted post.")
 
     media_item = _pick_source_media(post.media)
     if media_item is None:
-        return None, "No photo or video found on the parent or quoted post."
+        return AssistMentionResult(refusal="No photo or video found on the parent or quoted post.")
 
     fetched = fetch_cdn_media(media_item, client=ingest_client)
     if fetched is None:
-        return None, "Could not fetch media from the source post."
+        return AssistMentionResult(refusal="Could not fetch media from the source post.")
     raw_bytes, content_type = fetched
+    if media_item.kind == "video" and _has_several_shots(raw_bytes, content_type):
+        return AssistMentionResult(shots_source_url=post.source_url)
 
     try:
         upload = uploads_service.stage_source_bytes(
@@ -242,7 +265,7 @@ def handle_assist_mention(
             content_type=content_type,
         )
     except CodedError as exc:
-        return None, str(exc)
+        return AssistMentionResult(refusal=str(exc))
 
     source_url = post.source_url
     title = _source_title(post)
@@ -261,5 +284,5 @@ def handle_assist_mention(
     try:
         run = assist_service.create_run(db, user=owner, payload=payload)
     except CodedError as exc:
-        return None, str(exc)
-    return str(run.id), None
+        return AssistMentionResult(refusal=str(exc))
+    return AssistMentionResult(run_id=str(run.id))

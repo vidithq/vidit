@@ -8,18 +8,21 @@ from typing import Any
 import pytest
 
 from app.config import settings
+from app.errors import AssistProviderError
 from app.models.assist_run import AssistRun
 from app.models.source import Source
+from app.models.upload import Upload
 from app.services import assist_client, bot, bot_assist
 from app.services.tweet_ingest.records import ParsedMedia, TweetRecord
 from app.services.x_api import Mention
-from tests._fixtures import TINY_JPEG, clear_bot_state
+from tests._fixtures import TINY_JPEG, TINY_MP4, clear_bot_state
 
 _TEST_MENTION_IDS = (
     "1867867999123456789",
     "1867868111123456789",
     "1867868222123456789",
     "1867868333123456789",
+    "1867868444123456789",
 )
 
 
@@ -289,7 +292,7 @@ def test_x_bot_prove_unlinked_silence_and_quota_preflight(db, regular_user, monk
         return (TINY_JPEG, "image/jpeg")
 
     monkeypatch.setattr(bot_assist, "fetch_cdn_media", should_not_fetch)
-    run_id, refusal = bot_assist.handle_assist_mention(
+    result = bot_assist.handle_assist_mention(
         db,
         mention=Mention(
             tweet_id="1867868333123456789",
@@ -303,6 +306,147 @@ def test_x_bot_prove_unlinked_silence_and_quota_preflight(db, regular_user, monk
         owner=regular_user,
         ingest_client=None,
     )
-    assert run_id is None
-    assert refusal is not None and "restricted" in refusal.lower()
+    assert result.run_id is None
+    assert result.refusal is not None and "restricted" in result.refusal.lower()
     assert fetch_called is False
+
+
+def _shots(count: int) -> assist_client.ProviderShotsResponse:
+    return assist_client.ProviderShotsResponse(
+        duration_s=4.0 * count,
+        shots=[
+            assist_client.ProviderShot(
+                index=i + 1,
+                start_s=4.0 * i,
+                end_s=4.0 * (i + 1),
+                duration_s=4.0,
+                thumbnail_url=f"https://assist.example/shot-{i + 1}.jpg",
+            )
+            for i in range(count)
+        ],
+    )
+
+
+def _drain_video_mention(db, user, monkeypatch, *, text: str, detect_shots) -> list[str]:
+    """Drain one assist command under a video post; returns the replies posted."""
+    _enable_assist(monkeypatch)
+    user.x_handle = "analyst_eu"
+    db.commit()
+
+    parent_id = "1867868440123456789"
+    mention_id = "1867868444123456789"
+    records = {
+        parent_id: TweetRecord(
+            tweet_id=parent_id,
+            handle="osint_feed",
+            text="Convoy on the bridge, then the depot burning.",
+            created_at="2024-12-14T09:42:11Z",
+            media=[
+                ParsedMedia(
+                    kind="video",
+                    remote_url="https://video.twimg.com/ext_tw_video/1/vid/720x1280/a.mp4",
+                    origin="op",
+                )
+            ],
+        ),
+        mention_id: TweetRecord(
+            tweet_id=mention_id,
+            handle="analyst_eu",
+            text=text,
+            created_at="2024-12-14T09:50:00Z",
+            in_reply_to_status_id=parent_id,
+        ),
+    }
+    replies: list[str] = []
+
+    def fake_record_by_id(tid: str, *, handle: str, client=None) -> TweetRecord:
+        return records[tid]
+
+    monkeypatch.setattr(bot_assist, "record_by_id", fake_record_by_id)
+    monkeypatch.setattr(bot, "record_by_id", fake_record_by_id)
+    monkeypatch.setattr(
+        bot_assist, "fetch_cdn_media", lambda _m, client=None: (TINY_MP4, "video/mp4")
+    )
+    monkeypatch.setattr(assist_client, "detect_shots", detect_shots)
+    monkeypatch.setattr(
+        assist_client,
+        "submit_job",
+        lambda req, _zip, **_kw: assist_client.ProviderSubmitResponse(
+            job_id="prov-bot-shots",
+            mode=req["mode"],
+            status="queued",
+            created_at=datetime.now(UTC),
+        ),
+    )
+    monkeypatch.setattr(
+        bot,
+        "post_reply",
+        lambda *, text, in_reply_to_tweet_id, credentials, client=None: (
+            replies.append(text) or "1867868000000000009"
+        ),
+    )
+    bot.enqueue_mentions(
+        db,
+        [
+            Mention(
+                tweet_id=mention_id,
+                author_id="42",
+                author_handle="analyst_eu",
+                text=text,
+                in_reply_to_status_id=parent_id,
+                in_reply_to_user_id="777",
+            )
+        ],
+    )
+    assert bot.drain_mentions(db).mentions_processed == 1
+    return replies
+
+
+@pytest.mark.parametrize(
+    ("command", "query"),
+    [
+        ("geolocate the depot", "mode=geolocate"),
+        ("prove 48.2791, 37.1880", "mode=prove"),
+    ],
+)
+def test_a_video_of_several_shots_gets_a_shot_selection_link_and_no_run(
+    db, regular_user, monkeypatch, command, query
+):
+    replies = _drain_video_mention(
+        db,
+        regular_user,
+        monkeypatch,
+        text=f"@osint_feed @ViditBot {command}",
+        detect_shots=lambda _data, **_kw: _shots(3),
+    )
+
+    assert db.query(AssistRun).filter(AssistRun.user_id == regular_user.id).count() == 0
+    assert db.query(Upload).filter(Upload.uploader_id == regular_user.id).count() == 0
+    [reply] = replies
+    head, link = reply.split("\n")
+    assert head == f"Several shots detected. Pick the ones to {command.split()[0]}:"
+    source = "source_url=https%3A%2F%2Fx.com%2Fosint_feed%2Fstatus%2F1867868440123456789"
+    assert link.startswith(f"{settings.frontend_url.rstrip('/')}/assist?{query}&{source}")
+    assert link.endswith("&lat=48.2791&lng=37.188") == (query == "mode=prove")
+
+
+def _provider_down(_data, **_kw):
+    raise AssistProviderError("Could not reach the geolocation assist provider.")
+
+
+@pytest.mark.parametrize("detect_shots", [lambda _data, **_kw: _shots(1), _provider_down])
+def test_a_one_shot_or_uncut_video_starts_the_run_on_the_whole_file(
+    db, regular_user, monkeypatch, detect_shots
+):
+    replies = _drain_video_mention(
+        db,
+        regular_user,
+        monkeypatch,
+        text="@osint_feed @ViditBot geolocate",
+        detect_shots=detect_shots,
+    )
+
+    run = db.query(AssistRun).filter(AssistRun.user_id == regular_user.id).one()
+    assert replies == [
+        f"Geolocation run started\n{settings.frontend_url.rstrip('/')}/assist/{run.id}"
+    ]
