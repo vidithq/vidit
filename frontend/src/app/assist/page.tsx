@@ -11,6 +11,8 @@ import {
 } from "@/components/assist/AssistSearchAreaCard";
 import {
   AssistSourceCard,
+  assistStagedMedia,
+  emptyAssistLink,
   type AssistSourceValue,
   type AssistUiSourceKind,
 } from "@/components/assist/AssistSourceCard";
@@ -116,16 +118,9 @@ function AssistWorkspace() {
   const [mode, setMode] = useState<AssistMode>(initialMode);
   const [source, setSource] = useState<AssistSourceValue>({
     kind: initialSourceKind,
-    link: {
-      url: prefillSourceUrl,
-      upload: null,
-      postedAt: null,
-      postText: null,
-      mediaIndex: 0,
-      mediaCount: 0,
-    },
+    link: emptyAssistLink(prefillSourceUrl),
     directUpload: {
-      upload: null,
+      media: [],
       sourceUrl: initialSourceKind === "upload" ? prefillSourceUrl : "",
     },
     reusedRun: null,
@@ -170,6 +165,7 @@ function AssistWorkspace() {
           runId: prev.id,
           label: assistRunDisplayTitle(prev),
           thumbnailUrl: prev.thumbnail_url ?? null,
+          mediaCount: prev.source_media?.length ?? 0,
         };
 
         if (prev.source_id) {
@@ -189,7 +185,7 @@ function AssistWorkspace() {
             reusedRun: reusedMedia,
             shotSelection: null,
             directUpload: {
-              upload: null,
+              media: [],
               sourceUrl: prev.source_url ?? "",
             },
           }));
@@ -200,12 +196,8 @@ function AssistWorkspace() {
             reusedRun: reusedMedia,
             shotSelection: null,
             link: {
-              url: prev.source_url ?? "",
-              upload: null,
+              ...emptyAssistLink(prev.source_url ?? ""),
               postedAt: prev.source_posted_at ?? null,
-              postText: null,
-              mediaIndex: 0,
-              mediaCount: 0,
             },
           }));
         }
@@ -295,11 +287,11 @@ function AssistWorkspace() {
 
   const uploadSourceUrlValid =
     parseHttp(source.directUpload.sourceUrl.trim()) !== null;
-  const hasUploadMedia = source.directUpload.upload !== null || source.reusedRun !== null;
+  const hasMedia = assistStagedMedia(source).length > 0 || source.reusedRun !== null;
 
   const sourceReady =
-    (source.kind === "link" && (source.link.upload !== null || source.reusedRun !== null)) ||
-    (source.kind === "upload" && hasUploadMedia && uploadSourceUrlValid) ||
+    (source.kind === "link" && hasMedia) ||
+    (source.kind === "upload" && hasMedia && uploadSourceUrlValid) ||
     (source.kind === "source" && source.matchedSource !== null);
 
   const areaCenter = coordinatePair(areaLat, areaLng);
@@ -347,12 +339,8 @@ function AssistWorkspace() {
         : source.kind === "upload"
           ? source.directUpload.sourceUrl.trim() || null
           : null;
-    const uploadId =
-      source.kind === "link"
-        ? (source.link.upload?.id ?? null)
-        : source.kind === "upload"
-          ? (source.directUpload.upload?.id ?? null)
-          : null;
+    const uploadIds = assistStagedMedia(source).map((entry) => entry.upload.id);
+    const uploadId = uploadIds[0] ?? null;
     const retryFromRunId =
       uploadId === null && source.kind !== "source" ? (source.reusedRun?.runId ?? null) : null;
     const clipRanges =
@@ -366,6 +354,7 @@ function AssistWorkspace() {
       source_url: sourceUrl,
       source_posted_at: source.kind === "link" ? source.link.postedAt : null,
       upload_id: uploadId,
+      additional_upload_ids: uploadIds.slice(1),
       source_id: source.kind === "source" ? (source.matchedSource?.id ?? null) : null,
       retry_from_run_id: retryFromRunId,
       title: null,
@@ -379,10 +368,10 @@ function AssistWorkspace() {
   const startLabel = mode === "geolocate" ? "Start geolocation" : "Build proof";
 
   const missing: { key: string; label: string }[] = [];
-  if (source.kind === "link" && source.link.upload === null && source.reusedRun === null) {
+  if (source.kind === "link" && !hasMedia) {
     missing.push({ key: "media", label: "Fetched media" });
   } else if (source.kind === "upload") {
-    if (!hasUploadMedia) missing.push({ key: "media", label: "Media file" });
+    if (!hasMedia) missing.push({ key: "media", label: "Media file" });
     if (!uploadSourceUrlValid) missing.push({ key: "source_url", label: "Source link" });
   } else if (source.kind === "source" && source.matchedSource === null) {
     missing.push({ key: "source", label: "Vidit source" });

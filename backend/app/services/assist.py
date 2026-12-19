@@ -15,7 +15,7 @@ from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any
 from urllib.parse import urlparse
 
 import osa
@@ -36,7 +36,7 @@ from app.errors import (
     AssistRunNotFoundError,
     NotAuthorizedError,
 )
-from app.models.assist_run import AssistMode, AssistRun, AssistStatus
+from app.models.assist_run import AssistMode, AssistRun, AssistSourceMediaKind, AssistStatus
 from app.models.event import Event
 from app.models.source import EventSource, Source
 from app.models.upload import Upload
@@ -44,6 +44,7 @@ from app.models.user import User
 from app.schemas.admin import AdminAssistRunSummaryRead, AdminAssistStatsRead
 from app.schemas.assist import (
     ASSIST_CONTEXT_MAX_LENGTH,
+    ASSIST_MAX_MEDIA,
     AssistAreaRead,
     AssistCandidateRead,
     AssistCircleArea,
@@ -58,6 +59,7 @@ from app.schemas.assist import (
     AssistRunAuthorRead,
     AssistRunCreate,
     AssistRunListItem,
+    AssistRunMediaRead,
     AssistRunRead,
     AssistSearchArea,
     AssistShotRead,
@@ -135,6 +137,16 @@ _STALE_RUN_TIMEOUT = timedelta(minutes=45)
 
 
 @dataclass(frozen=True)
+class _PreparedMedia:
+    """One media file of a run input, read from ``storage_key`` or held in ``data``."""
+
+    kind: AssistSourceMediaKind
+    mime: str | None
+    storage_key: str | None = None
+    data: bytes | None = None
+
+
+@dataclass(frozen=True)
 class _PreparedAssistInput:
     osa_zip_bytes: bytes
     source_url: str | None
@@ -143,10 +155,7 @@ class _PreparedAssistInput:
     title: str | None
     thumbnail_bytes: bytes | None
     is_video: bool = False
-    source_media_storage_key: str | None = None
-    source_media_bytes: bytes | None = None
-    source_media_mime: str | None = None
-    source_media_kind: Literal["image", "video"] | None = None
+    source_media: tuple[_PreparedMedia, ...] = ()
 
 
 def is_configured() -> bool:
@@ -563,19 +572,17 @@ def _prepare_retry_input(
             thumb_bytes = None
 
     is_video = False
-    src_media_storage_key: str | None = prev.source_media_key
-    src_media_bytes: bytes | None = None
-    src_media_mime: str | None = (
-        content_type_of_key(prev.source_media_key) if prev.source_media_key else None
+    source_media = tuple(
+        _PreparedMedia(
+            kind=entry["kind"], mime=content_type_of_key(entry["key"]), storage_key=entry["key"]
+        )
+        for entry in _stored_source_media(prev)
     )
-    src_media_kind: Literal["image", "video"] | None = prev.source_media_kind
     try:
         parsed_prev = osa_service.read_osa_zip_bytes(osa_zip_bytes)
         is_video = _osa_document_has_video(parsed_prev.document, parsed_prev.files)
-        if src_media_storage_key is None:
-            src_media_bytes, src_media_mime, src_media_kind = _extract_osa_source_media(
-                parsed_prev.document, parsed_prev.files
-            )
+        if not source_media:
+            source_media = _extract_osa_source_media(parsed_prev.document, parsed_prev.files)
     except (InvalidOsaDocumentError, InvalidOsaArchiveError, OsaArchiveTooLargeError):
         is_video = False
 
@@ -587,10 +594,7 @@ def _prepare_retry_input(
         title=title,
         thumbnail_bytes=thumb_bytes,
         is_video=is_video,
-        source_media_storage_key=src_media_storage_key,
-        source_media_bytes=src_media_bytes,
-        source_media_mime=src_media_mime,
-        source_media_kind=src_media_kind,
+        source_media=source_media,
     )
 
 
@@ -611,84 +615,113 @@ def _prepare_upload_input(
     cleaned_title = _clean_optional_text(payload.title, max_len=255)
     posted_at = _normalize_utc(payload.source_posted_at)
 
-    upload = (
-        db.query(Upload)
+    upload_ids = list(dict.fromkeys([payload.upload_id, *payload.additional_upload_ids]))
+    uploads = {
+        upload.id: upload
+        for upload in db.query(Upload)
         .filter(
-            Upload.id == payload.upload_id,
+            Upload.id.in_(upload_ids),
             Upload.uploader_id == user.id,
             Upload.purpose == "source",
         )
-        .first()
-    )
-    if upload is None:
-        raise AssistInvalidInputError("Staged upload not found.")
-    if upload.expires_at <= now:
-        raise AssistInvalidInputError("Staged upload has expired; upload the file again.")
+        .all()
+    }
 
-    mime = upload.mime or content_type_of_key(upload.storage_key)
-    if not mime or not OSA_MIME_PATTERN.fullmatch(mime):
-        mime = "image/jpeg" if upload.kind == "image" else "video/mp4"
+    source_entries: list[dict[str, Any]] = []
+    media_streams: dict[str, tuple[Callable[[], Iterator[bytes]], str]] = {}
+    source_media: list[_PreparedMedia] = []
+    thumb_bytes: bytes | None = None
+    for upload_id in upload_ids:
+        upload = uploads.get(upload_id)
+        if upload is None:
+            raise AssistInvalidInputError("Staged upload not found.")
+        if upload.expires_at <= now:
+            raise AssistInvalidInputError("Staged upload has expired; upload the file again.")
 
-    sha256 = (upload.sha256 or "").strip().lower()
-    if not OSA_SHA256_PATTERN.fullmatch(sha256):
-        raise AssistInvalidInputError("Staged upload has an invalid digest.")
-    if get_storage().head_size(upload.storage_key) is None:
-        raise AssistInvalidInputError("Staged upload file is missing from storage.")
+        mime = upload.mime or content_type_of_key(upload.storage_key)
+        if not mime or not OSA_MIME_PATTERN.fullmatch(mime):
+            mime = "image/jpeg" if upload.kind == "image" else "video/mp4"
 
-    media_entry: dict[str, Any] = {"sha256": sha256, "mime": mime}
-    if upload.original_sha256 and OSA_SHA256_PATTERN.fullmatch(upload.original_sha256.lower()):
-        media_entry["original_sha256"] = upload.original_sha256.lower()
-    # Use a neutral MIME-derived filename so attacker-chosen filenames never enter the engine prompt.
-    media_entry["filename"] = _neutral_media_filename(mime, upload.kind)
+        sha256 = (upload.sha256 or "").strip().lower()
+        if not OSA_SHA256_PATTERN.fullmatch(sha256):
+            raise AssistInvalidInputError("Staged upload has an invalid digest.")
+        if sha256 in media_streams:
+            continue
+        if get_storage().head_size(upload.storage_key) is None:
+            raise AssistInvalidInputError("Staged upload file is missing from storage.")
 
-    source_entry: dict[str, Any] = {"id": str(uuid.uuid4()), "media": media_entry}
-    if cleaned_url is not None:
-        link_entry: dict[str, Any] = {"url": cleaned_url}
-        if posted_at is not None:
-            link_entry["posted_at"] = format_instant(posted_at)
-        source_entry["links"] = [link_entry]
-    if cleaned_title is not None:
-        source_entry["title"] = cleaned_title
+        media_entry: dict[str, Any] = {"sha256": sha256, "mime": mime}
+        if upload.original_sha256 and OSA_SHA256_PATTERN.fullmatch(upload.original_sha256.lower()):
+            media_entry["original_sha256"] = upload.original_sha256.lower()
+        # Use a neutral MIME-derived filename so attacker-chosen filenames never enter the engine prompt.
+        media_entry["filename"] = _neutral_media_filename(mime, upload.kind)
+
+        source_entry: dict[str, Any] = {"id": str(uuid.uuid4()), "media": media_entry}
+        if cleaned_url is not None:
+            link_entry: dict[str, Any] = {"url": cleaned_url}
+            if posted_at is not None:
+                link_entry["posted_at"] = format_instant(posted_at)
+            source_entry["links"] = [link_entry]
+        if cleaned_title is not None:
+            source_entry["title"] = cleaned_title
+        source_entries.append(source_entry)
+        media_streams[sha256] = (_stream_storage_key(upload.storage_key), mime)
+
+        source_media.append(
+            _PreparedMedia(kind=upload.kind, mime=mime, storage_key=upload.storage_key)
+        )
+        if thumb_bytes is None and upload.kind == "image":
+            thumb_bytes = _read_existing_thumb_or_build(upload.storage_key, mime)
+
+    _check_media_limits([upload.kind for upload in uploads.values()])
 
     document: dict[str, Any] = {
         "$schema": OSA_DOCUMENT_SCHEMA,
         "producer": {"tool": PRODUCER_TOOL, "version": PRODUCER_VERSION},
         "created_at": format_instant(now),
         "events": [],
-        "sources": [source_entry],
+        "sources": source_entries,
     }
     try:
         osa.validate(document)
     except osa.ValidationError as exc:
         raise AssistInvalidInputError(str(exc)) from exc
 
-    osa_zip_bytes = _build_zip_bytes(
-        document,
-        {sha256: (_stream_storage_key(upload.storage_key), mime)},
-    )
-    thumb_bytes = (
-        _read_existing_thumb_or_build(upload.storage_key, mime) if upload.kind == "image" else None
-    )
-    upload_media_kind: Literal["image", "video"] | None = (
-        upload.kind if upload.kind in ("image", "video") else None
-    )
     return _PreparedAssistInput(
-        osa_zip_bytes=osa_zip_bytes,
+        osa_zip_bytes=_build_zip_bytes(document, media_streams),
         source_url=cleaned_url,
         source_posted_at=posted_at,
         source_id=None,
         title=cleaned_title,
         thumbnail_bytes=thumb_bytes,
-        is_video=(upload.kind == "video"),
-        source_media_storage_key=upload.storage_key if upload_media_kind is not None else None,
-        source_media_mime=mime,
-        source_media_kind=upload_media_kind,
+        is_video=any(upload.kind == "video" for upload in uploads.values()),
+        source_media=tuple(source_media),
     )
+
+
+def _check_media_limits(kinds: list[str]) -> None:
+    """Refuse a run input over the media limits: ``ASSIST_MAX_MEDIA`` files, one video at most."""
+    if len(kinds) > ASSIST_MAX_MEDIA:
+        raise AssistInvalidInputError(f"A run takes at most {ASSIST_MAX_MEDIA} media files.")
+    if kinds.count("video") > 1:
+        raise AssistInvalidInputError("A run takes one video at most.")
+
+
+def _stored_source_media(run: AssistRun) -> list[dict[str, Any]]:
+    return [
+        entry
+        for entry in run.source_media or ()
+        if isinstance(entry, Mapping)
+        and isinstance(entry.get("key"), str)
+        and entry.get("kind") in ("image", "video")
+    ]
 
 
 def _extract_osa_source_media(
     document: Mapping[str, Any], files: Mapping[str, bytes]
-) -> tuple[bytes | None, str | None, Literal["image", "video"] | None]:
+) -> tuple[_PreparedMedia, ...]:
+    """List the bundled photo and video files of the document sources, in source order."""
+    found: dict[str, _PreparedMedia] = {}
     for src in document.get("sources") or ():
         if not isinstance(src, Mapping):
             continue
@@ -697,13 +730,13 @@ def _extract_osa_source_media(
             continue
         sha = media.get("sha256")
         mime = media.get("mime")
-        if isinstance(sha, str) and sha in files and isinstance(mime, str):
+        if isinstance(sha, str) and sha in files and sha not in found and isinstance(mime, str):
             low = mime.lower()
             if low.startswith("video/"):
-                return files[sha], mime, "video"
-            if low in ALLOWED_IMAGE_TYPES or low.startswith("image/"):
-                return files[sha], mime, "image"
-    return None, None, None
+                found[sha] = _PreparedMedia(kind="video", mime=mime, data=files[sha])
+            elif low in ALLOWED_IMAGE_TYPES or low.startswith("image/"):
+                found[sha] = _PreparedMedia(kind="image", mime=mime, data=files[sha])
+    return tuple(found.values())
 
 
 def _osa_document_has_video(document: Mapping[str, Any], files: Mapping[str, bytes]) -> bool:
@@ -817,7 +850,8 @@ def _prepare_osa_input(
                     pass
 
     thumb_bytes = _extract_osa_thumbnail(parsed.document, parsed.files)
-    src_bytes, src_mime, src_kind = _extract_osa_source_media(parsed.document, parsed.files)
+    source_media = _extract_osa_source_media(parsed.document, parsed.files)
+    _check_media_limits([media.kind for media in source_media])
     return _PreparedAssistInput(
         osa_zip_bytes=osa_zip_bytes,
         source_url=source_url,
@@ -826,9 +860,7 @@ def _prepare_osa_input(
         title=title,
         thumbnail_bytes=thumb_bytes,
         is_video=_osa_document_has_video(parsed.document, parsed.files),
-        source_media_bytes=src_bytes,
-        source_media_mime=src_mime,
-        source_media_kind=src_kind,
+        source_media=source_media,
     )
 
 
@@ -1129,10 +1161,9 @@ def _author_read(user: User) -> AssistRunAuthorRead:
 def _to_list_item(
     run: AssistRun,
     *,
-    source_media: tuple[str | None, Literal["image", "video"] | None] = (None, None),
+    source_media: list[AssistRunMediaRead] | None = None,
 ) -> AssistRunListItem:
     storage = get_storage()
-    source_media_url, source_media_kind = source_media
     return AssistRunListItem(
         id=run.id,
         mode=run.mode,
@@ -1142,8 +1173,7 @@ def _to_list_item(
         source_kind=run.source_kind,
         source_url=run.source_url,
         thumbnail_url=storage.public_url(run.thumbnail_key) if run.thumbnail_key else None,
-        source_media_url=source_media_url,
-        source_media_kind=source_media_kind,
+        source_media=source_media or [],
         author=_author_read(run.user),
         published_event_id=run.published_event_id,
         duration_s=run.duration_s,
@@ -1154,17 +1184,21 @@ def _to_list_item(
 
 def _resolve_runs_source_media_map(
     db: Session, runs: list[AssistRun], *, viewer: User | None
-) -> dict[uuid.UUID, tuple[str | None, Literal["image", "video"] | None]]:
-    """Batch-resolve stored source media URL and kind for assist runs."""
+) -> dict[uuid.UUID, list[AssistRunMediaRead]]:
+    """Batch-resolve the source media URLs and kinds of assist runs."""
     if not runs:
         return {}
 
     storage = get_storage()
-    resolved: dict[uuid.UUID, tuple[str | None, Literal["image", "video"] | None]] = {}
+    resolved: dict[uuid.UUID, list[AssistRunMediaRead]] = {}
     unresolved: list[AssistRun] = []
     for run in runs:
-        if run.source_media_key and run.source_media_kind in ("image", "video"):
-            resolved[run.id] = (storage.public_url(run.source_media_key), run.source_media_kind)
+        stored = _stored_source_media(run)
+        if stored:
+            resolved[run.id] = [
+                AssistRunMediaRead(url=storage.public_url(entry["key"]), kind=entry["kind"])
+                for entry in stored
+            ]
         else:
             unresolved.append(run)
 
@@ -1209,9 +1243,9 @@ def _resolve_runs_source_media_map(
         if src is None and run.published_event_id is not None:
             src = sources_by_event.get(run.published_event_id)
         if src is not None and src.media is not None and src.media.kind in ("image", "video"):
-            resolved[run.id] = (src.media.storage_url, src.media.kind)
+            resolved[run.id] = [AssistRunMediaRead(url=src.media.storage_url, kind=src.media.kind)]
         else:
-            resolved[run.id] = (None, None)
+            resolved[run.id] = []
     return resolved
 
 
@@ -1238,9 +1272,7 @@ def _to_run_read(db: Session, run: AssistRun, *, viewer: User | None) -> AssistR
         and run.status in _ACTIVE_STATUSES
         and (viewer.id == run.user_id or viewer.is_admin)
     )
-    source_media = _resolve_runs_source_media_map(db, [run], viewer=viewer).get(
-        run.id, (None, None)
-    )
+    source_media = _resolve_runs_source_media_map(db, [run], viewer=viewer).get(run.id)
     return AssistRunRead(
         **_to_list_item(run, source_media=source_media).model_dump(),
         stage=run.stage,
@@ -1277,6 +1309,12 @@ def create_run(
     if not _user_can_use_assist(user):
         raise AssistAccessDeniedError("Geolocation assist is restricted on this instance.")
     _validate_mode_inputs(payload)
+    if payload.additional_upload_ids and (
+        payload.upload_id is None or payload.source_kind not in ("link", "upload")
+    ):
+        raise AssistInvalidInputError(
+            "additional_upload_ids requires upload_id and source_kind 'link' or 'upload'."
+        )
 
     now = datetime.now(UTC)
     if (
@@ -1309,8 +1347,7 @@ def create_run(
     run_id = uuid.uuid4()
     uploaded_keys: list[str] = []
     thumbnail_key: str | None = None
-    source_media_key: str | None = None
-    source_media_kind: Literal["image", "video"] | None = None
+    source_media: list[dict[str, Any]] = []
     storage = get_storage()
     # Route transitory input packages to S3_STAGING_BUCKET (7-day expiry, outside Object Lock).
     input_osa_key = f"{STAGING_KEY_PREFIX}assist/{run_id}/input.osa.zip"
@@ -1320,31 +1357,29 @@ def create_run(
         thumbnail_key = f"assist/{run_id}/thumb.jpg"
         store(storage, prepared.thumbnail_bytes, thumbnail_key, DERIVATIVE_CONTENT_TYPE)
         uploaded_keys.append(thumbnail_key)
-    if prepared.source_id is None and prepared.source_media_kind in ("image", "video"):
-        media_mime = prepared.source_media_mime or (
-            "video/mp4" if prepared.source_media_kind == "video" else "image/jpeg"
-        )
+    for position, media in enumerate(prepared.source_media if prepared.source_id is None else ()):
+        media_mime = media.mime or ("video/mp4" if media.kind == "video" else "image/jpeg")
         media_ext = safe_storage_extension(media_mime) or (
-            ".mp4" if prepared.source_media_kind == "video" else ".jpg"
+            ".mp4" if media.kind == "video" else ".jpg"
         )
-        dest_media_key = f"assist/{run_id}/source{media_ext}"
+        suffix = "" if position == 0 else f"_{position + 1}"
+        dest_media_key = f"assist/{run_id}/source{suffix}{media_ext}"
         copied = False
-        if prepared.source_media_storage_key is not None:
+        if media.storage_key is not None:
             try:
                 with tempfile.TemporaryDirectory(prefix="vidit_assist_src_") as td:
                     tmp_path = Path(td) / f"source{media_ext}"
-                    storage.get_to_path(prepared.source_media_storage_key, tmp_path)
+                    storage.get_to_path(media.storage_key, tmp_path)
                     with tmp_path.open("rb") as fh:
                         storage.put(fh, dest_media_key, media_mime)
                 copied = True
             except (FileNotFoundError, OSError, ValueError, ClientError):
                 copied = False
-        elif prepared.source_media_bytes is not None:
-            store(storage, prepared.source_media_bytes, dest_media_key, media_mime)
+        elif media.data is not None:
+            store(storage, media.data, dest_media_key, media_mime)
             copied = True
         if copied:
-            source_media_key = dest_media_key
-            source_media_kind = prepared.source_media_kind
+            source_media.append({"key": dest_media_key, "kind": media.kind})
             uploaded_keys.append(dest_media_key)
 
     run = AssistRun(
@@ -1364,8 +1399,7 @@ def create_run(
         target_lat=payload.target.lat if payload.target is not None else None,
         target_lng=payload.target.lng if payload.target is not None else None,
         thumbnail_key=thumbnail_key,
-        source_media_key=source_media_key,
-        source_media_kind=source_media_kind,
+        source_media=source_media or None,
     )
     db.add(run)
     try:
@@ -2063,7 +2097,7 @@ def list_runs(
         .all()
     )
     media_map = _resolve_runs_source_media_map(db, rows, viewer=viewer)
-    return [_to_list_item(row, source_media=media_map.get(row.id, (None, None))) for row in rows]
+    return [_to_list_item(row, source_media=media_map.get(row.id)) for row in rows]
 
 
 def cancel_run(db: Session, *, user: User, run_id: uuid.UUID) -> AssistRunRead:

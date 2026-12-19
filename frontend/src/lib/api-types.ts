@@ -3373,6 +3373,11 @@ export interface components {
         /** AssistRunCreate */
         AssistRunCreate: {
             /**
+             * Additional Upload Ids
+             * @description Staged uploads that show the same place as `upload_id`. A run takes one video at most.
+             */
+            additional_upload_ids?: string[];
+            /**
              * Clip Ranges
              * @default null
              */
@@ -3461,10 +3466,8 @@ export interface components {
              * @enum {string}
              */
             source_kind: "link" | "upload" | "osa" | "source";
-            /** Source Media Kind */
-            source_media_kind?: ("image" | "video") | null;
-            /** Source Media Url */
-            source_media_url?: string | null;
+            /** Source Media */
+            source_media?: components["schemas"]["AssistRunMediaRead"][];
             /** Source Url */
             source_url?: string | null;
             /**
@@ -3476,6 +3479,16 @@ export interface components {
             thumbnail_url?: string | null;
             /** Title */
             title?: string | null;
+        };
+        /** AssistRunMediaRead */
+        AssistRunMediaRead: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "image" | "video";
+            /** Url */
+            url: string;
         };
         /** AssistRunRead */
         AssistRunRead: {
@@ -3532,10 +3545,8 @@ export interface components {
              * @enum {string}
              */
             source_kind: "link" | "upload" | "osa" | "source";
-            /** Source Media Kind */
-            source_media_kind?: ("image" | "video") | null;
-            /** Source Media Url */
-            source_media_url?: string | null;
+            /** Source Media */
+            source_media?: components["schemas"]["AssistRunMediaRead"][];
             /** Source Posted At */
             source_posted_at?: string | null;
             /** Source Url */

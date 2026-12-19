@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { AssistShotsRead } from "@/lib/assist";
 import type { SourceDetail } from "@/lib/sources";
-import { AssistSourceCard, type AssistSourceValue } from "./AssistSourceCard";
+import { AssistSourceCard, emptyAssistLink, type AssistSourceValue } from "./AssistSourceCard";
 
 const apiMocks = vi.hoisted(() => ({
   apiFetch: vi.fn(),
@@ -38,16 +38,9 @@ vi.mock("@/lib/assist", async (importOriginal) => {
 function initialSourceValue(overrides?: Partial<AssistSourceValue>): AssistSourceValue {
   return {
     kind: "link",
-    link: {
-      url: "",
-      upload: null,
-      postedAt: null,
-      postText: null,
-      mediaIndex: 0,
-      mediaCount: 0,
-    },
+    link: emptyAssistLink(""),
     directUpload: {
-      upload: null,
+      media: [],
       sourceUrl: "",
     },
     reusedRun: null,
@@ -103,6 +96,23 @@ const THREE_SHOTS: AssistShotsRead = {
     },
   ],
 };
+
+function stagedUpload(id: string, kind: "image" | "video", post: ("image" | "video")[] = []) {
+  return {
+    id,
+    kind,
+    purpose: "source",
+    sha256: id.padEnd(64, "0"),
+    original_sha256: null,
+    mime: kind === "video" ? "video/mp4" : "image/jpeg",
+    original_filename: `${id}.${kind === "video" ? "mp4" : "jpg"}`,
+    storage_url: `https://media.example/${id}`,
+    expires_at: "2026-12-30T00:00:00Z",
+    post_media: post,
+    posted_at: null,
+    post_text: null,
+  };
+}
 
 beforeEach(() => {
   apiMocks.apiFetch.mockReset();
@@ -285,5 +295,82 @@ describe("AssistSourceCard shot selection", () => {
       );
     });
     expect(await screen.findByRole("button", { name: "Shot 2, 0:04 -> 0:09" })).toBeInTheDocument();
+  });
+});
+
+describe("AssistSourceCard several media", () => {
+  it("stages every image and the first video of a post, and swaps the video with Next", async () => {
+    const post: ("image" | "video")[] = ["image", "video", "image", "video"];
+    apiMocks.importSourceFile.mockImplementation((_url: string, index: number) =>
+      Promise.resolve(stagedUpload(`post-${index}`, post[index], post)),
+    );
+    apiMocks.detectAssistShots.mockResolvedValue({ duration_s: 5, shots: [] });
+
+    const latest: { current: AssistSourceValue | null } = { current: null };
+    render(
+      <Harness
+        onValue={(v) => {
+          latest.current = v;
+        }}
+      />,
+    );
+    fireEvent.change(screen.getByLabelText("Post link"), {
+      target: { value: "https://x.com/user/status/42" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Fetch media" }));
+
+    expect(await screen.findByText("post-2.jpg")).toBeInTheDocument();
+    expect(latest.current?.link.media.map((entry) => entry.upload.id)).toEqual([
+      "post-0",
+      "post-1",
+      "post-2",
+    ]);
+    expect(screen.getByText("Video 1 of 2")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(await screen.findByText("Video 2 of 2")).toBeInTheDocument();
+    expect(latest.current?.link.media.map((entry) => entry.upload.id)).toEqual([
+      "post-0",
+      "post-3",
+      "post-2",
+    ]);
+
+    fireEvent.click(screen.getByRole("button", { name: "Remove post-0.jpg" }));
+    expect(screen.queryByText("post-0.jpg")).not.toBeInTheDocument();
+  });
+
+  it("adds uploaded files to the list and refuses a second video", async () => {
+    apiMocks.detectAssistShots.mockResolvedValue({ duration_s: 5, shots: [] });
+    const latest: { current: AssistSourceValue | null } = { current: null };
+    render(
+      <Harness
+        initial={initialSourceValue({ kind: "upload" })}
+        onValue={(v) => {
+          latest.current = v;
+        }}
+      />,
+    );
+
+    apiMocks.uploadSourceFile.mockResolvedValueOnce([stagedUpload("clip", "video")]);
+    fireEvent.change(screen.getByLabelText(/Choose a photo or video/), {
+      target: { files: [new File(["v"], "clip.mp4", { type: "video/mp4" })] },
+    });
+    expect(await screen.findByText("clip.mp4")).toBeInTheDocument();
+
+    apiMocks.uploadSourceFile.mockResolvedValueOnce([stagedUpload("roof", "image")]);
+    fireEvent.change(screen.getByLabelText(/Add a photo or video of the same place/), {
+      target: { files: [new File(["i"], "roof.jpg", { type: "image/jpeg" })] },
+    });
+    expect(await screen.findByText("roof.jpg")).toBeInTheDocument();
+    expect(latest.current?.directUpload.media.map((entry) => entry.upload.id)).toEqual([
+      "clip",
+      "roof",
+    ]);
+
+    fireEvent.change(screen.getByLabelText(/Add a photo or video of the same place/), {
+      target: { files: [new File(["v"], "other.mp4", { type: "video/mp4" })] },
+    });
+    expect(await screen.findByText(/A run takes one video at most/)).toBeInTheDocument();
+    expect(apiMocks.uploadSourceFile).toHaveBeenCalledTimes(2);
   });
 });

@@ -11,6 +11,7 @@ from app.models.assist_run import (
     AssistMode,
     AssistOutcome,
     AssistSourceKind,
+    AssistSourceMediaKind,
     AssistStatus,
 )
 from app.models.event import LAT_MAX, LAT_MIN, LNG_MAX, LNG_MIN, TITLE_MAX_LENGTH
@@ -18,6 +19,7 @@ from app.models.source import SOURCE_URL_MAX_LENGTH
 
 ASSIST_CONTEXT_MAX_LENGTH = 1000
 ASSIST_MAX_CLIP_RANGES = 20
+ASSIST_MAX_MEDIA = 10
 
 
 def _check_finite(value: float, name: str) -> float:
@@ -148,6 +150,13 @@ class AssistRunCreate(BaseModel):
     source_url: str | None = Field(default=None, max_length=SOURCE_URL_MAX_LENGTH)
     source_posted_at: datetime | None = None
     upload_id: uuid.UUID | None = None
+    additional_upload_ids: list[uuid.UUID] = Field(
+        default_factory=list,
+        max_length=ASSIST_MAX_MEDIA - 1,
+        description=(
+            "Staged uploads that show the same place as `upload_id`. A run takes one video at most."
+        ),
+    )
     source_id: uuid.UUID | None = None
     retry_from_run_id: uuid.UUID | None = None
     title: str | None = Field(default=None, max_length=TITLE_MAX_LENGTH)
@@ -239,6 +248,11 @@ class AssistDraftCreateRead(BaseModel):
     event_id: uuid.UUID
 
 
+class AssistRunMediaRead(BaseModel):
+    url: str
+    kind: AssistSourceMediaKind
+
+
 class AssistRunListItem(BaseModel):
     id: uuid.UUID
     mode: AssistMode
@@ -248,8 +262,7 @@ class AssistRunListItem(BaseModel):
     source_kind: AssistSourceKind
     source_url: str | None = None
     thumbnail_url: str | None = None
-    source_media_url: str | None = None
-    source_media_kind: Literal["image", "video"] | None = None
+    source_media: list[AssistRunMediaRead] = Field(default_factory=list)
     author: AssistRunAuthorRead
     published_event_id: uuid.UUID | None = None
     duration_s: float | None = None

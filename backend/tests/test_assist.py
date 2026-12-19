@@ -14,6 +14,7 @@ from typing import Any
 import httpx
 import osa
 import pytest
+from PIL import Image
 from pydantic import ValidationError
 
 from app.config import Settings, settings
@@ -54,10 +55,16 @@ def _enable_assist(
     monkeypatch.setattr(settings, "geolocation_assist_global_daily_cap", global_cap)
 
 
-def _stage_image_upload(client, user) -> str:
+def _jpeg(color: tuple[int, int, int]) -> bytes:
+    buf = io.BytesIO()
+    Image.new("RGB", (48, 32), color).save(buf, format="JPEG")
+    return buf.getvalue()
+
+
+def _stage_image_upload(client, user, content: bytes = TINY_JPEG) -> str:
     resp = client.post(
         "/api/v1/uploads",
-        files={"file": ("clip.jpg", TINY_JPEG, "image/jpeg")},
+        files={"file": ("clip.jpg", content, "image/jpeg")},
         data={"purpose": "source"},
         headers=login_as(client, user),
     )
@@ -2334,9 +2341,8 @@ def test_video_place_run_keeps_source_media_separate_from_proof(
     assert body["outcome"] == "place"
     assert body["proof_image_url"] is not None
     assert body["thumbnail_url"] is None
-    assert body["source_media_kind"] == "video"
-    assert body["source_media_url"] is not None
-    assert body["source_media_url"] != body["proof_image_url"]
+    assert [media["kind"] for media in body["source_media"]] == ["video"]
+    assert body["source_media"][0]["url"] != body["proof_image_url"]
 
 
 def test_video_link_run_persists_source_media_across_queued_and_list_reads(
@@ -2378,12 +2384,174 @@ def test_video_link_run_persists_source_media_across_queued_and_list_reads(
     )
     assert created.status_code == 201, created.text
     run_body = created.json()
-    assert run_body["source_media_kind"] == "video"
-    assert run_body["source_media_url"] is not None
-    assert run_body["source_media_url"].endswith(".mp4")
+    assert [media["kind"] for media in run_body["source_media"]] == ["video"]
+    assert run_body["source_media"][0]["url"].endswith(".mp4")
 
     listed = client.get(f"/api/v1/assist/runs?author={regular_user.username}", headers=headers)
     assert listed.status_code == 200, listed.text
     match = next(item for item in listed.json() if item["id"] == run_body["id"])
-    assert match["source_media_kind"] == "video"
-    assert match["source_media_url"] == run_body["source_media_url"]
+    assert match["source_media"] == run_body["source_media"]
+
+
+def test_run_takes_several_media_and_sends_them_in_one_archive(client, regular_user, monkeypatch):
+    """One run takes a video and several images, stores each, and sends one source per file."""
+    _enable_assist(monkeypatch)
+    video_id = _stage_video_upload(client, regular_user)
+    image_ids = [
+        _stage_image_upload(client, regular_user, _jpeg(color))
+        for color in ((200, 30, 30), (30, 200, 30))
+    ]
+
+    submitted: list[tuple[dict[str, Any], bytes]] = []
+
+    def fake_submit(req_payload: dict[str, Any], osa_zip: bytes, **_kw):
+        submitted.append((req_payload, osa_zip))
+        return assist_client.ProviderSubmitResponse(
+            job_id=f"prov-multi-{len(submitted)}",
+            mode="geolocate",
+            status="queued",
+            created_at=datetime.now(UTC),
+        )
+
+    monkeypatch.setattr(assist_client, "submit_job", fake_submit)
+    headers = login_as(client, regular_user)
+    created = client.post(
+        "/api/v1/assist/runs",
+        json={
+            "mode": "geolocate",
+            "source_kind": "link",
+            "source_url": "https://example.com/post/multi-1",
+            "source_posted_at": "2026-12-01T10:00:00Z",
+            "upload_id": image_ids[0],
+            "additional_upload_ids": [video_id, image_ids[1], image_ids[0]],
+            "clip_ranges": [{"start_s": 0.0, "end_s": 1.0}],
+        },
+        headers=headers,
+    )
+    assert created.status_code == 201, created.text
+    body = created.json()
+    assert [media["kind"] for media in body["source_media"]] == ["image", "video", "image"]
+    assert len({media["url"] for media in body["source_media"]}) == 3
+    assert body["thumbnail_url"] is not None
+    keys = stored_keys()
+    for name in ("source.jpg", "source_2.mp4", "source_3.jpg"):
+        assert f"assist/{body['id']}/{name}" in keys
+
+    request, osa_zip = submitted[0]
+    assert request["clip_ranges"] == [{"start_s": 0.0, "end_s": 1.0}]
+    parsed = read_osa_zip_bytes(osa_zip)
+    sources = parsed.document["sources"]
+    assert [src["media"]["mime"] for src in sources] == ["image/jpeg", "video/mp4", "image/jpeg"]
+    assert len({src["id"] for src in sources}) == 3
+    assert {src["media"]["sha256"] for src in sources} == set(parsed.files)
+    for src in sources:
+        assert src["links"] == [
+            {"url": "https://example.com/post/multi-1", "posted_at": "2026-12-01T10:00:00Z"}
+        ]
+
+    listed = client.get(f"/api/v1/assist/runs?author={regular_user.username}", headers=headers)
+    match = next(item for item in listed.json() if item["id"] == body["id"])
+    assert match["source_media"] == body["source_media"]
+
+    db_run_media = client.get(f"/api/v1/assist/runs/{body['id']}", headers=headers).json()
+    assert db_run_media["source_media"] == body["source_media"]
+
+    # A retry reuses every stored media file of the previous run.
+    monkeypatch.setattr(
+        assist_client,
+        "get_job",
+        lambda job_id: assist_client.ProviderJobStatus(
+            job_id=job_id,
+            mode="geolocate",
+            status="failed",
+            stage=None,
+            stage_detail=None,
+            progress=None,
+            outcome=None,
+            created_at=datetime.now(UTC),
+            started_at=datetime.now(UTC),
+            finished_at=datetime.now(UTC),
+            duration_s=1.0,
+            error="stopped",
+        ),
+    )
+    assert (
+        client.get(f"/api/v1/assist/runs/{body['id']}", headers=headers).json()["status"]
+        == "failed"
+    )
+    retried = client.post(
+        "/api/v1/assist/runs",
+        json={"mode": "geolocate", "source_kind": "link", "retry_from_run_id": body["id"]},
+        headers=headers,
+    )
+    assert retried.status_code == 201, retried.text
+    retry_body = retried.json()
+    assert [media["kind"] for media in retry_body["source_media"]] == ["image", "video", "image"]
+    assert submitted[1][1] == osa_zip
+    assert f"assist/{retry_body['id']}/source_3.jpg" in stored_keys()
+
+
+def test_run_refuses_media_over_the_limits(client, regular_user, db, monkeypatch):
+    _enable_assist(monkeypatch)
+    monkeypatch.setattr(
+        assist_client,
+        "submit_job",
+        lambda *_a, **_kw: pytest.fail("a refused run must not reach the provider"),
+    )
+    headers = login_as(client, regular_user)
+    image_id = _stage_image_upload(client, regular_user)
+
+    def post(payload: dict[str, Any], **kwargs):
+        return client.post("/api/v1/assist/runs", headers=headers, **kwargs, **payload)
+
+    base = {"mode": "geolocate", "source_kind": "link", "source_url": "https://example.com/p/1"}
+
+    two_videos = [
+        client.post(
+            "/api/v1/uploads",
+            files={"file": (f"clip{n}.mp4", TINY_MP4 + bytes([n]), "video/mp4")},
+            data={"purpose": "source"},
+            headers=headers,
+        ).json()[0]["id"]
+        for n in (1, 2)
+    ]
+    resp = post(
+        {"json": {**base, "upload_id": two_videos[0], "additional_upload_ids": [two_videos[1]]}}
+    )
+    assert resp.status_code == 422, resp.text
+    assert "one video at most" in resp.json()["detail"]["message"]
+
+    too_many = [str(uuid.uuid4()) for _ in range(10)]
+    resp = post({"json": {**base, "upload_id": image_id, "additional_upload_ids": too_many}})
+    assert resp.status_code == 422, resp.text
+
+    resp = post(
+        {"json": {**base, "upload_id": image_id, "additional_upload_ids": [str(uuid.uuid4())]}}
+    )
+    assert resp.status_code == 422, resp.text
+    assert "Staged upload not found" in resp.json()["detail"]["message"]
+
+    resp = post({"json": {**base, "source_kind": "osa", "additional_upload_ids": [image_id]}})
+    assert resp.status_code == 422, resp.text
+    assert "additional_upload_ids requires" in resp.json()["detail"]["message"]
+
+    doc, files = _make_osa_document(media_bytes=_jpeg((1, 2, 3)))
+    template = doc["sources"][0]
+    doc["sources"] = []
+    files.clear()
+    for n in range(11):
+        raw = _jpeg((n * 20, 10, 10))
+        sha = hashlib.sha256(raw).hexdigest()
+        files[f"files/{sha}.jpg"] = raw
+        doc["sources"].append(
+            {**template, "id": str(uuid.uuid4()), "media": {**template["media"], "sha256": sha}}
+        )
+    resp = post(
+        {
+            "data": {"request": json.dumps({"mode": "geolocate", "source_kind": "osa"})},
+            "files": {"file": ("in.osa.zip", _build_osa_zip(doc, files), "application/zip")},
+        }
+    )
+    assert resp.status_code == 422, resp.text
+    assert "at most 10 media files" in resp.json()["detail"]["message"]
+    assert db.query(AssistRun).count() == 0
