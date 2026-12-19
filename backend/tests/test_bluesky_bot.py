@@ -319,7 +319,7 @@ def test_bluesky_bot_poll_drain_and_reply(db: Session, monkeypatch: pytest.Monke
 
     assert len(posted_replies) == 1
     reply_record = posted_replies[0]["record"]
-    assert reply_record["text"].startswith("✅ 1 detection saved")
+    assert reply_record["text"].startswith("✅ 1 draft saved")
     assert "https://vidit.example/events/" in reply_record["text"]
     assert len(reply_record["facets"]) == 1
 

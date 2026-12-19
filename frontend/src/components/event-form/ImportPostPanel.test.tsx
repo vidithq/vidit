@@ -119,7 +119,7 @@ describe("ImportPostPanel", () => {
       outcome({
         created: ["d1", "d2"],
         warnings: [
-          { code: "several_coordinates", message: "Several coordinates, one detection each" },
+          { code: "several_coordinates", message: "Several coordinates, one draft each" },
           { code: "source_missing", message: "No footage link in the post. Add one at review" },
         ],
       })
@@ -129,7 +129,7 @@ describe("ImportPostPanel", () => {
     paste();
 
     expect(await screen.findByText("2 drafts created")).toBeInTheDocument();
-    expect(screen.getByText("Several coordinates, one detection each")).toBeInTheDocument();
+    expect(screen.getByText("Several coordinates, one draft each")).toBeInTheDocument();
     expect(screen.getByText("No footage link in the post. Add one at review")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Review the draft" })).toHaveAttribute(
       "href",

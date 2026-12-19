@@ -305,7 +305,7 @@ def compose_reply(
     plural = "s" if detections > 1 else ""
     verb = "updated" if updated else "saved"
     return _reply(
-        f"✅ {detections} detection{plural} {verb}",
+        f"✅ {detections} draft{plural} {verb}",
         warnings,
         link=app_url(f"/events/{created_id}"),
     )

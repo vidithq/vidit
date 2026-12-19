@@ -463,7 +463,7 @@ def test_a_tagged_post_creates_a_detection(db, linked_owner):
     text = payload["text"]
     assert isinstance(text, str)
     expected_url = f"{settings.frontend_url.rstrip('/')}/events/{event.id}"
-    assert text.startswith("✅ 1 detection saved\n")
+    assert text.startswith("✅ 1 draft saved\n")
     assert text.endswith(f"\n{expected_url}")
     # No media, so the footage warning fires; the date resolved, so that one does not.
     assert "The source served no footage" in text
@@ -510,9 +510,9 @@ def test_tagging_either_post_shares_the_parent_idempotency_key(db, linked_owner)
     assert outcome.outcomes["skipped"] == 0
     assert db.query(Event).filter(Event.owner_id == linked_owner.id).count() == 1
     assert [p["text"].splitlines()[0] for p in posted] == [
-        "✅ 1 detection saved",
-        "✅ 1 detection updated",
-        "✅ 1 detection updated",
+        "✅ 1 draft saved",
+        "✅ 1 draft updated",
+        "✅ 1 draft updated",
     ]
 
 
@@ -1131,7 +1131,7 @@ def test_compose_reply_carries_one_line_per_warning_and_stays_in_the_cap(monkeyp
                 DUPLICATE_MEDIA,
             ]
             text = compose_reply(event_id, detections=3, warnings=heaviest)
-            assert text.startswith("✅ 3 detections saved\n")
+            assert text.startswith("✅ 3 drafts saved\n")
             assert [line for line in text.splitlines() if line.startswith("⚠")] == [
                 f"⚠ {WARNING_MESSAGES[code]}" for code in heaviest
             ]
@@ -1144,7 +1144,7 @@ def test_compose_reply_carries_one_line_per_warning_and_stays_in_the_cap(monkeyp
     assert reply_weighted_len(ambiguous) <= REPLY_MAX_WEIGHTED_LEN
 
     clean = compose_reply(event_id, detections=1, warnings=[])
-    assert clean == f"✅ 1 detection saved\n{settings.frontend_url.rstrip('/')}/events/{event_id}"
+    assert clean == f"✅ 1 draft saved\n{settings.frontend_url.rstrip('/')}/events/{event_id}"
     assert "⚠" not in clean
 
 
@@ -1196,7 +1196,7 @@ def test_success_reply_links_the_first_written_event():
     second_id = uuid.uuid4()
     text = _success_reply(Outcome(created=[first_id, second_id], warnings={SEVERAL_COORDINATES: 1}))
     expected_url = f"{settings.frontend_url.rstrip('/')}/events/{first_id}"
-    assert text.startswith("✅ 2 detections saved\n")
+    assert text.startswith("✅ 2 drafts saved\n")
     assert f"⚠ {WARNING_MESSAGES[SEVERAL_COORDINATES]}" in text
     assert text.endswith(f"\n{expected_url}")
     assert str(second_id) not in text
@@ -1208,7 +1208,7 @@ def test_within_reply_cap_drops_warnings_first_and_never_splits_urls():
     # Overflowing warnings are dropped from the bottom upward so the link survives intact.
     with_warnings = "\n".join(
         [
-            "✅ 2 detections saved",
+            "✅ 2 drafts saved",
             "⚠ " + "w1 " * 40,
             "⚠ " + "w2 " * 40,
             "⚠ " + "w3 " * 40,
