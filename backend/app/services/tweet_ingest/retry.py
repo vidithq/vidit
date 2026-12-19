@@ -9,6 +9,8 @@ import logging
 import time
 from collections.abc import Callable
 
+from app.services.storage import scrub_log
+
 from .errors import TweetImportError, TweetUpstreamBusy, TweetUpstreamUnreachable
 
 logger = logging.getLogger(__name__)
@@ -58,7 +60,12 @@ def _pause(exc: BaseException, *, retry: int, slept: float) -> float | None:
 def _exhausted(exc: BaseException, what: str) -> None:
     """Log the last attempt's failure, once per fetch."""
     if is_transient(exc):
-        logger.warning("Fetch of %s failed after %d attempts: %s", what, ATTEMPTS, exc)
+        logger.warning(
+            "Fetch of %s failed after %d attempts: %s",
+            scrub_log(what),
+            ATTEMPTS,
+            scrub_log(str(exc)),
+        )
 
 
 def retrying[T](call: Callable[[], T], *, what: str) -> T:

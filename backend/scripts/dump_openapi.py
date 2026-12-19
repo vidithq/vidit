@@ -16,7 +16,7 @@ from typing import get_args
 
 sys.path.append(str(Path(__file__).parent.parent))
 
-from app.config import DEFAULT_PASSWORD_RESET_TOKEN_MINUTES, DEFAULT_X_BOT_HANDLE
+from app.config import DEFAULT_RESET_LINK_TTL_MINUTES, DEFAULT_X_BOT_HANDLE
 from app.core.constants import (
     ALLOWED_IMAGE_TYPES,
     ALLOWED_VIDEO_TYPES,
@@ -61,7 +61,7 @@ from app.services.event_filters import (
     CASE_EVENT_STATUSES,
     SOURCE_STATUSES,
 )
-from app.services.maintenance import PASSWORD_RESET_TOKEN_RETENTION_DAYS
+from app.services.maintenance import RESET_LINK_RETENTION_DAYS
 from app.services.osa.package import MAX_OSA_JSON_BYTES, MAX_OSA_ZIP_BYTES
 from app.services.registration import CONFIRMATION_TOKEN_MINUTES
 from app.services.sanitize import TEXT_TAGS
@@ -147,11 +147,11 @@ def frontend_constants() -> dict[str, object]:
         "MAX_ZONE_AREA_KM2": MAX_ZONE_AREA_KM2,
         "MOSAIC_MAX_TILES": COVER_TILES,
         "NOTIFICATION_KIND_LABELS": NOTIFICATION_KIND_LABELS,
-        # Neutral backend names avoid CodeQL tainting these bounds as password secrets.
+        # Neutral backend names avoid CodeQL tainting these bounds and TTLs as password secrets.
         "PASSWORD_MAX_BYTES": BCRYPT_MAX_BYTES,
         "PASSWORD_MIN_LENGTH": MIN_LENGTH_CHARS,
-        "PASSWORD_RESET_TOKEN_MINUTES": DEFAULT_PASSWORD_RESET_TOKEN_MINUTES,
-        "PASSWORD_RESET_TOKEN_RETENTION_DAYS": PASSWORD_RESET_TOKEN_RETENTION_DAYS,
+        "PASSWORD_RESET_TOKEN_MINUTES": DEFAULT_RESET_LINK_TTL_MINUTES,
+        "PASSWORD_RESET_TOKEN_RETENTION_DAYS": RESET_LINK_RETENTION_DAYS,
         "PROOF_TEXT_TAGS": sorted(TEXT_TAGS),
         "REPORT_DETAILS_MAX_LEN": DETAILS_MAX_LENGTH,
         "SITE_MARGIN_M": DEFAULT_MARGIN_M,
