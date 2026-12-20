@@ -4,7 +4,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { AssistShotsRead } from "@/lib/assist";
 import type { SourceDetail } from "@/lib/sources";
-import { AssistSourceCard, emptyAssistLink, type AssistSourceValue } from "./AssistSourceCard";
+import {
+  AssistSourceCard,
+  assistShotsPending,
+  emptyAssistLink,
+  type AssistSourceValue,
+} from "./AssistSourceCard";
 
 const apiMocks = vi.hoisted(() => ({
   apiFetch: vi.fn(),
@@ -47,6 +52,7 @@ function initialSourceValue(overrides?: Partial<AssistSourceValue>): AssistSourc
     sourceInput: "",
     matchedSource: null,
     shotSelection: null,
+    shotDetectionError: null,
     ...overrides,
   };
 }
@@ -101,7 +107,7 @@ function stagedUpload(id: string, kind: "image" | "video", post: ("image" | "vid
   return {
     id,
     kind,
-    purpose: "source",
+    purpose: "source" as const,
     sha256: id.padEnd(64, "0"),
     original_sha256: null,
     mime: kind === "video" ? "video/mp4" : "image/jpeg",
@@ -215,7 +221,14 @@ describe("AssistSourceCard shot selection", () => {
     );
     apiMocks.detectAssistShots.mockResolvedValueOnce(THREE_SHOTS);
 
-    render(<Harness />);
+    const latest: { current: AssistSourceValue } = { current: initialSourceValue() };
+    render(
+      <Harness
+        onValue={(v) => {
+          latest.current = v;
+        }}
+      />,
+    );
     fireEvent.change(screen.getByLabelText("Post link"), {
       target: { value: "https://x.com/user/status/777" },
     });
@@ -226,11 +239,42 @@ describe("AssistSourceCard shot selection", () => {
         "Shot detection timed out on this video. The full video will be analyzed.",
       ),
     ).toBeInTheDocument();
+    expect(assistShotsPending(latest.current)).toBe(false);
 
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
 
     expect(await screen.findByText("3/3")).toBeInTheDocument();
     expect(apiMocks.detectAssistShots).toHaveBeenCalledTimes(2);
+  });
+
+  it("reports shots as pending until detection ends", async () => {
+    let resolveShots: (value: AssistShotsRead) => void = () => {};
+    apiMocks.detectAssistShots.mockReturnValueOnce(
+      new Promise<AssistShotsRead>((resolve) => {
+        resolveShots = resolve;
+      }),
+    );
+    const initial = initialSourceValue({
+      kind: "upload",
+      directUpload: { media: [{ upload: stagedUpload("vid", "video") }], sourceUrl: "" },
+    });
+    const latest = { current: initial };
+    render(
+      <Harness
+        initial={initial}
+        onValue={(v) => {
+          latest.current = v;
+        }}
+      />,
+    );
+
+    await waitFor(() => expect(apiMocks.detectAssistShots).toHaveBeenCalledOnce());
+    expect(assistShotsPending(latest.current)).toBe(true);
+    expect(assistShotsPending(initialSourceValue())).toBe(false);
+
+    resolveShots(THREE_SHOTS);
+    expect(await screen.findByText("3/3")).toBeInTheDocument();
+    expect(assistShotsPending(latest.current)).toBe(false);
   });
 
   it("hides the shot selector when only one shot is detected or when media is an image", async () => {
