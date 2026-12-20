@@ -11,6 +11,7 @@ import {
 } from "@/components/assist/AssistSearchAreaCard";
 import {
   AssistSourceCard,
+  assistShotsPending,
   assistStagedMedia,
   emptyAssistLink,
   type AssistSourceValue,
@@ -127,6 +128,7 @@ function AssistWorkspace() {
     sourceInput: prefillSourceId ?? "",
     matchedSource: null,
     shotSelection: null,
+    shotDetectionError: null,
   });
   const [autoLookupSourceId, setAutoLookupSourceId] = useState<string | null>(
     initialSourceKind === "source" ? prefillSourceId : null,
@@ -307,8 +309,10 @@ function AssistWorkspace() {
   const targetCoords = coordinatePair(targetLat, targetLng);
   const targetValid = mode !== "prove" || targetCoords !== null;
 
+  const shotsPending = assistShotsPending(source);
   const quotaAllowsStart = !budgetExhausted && !dailyQuotaExhausted;
-  const canStart = sourceReady && searchAreaValid && targetValid && quotaAllowsStart;
+  const canStart =
+    sourceReady && !shotsPending && searchAreaValid && targetValid && quotaAllowsStart;
 
   function buildPayload(): AssistRunCreate | null {
     if (!sourceReady) return null;
@@ -375,6 +379,9 @@ function AssistWorkspace() {
     if (!uploadSourceUrlValid) missing.push({ key: "source_url", label: "Source link" });
   } else if (source.kind === "source" && source.matchedSource === null) {
     missing.push({ key: "source", label: "Vidit source" });
+  }
+  if (shotsPending) {
+    missing.push({ key: "shots", label: "Shot detection" });
   }
   if (!targetValid) {
     missing.push({ key: "target", label: "Target location" });

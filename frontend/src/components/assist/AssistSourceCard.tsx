@@ -84,6 +84,7 @@ export interface AssistSourceValue {
   sourceInput: string;
   matchedSource: SourceDetail | null;
   shotSelection: AssistShotSelection | null;
+  shotDetectionError: { mediaKey: string; message: string } | null;
 }
 
 export function emptyAssistLink(url: string): AssistLinkState {
@@ -96,6 +97,28 @@ export function assistStagedMedia(value: AssistSourceValue): AssistStagedMedia[]
   if (value.kind === "link") return value.link.media;
   if (value.kind === "upload") return value.directUpload.media;
   return [];
+}
+
+/** The video shot detection runs on: the staged video, or the video of the matched source. */
+function shotVideo(value: AssistSourceValue) {
+  const uploadId =
+    assistStagedMedia(value).find((entry) => entry.upload.kind === "video")?.upload.id ?? null;
+  const sourceId =
+    !value.reusedRun && value.kind === "source" && value.matchedSource?.media?.kind === "video"
+      ? value.matchedSource.id
+      : null;
+  const mediaKey = uploadId ? `upload:${uploadId}` : sourceId ? `source:${sourceId}` : null;
+  return { uploadId, sourceId, mediaKey };
+}
+
+/** True while shot detection runs on the video. A run started now would skip the shot choice. */
+export function assistShotsPending(value: AssistSourceValue): boolean {
+  const { mediaKey } = shotVideo(value);
+  return (
+    mediaKey !== null &&
+    value.shotSelection?.mediaKey !== mediaKey &&
+    value.shotDetectionError?.mediaKey !== mediaKey
+  );
 }
 
 function withStagedMedia(value: AssistSourceValue, media: AssistStagedMedia[]): AssistSourceValue {
@@ -146,23 +169,23 @@ export function AssistSourceCard({
     onChangeRef.current = onChange;
   }, [onChange]);
 
-  const [shotOutcome, setShotOutcome] = useState<{ mediaKey: string; error: string | null } | null>(
-    null,
-  );
   const [shotAttempt, setShotAttempt] = useState(0);
   const [minWarnKey, setMinWarnKey] = useState<string | null>(null);
 
   const staged = assistStagedMedia(value);
-  const activeUploadId = staged.find((entry) => entry.upload.kind === "video")?.upload.id ?? null;
-  const activeSourceId =
-    !value.reusedRun && value.kind === "source" && value.matchedSource?.media?.kind === "video"
-      ? value.matchedSource.id
-      : null;
-  const activeMediaKey = activeUploadId
-    ? `upload:${activeUploadId}`
-    : activeSourceId
-      ? `source:${activeSourceId}`
-      : null;
+  const {
+    uploadId: activeUploadId,
+    sourceId: activeSourceId,
+    mediaKey: activeMediaKey,
+  } = shotVideo(value);
+  const shotsPending = assistShotsPending(value);
+  const videoBadge = shotsPending ? (
+    <Pill tone="warning" icon={<Loader2 size={11} className="animate-spin" aria-hidden />}>
+      Detecting shots
+    </Pill>
+  ) : (
+    <Pill tone="accent">Ready</Pill>
+  );
 
   useEffect(() => {
     if (!activeMediaKey) return;
@@ -173,7 +196,6 @@ export function AssistSourceCard({
       .then((res) => {
         if (controller.signal.aborted) return;
         const shots = res.shots ?? [];
-        setShotOutcome({ mediaKey: activeMediaKey, error: null });
         onChangeRef.current({
           ...valueRef.current,
           shotSelection: {
@@ -185,9 +207,12 @@ export function AssistSourceCard({
       })
       .catch((err) => {
         if (controller.signal.aborted) return;
-        setShotOutcome({
-          mediaKey: activeMediaKey,
-          error: errorMessage(err, "Shot detection failed."),
+        onChangeRef.current({
+          ...valueRef.current,
+          shotDetectionError: {
+            mediaKey: activeMediaKey,
+            message: errorMessage(err, "Shot detection failed."),
+          },
         });
       });
     return () => controller.abort();
@@ -416,7 +441,7 @@ export function AssistSourceCard({
                   ? "Video"
                   : "Image",
             ]}
-            badge={<Pill tone="accent">Ready</Pill>}
+            badge={upload.kind === "video" ? videoBadge : <Pill tone="accent">Ready</Pill>}
             actions={
               <div className="flex items-center gap-1">
                 {swappable && (
@@ -667,7 +692,7 @@ export function AssistSourceCard({
                 variant="list"
                 newTab
                 {...sourceItem(value.matchedSource)}
-                badge={<Pill tone="accent">Ready</Pill>}
+                badge={videoBadge}
                 actions={
                   <RemoveButton
                     label="Clear matched source"
@@ -685,18 +710,15 @@ export function AssistSourceCard({
             selection={
               value.shotSelection?.mediaKey === activeMediaKey ? value.shotSelection : null
             }
-            loading={
-              value.shotSelection?.mediaKey !== activeMediaKey &&
-              shotOutcome?.mediaKey !== activeMediaKey
-            }
+            loading={shotsPending}
             error={
               value.shotSelection?.mediaKey !== activeMediaKey &&
-              shotOutcome?.mediaKey === activeMediaKey
-                ? shotOutcome.error
+              value.shotDetectionError?.mediaKey === activeMediaKey
+                ? value.shotDetectionError.message
                 : null
             }
             onRetry={() => {
-              setShotOutcome(null);
+              onChange({ ...value, shotDetectionError: null });
               setShotAttempt((n) => n + 1);
             }}
             minGuardVisible={minWarnKey === activeMediaKey}
@@ -765,10 +787,22 @@ function ShotSelectionPanel({
 }) {
   if (loading) {
     return (
-      <div className="mt-3 border-t border-neutral-800 pt-3">
-        <p role="status" className="flex items-center gap-2 text-xs text-neutral-400">
-          <Loader2 size={14} className="shrink-0 animate-spin" aria-hidden />
-          Detecting video shots. A long or high-resolution video can take up to two minutes.
+      <div className="mt-3 space-y-2.5 border-t border-neutral-800 pt-3">
+        <div className="flex items-center gap-2 text-xs font-medium text-neutral-200">
+          <Loader2 size={14} className="shrink-0 animate-spin text-orange-400" aria-hidden />
+          Shots
+        </div>
+        <div aria-hidden className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4">
+          {[0, 1, 2, 3].map((i) => (
+            <div
+              key={i}
+              className="aspect-video animate-pulse rounded-md border border-neutral-800 bg-neutral-800/60"
+            />
+          ))}
+        </div>
+        <p role="status" className="text-xs text-neutral-400">
+          Detecting video shots. A long or high-resolution video can take up to two minutes. You
+          can start once detection ends.
         </p>
       </div>
     );
