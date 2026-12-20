@@ -327,7 +327,7 @@ def compose_assist_shots_reply(source_url: str, *, command: AssistBotCommand) ->
     if command.target is not None:
         query |= {"lat": command.target.lat, "lng": command.target.lng}
     return _within_reply_cap(
-        f"Several shots detected. Pick the ones to {command.mode}:\n"
+        f"⚠ Several shots detected: pick the ones to {command.mode}\n"
         f"{app_url(f'/assist?{urlencode(query)}')}"
     )
 

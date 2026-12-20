@@ -436,7 +436,7 @@ def test_a_video_of_several_shots_gets_a_shot_selection_link_and_no_run(
     assert db.query(Upload).filter(Upload.uploader_id == regular_user.id).count() == 0
     [reply] = replies
     head, link = reply.split("\n")
-    assert head == f"Several shots detected. Pick the ones to {command.split()[0]}:"
+    assert head == f"⚠ Several shots detected: pick the ones to {command.split()[0]}"
     source = "source_url=https%3A%2F%2Fx.com%2Fosint_feed%2Fstatus%2F1867868440123456789"
     assert link.startswith(f"{settings.frontend_url.rstrip('/')}/assist?{query}&{source}")
     assert link.endswith("&lat=48.2791&lng=37.188") == (query == "mode=prove")
