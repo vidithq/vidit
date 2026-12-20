@@ -37,7 +37,7 @@ from app.errors import (
     NotAuthorizedError,
 )
 from app.models.assist_run import AssistMode, AssistRun, AssistSourceMediaKind, AssistStatus
-from app.models.event import Event
+from app.models.event import ORIGIN_ASSIST, Event
 from app.models.source import EventSource, Source
 from app.models.upload import Upload
 from app.models.user import User
@@ -1791,6 +1791,7 @@ def _ensure_draft_for_run(db: Session, run_id: uuid.UUID) -> uuid.UUID:
         current_user=owner,
         force_draft=True,
         reuse_source_id=locked.source_id,
+        origin=ORIGIN_ASSIST,
     )
     event_ids = result.draft_event_ids or result.created_event_ids
     if not event_ids:

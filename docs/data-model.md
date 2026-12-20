@@ -184,7 +184,7 @@ erDiagram
         TIMESTAMPTZ geolocated_at "nullable, entered geolocated"
         TIMESTAMPTZ closed_at "nullable, entered closed"
         VARCHAR status "draft | geolocated | closed"
-        VARCHAR origin "manual | x_bot | x_archive | azimut | osa"
+        VARCHAR origin "manual | x_bot | x_archive | bluesky_bot | azimut | osa | assist"
         TEXT close_reason "nullable, free-text"
         TIMESTAMPTZ deleted_at "nullable, admin soft-delete"
         TIMESTAMPTZ hidden_at "nullable, admin takedown"

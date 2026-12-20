@@ -520,8 +520,13 @@ def import_osa_payload(
     conflict_id: uuid.UUID | None = None,
     force_draft: bool = False,
     reuse_source_id: uuid.UUID | None = None,
+    origin: EventOrigin | None = None,
 ) -> OsaImportResult:
-    """Import a validated OSA 0.5.0 document (and optional package media) for ``current_user``."""
+    """Import a validated OSA 0.5.0 document (and optional package media) for ``current_user``.
+
+    ``origin`` sets the origin of every event the import creates; without it, the document's
+    producer decides.
+    """
     document = parsed.document
     package_files = parsed.files
     warnings: list[str] = []
@@ -1017,12 +1022,12 @@ def import_osa_payload(
                 geo = existing
                 event_counts.updated += 1
             else:
-                origin = _osa_event_origin(document, ev_doc)
+                event_origin = origin or _osa_event_origin(document, ev_doc)
                 if not force_draft and not missing_publish:
                     geo = Event(
                         owner_id=current_user.id,
                         status=STATUS_GEOLOCATED,
-                        origin=origin,
+                        origin=event_origin,
                         version_no=1,
                         geolocated_at=now,
                     )
@@ -1031,7 +1036,7 @@ def import_osa_payload(
                     geo = Event(
                         owner_id=current_user.id,
                         status=STATUS_DRAFT,
-                        origin=origin,
+                        origin=event_origin,
                         version_no=0,
                         drafted_at=now,
                     )

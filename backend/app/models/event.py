@@ -34,13 +34,14 @@ STATUS_DRAFT: EventStatus = "draft"
 STATUS_GEOLOCATED: EventStatus = "geolocated"
 STATUS_CLOSED: EventStatus = "closed"
 
-EventOrigin = Literal["manual", "x_bot", "x_archive", "bluesky_bot", "azimut", "osa"]
+EventOrigin = Literal["manual", "x_bot", "x_archive", "bluesky_bot", "azimut", "osa", "assist"]
 ORIGIN_MANUAL: EventOrigin = "manual"
 ORIGIN_X_BOT: EventOrigin = "x_bot"
 ORIGIN_X_ARCHIVE: EventOrigin = "x_archive"
 ORIGIN_BLUESKY_BOT: EventOrigin = "bluesky_bot"
 ORIGIN_AZIMUT: EventOrigin = "azimut"
 ORIGIN_OSA: EventOrigin = "osa"
+ORIGIN_ASSIST: EventOrigin = "assist"
 
 
 def _initial_version(context: DefaultExecutionContext) -> int:
