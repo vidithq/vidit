@@ -58,6 +58,19 @@ describe("MediaDownloadButton", () => {
     await waitFor(() => expect(revokeObjectURL).toHaveBeenCalledWith("blob:saved-1"));
   });
 
+  // A proof image is displayed from the URL it downloads, so the browser holds a
+  // copy cached without CORS headers: reusing it fails the download.
+  it("fetches past the HTTP cache", async () => {
+    const { saves } = captureSave();
+    const src = "https://cdn.example.com/proof/e1/plate.png";
+    render(<MediaDownloadButton source={{ src }} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Download" }));
+
+    await waitFor(() => expect(saves).toHaveLength(1));
+    expect(fetch).toHaveBeenCalledWith(src, { cache: "no-store" });
+  });
+
   it("falls through an empty name to the URL's basename", async () => {
     const { saves } = captureSave();
     render(<MediaDownloadButton source={{ ...MEDIA, original_filename: "" }} />);

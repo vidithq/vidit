@@ -31,7 +31,10 @@ function resolveDownload(source: DownloadSource): {
 // a blob and saves it under its resolved filename. The blob hop is required:
 // media lives on a separate origin in production, where `<a download>` is
 // ignored. Needs the media origin to answer CORS on GET/HEAD (local storage
-// inherits the backend's CORS allowlist).
+// inherits the backend's CORS allowlist). The fetch skips the HTTP cache: an
+// `<img>` loads the same URL without an `Origin` header, an S3-style store
+// answers that request with neither CORS headers nor `Vary: Origin`, and the
+// browser would reuse that cached copy and fail the CORS check.
 // Composes `<Button icon variant="ghost">` with the `FLOATING_CONTROL` backdrop.
 export function MediaDownloadButton({
   source,
@@ -48,7 +51,7 @@ export function MediaDownloadButton({
     setFailed(false);
     try {
       const { url, filename } = resolveDownload(source);
-      const res = await fetch(url);
+      const res = await fetch(url, { cache: "no-store" });
       if (!res.ok) throw new Error(`download failed: ${res.status}`);
       const blob = await res.blob();
       triggerBlobDownload(blob, filename);
