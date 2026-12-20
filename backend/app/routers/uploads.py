@@ -61,7 +61,11 @@ def create_upload_from_link(
     """Stage the file of a post link, as ``POST /uploads`` stages a picked one."""
     try:
         row, post_media, posted_at, post_text = uploads_service.stage_from_link(
-            db, uploader=current_user, url=body.url, index=body.index
+            db,
+            uploader=current_user,
+            url=body.url,
+            index=body.index,
+            named_posts=body.named_posts,
         )
     except uploads_service.LinkImportError as exc:
         if exc.code == "upstream_busy":

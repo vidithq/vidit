@@ -55,14 +55,17 @@ from app.services.storage import (
     validate_file,
 )
 from app.services.tweet_ingest import (
+    POST_TEXT_MAX,
     MediaTooLarge,
     TweetFetchFailed,
     TweetImportError,
     chase_post,
     download_cdn_media,
     is_importable_link,
+    named_post_texts,
     source_posted_at,
 )
+from app.services.tweet_ingest.records import expand_shortlinks
 
 # Staged files one account may hold at once: two full event forms' worth (10 source files
 # plus 10 proof images each). An abuse bound on storage held by files no event references.
@@ -249,12 +252,14 @@ def stage_source_bytes(
 
 
 def stage_from_link(
-    db: Session, *, uploader: User, url: str, index: int = 0
+    db: Session, *, uploader: User, url: str, index: int = 0, named_posts: bool = False
 ) -> tuple[Upload, list[MediaKind], datetime | None, str | None]:
-    """Stage file ``index`` of the post ``url`` names, with its media kinds and UTC post time.
+    """Stage file ``index`` of the post ``url`` names, with its media kinds, UTC post time and
+    text.
 
     Only a link a chaser reads is fetched (``tweet_ingest.chase_post``), and only a trusted CDN
-    serves the file.
+    serves the file. ``named_posts`` appends the text of the posts the post quotes and links
+    (``tweet_ingest.named_post_texts``), which costs extra upstream reads.
     """
     if not is_importable_link(url):
         raise LinkImportError("unsupported_link")
@@ -281,6 +286,12 @@ def stage_from_link(
             raise LinkImportError("upstream_busy") from exc
         except TweetImportError as exc:
             raise LinkImportError("link_not_accessible") from exc
+        post = chased.post
+        texts = [expand_shortlinks(post.text, post.external_sources).strip()[:POST_TEXT_MAX]]
+        if named_posts:
+            texts += named_post_texts(
+                quoted_id=post.quoted_status_id, links=post.external_sources, client=client
+            )
     upload = _stage_bytes(
         db,
         uploader=uploader,
@@ -290,13 +301,14 @@ def stage_from_link(
         store=upload_source_bytes,
     )
     posted_at = source_posted_at(url, chased.post.posted_at)
-    raw_text = chased.post.text.replace("\r\n", "\n").replace("\r", "\n")
+    raw_text = "\n\n".join(text for text in texts if text)
+    raw_text = raw_text.replace("\r\n", "\n").replace("\r", "\n")
     raw_text = re.sub(
         r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u200b-\u200f\u202a-\u202e\u2066-\u2069\u061c\ufeff]",
         "",
         raw_text,
     )
-    post_text = raw_text.strip()[:1000] or None
+    post_text = raw_text.strip() or None
     return upload, [item.kind for item in media], posted_at, post_text
 
 

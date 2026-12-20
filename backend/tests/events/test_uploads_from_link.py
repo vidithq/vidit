@@ -248,3 +248,83 @@ def test_the_staged_file_cap_holds_before_any_fetch(upstream, author, monkeypatc
     assert response.status_code == 429
     assert response.json()["detail"]["code"] == "too_many_uploads"
     assert upstream.seen == []
+
+
+# ── Text of the posts the post names ──────────────────────────────────────
+
+_POST_ID = "1790000000000000000"
+_QUOTED_ID = "1780000000000000001"
+_QUOTED_URL = f"https://x.com/origin/status/{_QUOTED_ID}"
+_TELEGRAM_TEXT = _telegram(
+    '<div class="tgme_widget_message_text js-message_text">Fire north of Smallville</div>'
+)
+
+
+def _x_posts(**posts: dict[str, object]) -> Handler:
+    """The X API answering each post by the id the request names."""
+    return lambda request: httpx.Response(200, json=posts[f"p{request.url.params['ids']}"])
+
+
+def _naming_post(*links: str) -> dict[str, object]:
+    """A photo post that quotes ``_QUOTED_URL`` and links ``links``."""
+    tokens = [f"https://t.co/l{index}" for index in range(len(links))]
+    return x_post_response(
+        _POST_ID,
+        "someone",
+        " ".join(["Explosions overnight.", *tokens, "https://t.co/quoted"]),
+        quoted_url=_QUOTED_URL,
+        links=[{"url": t, "expanded_url": u} for t, u in zip(tokens, links, strict=True)],
+        media=[_PHOTO],
+    )
+
+
+_QUOTED_POST = x_post_response(_QUOTED_ID, "origin", "Blast at the plant in Smallville.")
+
+
+def test_the_post_text_holds_the_posts_the_post_names_when_asked(upstream, author):
+    upstream.routes[_X_API] = _x_posts(
+        **{f"p{_POST_ID}": _naming_post(_TELEGRAM_URL), f"p{_QUOTED_ID}": _QUOTED_POST}
+    )
+    upstream.routes["t.me"] = _TELEGRAM_TEXT
+    response = _import(author, _STATUS_URL, named_posts=True)
+    assert response.status_code == 201, response.text
+    assert response.json()["post_text"] == (
+        f"Explosions overnight. {_TELEGRAM_URL} {_QUOTED_URL}\n\n"
+        "Quoted post: Blast at the plant in Smallville.\n\n"
+        "Linked post: Fire north of Smallville"
+    )
+    # The quoted post is read once, although X also lists its permalink among the links.
+    assert upstream.seen.count(_X_API) == 2
+
+
+def test_the_named_posts_are_not_read_unless_asked(upstream, author):
+    upstream.routes[_X_API] = _x_posts(**{f"p{_POST_ID}": _naming_post(_TELEGRAM_URL)})
+    response = _import(author, _STATUS_URL)
+    assert response.status_code == 201, response.text
+    assert response.json()["post_text"] == f"Explosions overnight. {_TELEGRAM_URL} {_QUOTED_URL}"
+    assert upstream.seen.count(_X_API) == 1 and "t.me" not in upstream.seen
+
+
+def test_a_named_post_that_cannot_be_read_is_skipped(upstream, author):
+    upstream.routes[_X_API] = _x_posts(
+        **{f"p{_POST_ID}": _naming_post(), f"p{_QUOTED_ID}": x_api_problem(_QUOTED_ID)}
+    )
+    response = _import(author, _STATUS_URL, named_posts=True)
+    assert response.status_code == 201, response.text
+    assert response.json()["post_text"] == f"Explosions overnight. {_QUOTED_URL}"
+
+
+def test_only_the_first_two_links_are_read_after_the_quote(upstream, author):
+    linked = [f"https://x.com/other/status/177000000000000000{index}" for index in range(3)]
+    posts = {
+        f"p{url.rsplit('/', 1)[-1]}": x_post_response(url.rsplit("/", 1)[-1], "other", f"Text {i}")
+        for i, url in enumerate(linked)
+    }
+    upstream.routes[_X_API] = _x_posts(
+        **{f"p{_POST_ID}": _naming_post(*linked), f"p{_QUOTED_ID}": _QUOTED_POST, **posts}
+    )
+    response = _import(author, _STATUS_URL, named_posts=True)
+    assert response.status_code == 201, response.text
+    text = response.json()["post_text"]
+    assert "Linked post: Text 0" in text and "Linked post: Text 1" in text
+    assert "Text 2" not in text

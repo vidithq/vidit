@@ -832,10 +832,15 @@ export function isImportableLink(url: string): boolean {
   return false;
 }
 
-export function importSourceFile(url: string, index: number): Promise<LinkUpload> {
+/** `namedPosts` adds the text of the posts the post quotes and links to `post_text`. */
+export function importSourceFile(
+  url: string,
+  index: number,
+  namedPosts = false
+): Promise<LinkUpload> {
   return apiFetch<LinkUpload>("/uploads/from-link", {
     method: "POST",
-    body: JSON.stringify({ url, index }),
+    body: JSON.stringify({ url, index, named_posts: namedPosts }),
   });
 }
 

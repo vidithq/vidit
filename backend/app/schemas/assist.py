@@ -17,7 +17,7 @@ from app.models.assist_run import (
 from app.models.event import LAT_MAX, LAT_MIN, LNG_MAX, LNG_MIN, TITLE_MAX_LENGTH
 from app.models.source import SOURCE_URL_MAX_LENGTH
 
-ASSIST_CONTEXT_MAX_LENGTH = 1000
+ASSIST_CONTEXT_MAX_LENGTH = 3000
 ASSIST_MAX_CLIP_RANGES = 20
 ASSIST_MAX_MEDIA = 10
 

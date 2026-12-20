@@ -199,7 +199,7 @@ export default function BotGuidePage() {
           </h3>
           <p className={`mt-1.5 mb-4 ${NOTE}`}>
             Text after geolocate or prove reaches the run as your note, with
-            the text of the footage post: a date, a direction, a rough location. The note and the post text share 1,000 characters. A tag
+            the text of the footage post: a date, a direction, a rough location. The run also gets the text of the posts that the footage post quotes or links. The whole context holds 3,000 characters. A tag
             with a note needs the command, since a reply with other text and
             no command is read as an import.
           </p>
