@@ -33,7 +33,10 @@ const ZoneDrawMap = dynamic(() => import("@/components/map/ZoneDrawMap"), { ssr:
 /** The steps **Undo** walks back. */
 const UNDO_DEPTH = 50;
 
-const SHAPE_OPTIONS: SegmentedControlOption<DrawShapeMode>[] = [
+/** `point` is one exact position: the circle's center with no radius around it. */
+export type ZoneShape = DrawShapeMode | "point";
+
+const SHAPE_OPTIONS: SegmentedControlOption<ZoneShape>[] = [
   { value: "polygon", label: "Polygon" },
   { value: "circle", label: "Radius" },
 ];
@@ -78,6 +81,7 @@ export function ZoneEditor({
   shape = "polygon",
   onShapeChange,
   circle,
+  pointLabel,
   reference = null,
   onReset,
   bounds,
@@ -88,9 +92,11 @@ export function ZoneEditor({
   maxAreaKm2,
 }: {
   history: ReturnType<typeof useDrawHistory>;
-  shape?: DrawShapeMode;
-  onShapeChange?: (next: DrawShapeMode) => void;
+  shape?: ZoneShape;
+  onShapeChange?: (next: ZoneShape) => void;
   circle?: ZoneCircleEditorProps;
+  /** Offers the `point` shape under this name. */
+  pointLabel?: string;
   reference?: Zone | null;
   /** Restores the contour being redrawn. */
   onReset?: () => void;
@@ -114,7 +120,8 @@ export function ZoneEditor({
   const [goTo, setGoTo] = useState<CoordinatePair | null>(null);
   const { vertices, closed, selected } = state;
 
-  const isCircle = shape === "circle" && circle !== undefined;
+  const isPoint = shape === "point" && circle !== undefined && pointLabel !== undefined;
+  const isCircle = (shape === "circle" || isPoint) && circle !== undefined;
   const circlePair = circle ? coordinatePair(circle.lat, circle.lng) : null;
   const circleKey = circlePair ? `${circlePair.lat},${circlePair.lng}` : null;
   const [seenCircleKey, setSeenCircleKey] = useState(circleKey);
@@ -144,7 +151,7 @@ export function ZoneEditor({
   const canRemove = selected !== null && (!closed || vertices.length > MIN_ZONE_VERTICES);
 
   const readout = isCircle
-    ? circlePair
+    ? circlePair && !isPoint
       ? `${formatAreaKm2(circleAreaKm2(circle.radiusM))} · ${formatDistance(circle.radiusM)}`
       : null
     : closed
@@ -167,9 +174,13 @@ export function ZoneEditor({
           <div className="flex flex-wrap items-center gap-1">
             {circle && onShapeChange && (
               <div className="mr-1.5">
-                <SegmentedControl<DrawShapeMode>
+                <SegmentedControl<ZoneShape>
                   aria-label="Area shape"
-                  options={SHAPE_OPTIONS}
+                  options={
+                    pointLabel
+                      ? [...SHAPE_OPTIONS, { value: "point", label: pointLabel }]
+                      : SHAPE_OPTIONS
+                  }
                   value={shape}
                   onChange={onShapeChange}
                 />
@@ -252,7 +263,7 @@ export function ZoneEditor({
             circle
               ? {
                   center: circlePair,
-                  radiusM: circle.radiusM,
+                  radiusM: isPoint ? 0 : circle.radiusM,
                   onPickCenter: pickCircleCenter,
                 }
               : undefined
@@ -274,7 +285,7 @@ export function ZoneEditor({
             />
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 sm:items-end">
               <div className="space-y-1.5">
-                <FieldLabel label="Center coordinates" />
+                <FieldLabel label={isPoint ? "Coordinates" : "Center coordinates"} />
                 <CoordinateInputs
                   lat={circle.lat}
                   setLat={circle.setLat}
@@ -283,24 +294,26 @@ export function ZoneEditor({
                   idPrefix="zone-radius-"
                 />
               </div>
-              <div className="space-y-2 pb-1">
-                <div className="flex items-center justify-between gap-2">
-                  <FieldLabel label="Radius" htmlFor={radiusId} />
-                  <span className="font-mono text-xs text-neutral-200">
-                    {formatDistance(circle.radiusM)}
-                  </span>
+              {!isPoint && (
+                <div className="space-y-2 pb-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <FieldLabel label="Radius" htmlFor={radiusId} />
+                    <span className="font-mono text-xs text-neutral-200">
+                      {formatDistance(circle.radiusM)}
+                    </span>
+                  </div>
+                  <input
+                    id={radiusId}
+                    type="range"
+                    min={circle.minM}
+                    max={circle.maxM}
+                    step={250}
+                    value={circle.radiusM}
+                    onChange={(e) => circle.setRadiusM(Number(e.target.value))}
+                    className="w-full cursor-pointer accent-orange-500"
+                  />
                 </div>
-                <input
-                  id={radiusId}
-                  type="range"
-                  min={circle.minM}
-                  max={circle.maxM}
-                  step={250}
-                  value={circle.radiusM}
-                  onChange={(e) => circle.setRadiusM(Number(e.target.value))}
-                  className="w-full cursor-pointer accent-orange-500"
-                />
-              </div>
+              )}
             </div>
           </div>
         ) : (

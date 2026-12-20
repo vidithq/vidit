@@ -121,7 +121,7 @@ export default function SourcePage() {
       {selector}
       {canAssist && (
         <IconLink
-          href={assistHref({ sourceKind: "source", sourceId: source.id })}
+          href={assistHref({ sourceId: source.id })}
           label="Geolocate with Assist"
           icon={<Crosshair size={14} />}
         />
