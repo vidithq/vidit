@@ -33,7 +33,6 @@ export function PageShell({
   actions,
   stickyActions,
   stickyActionsIdle = false,
-  controls,
   rail,
   railLabel,
   narrowRail,
@@ -62,9 +61,6 @@ export function PageShell({
    *  the page scrolls. For actions that come and go with a page state (the search page's Add to
    *  case, while nothing is selected), so the header does not move when they return. */
   stickyActionsIdle?: boolean;
-  /** The view controls under the title, left-aligned (a scope or sort `SegmentedControl`, a
-   *  mode picker), with any companion control pushed to the row's right end. */
-  controls?: ReactNode;
   /** A right rail beside `children` (see `PageWithRail`). A page whose rail comes and goes passes
    *  `null` while it is gone, so the column keeps its element and its focus. The frame is `wide`
    *  while a rail shows and `reading` otherwise, which leaves the main column one width. */
@@ -208,9 +204,6 @@ export function PageShell({
             : overhang > 0 && stickySpacer(stickySize && { ...stickySize, width: overhang })}
         </div>
       </header>
-      {controls && (
-        <div className="flex flex-wrap items-center justify-between gap-2">{controls}</div>
-      )}
     </div>
   );
   return (

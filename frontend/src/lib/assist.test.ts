@@ -79,11 +79,10 @@ describe("assist paths and routes", () => {
         lat: 48.5,
         lng: 37.8,
         radiusM: 1200,
-        sourceKind: "link",
         sourceUrl: "https://x.com/a/status/1",
       }),
     ).toBe(
-      "/assist?mode=geolocate&lat=48.5&lng=37.8&radius_m=1200&source_kind=link&source_url=https%3A%2F%2Fx.com%2Fa%2Fstatus%2F1",
+      "/assist?mode=geolocate&lat=48.5&lng=37.8&radius_m=1200&source_url=https%3A%2F%2Fx.com%2Fa%2Fstatus%2F1",
     );
     expect(assistRunHref("550e8400-e29b-41d4-a716-446655440000")).toBe(
       "/assist/550e8400-e29b-41d4-a716-446655440000",

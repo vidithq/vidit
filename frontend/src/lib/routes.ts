@@ -45,7 +45,6 @@ export interface AssistPrefillParams {
   lat?: number;
   lng?: number;
   radiusM?: number;
-  sourceKind?: "link" | "upload" | "osa" | "source";
   sourceUrl?: string | null;
   sourceId?: string | null;
   fromRun?: string | null;
@@ -61,7 +60,6 @@ export function assistHref(params?: AssistPrefillParams): string {
   if (params.radiusM !== undefined && Number.isFinite(params.radiusM)) {
     qs.set("radius_m", String(Math.round(params.radiusM)));
   }
-  if (params.sourceKind) qs.set("source_kind", params.sourceKind);
   if (params.sourceUrl) qs.set("source_url", params.sourceUrl);
   if (params.sourceId) qs.set("source_id", params.sourceId);
   if (params.fromRun) qs.set("from_run", params.fromRun);

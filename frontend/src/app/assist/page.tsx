@@ -4,21 +4,16 @@ import { Suspense, useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 
 import { AssistConfirmDialog } from "@/components/assist/AssistConfirmDialog";
+import { AssistLocationCard, assistModeOf } from "@/components/assist/AssistLocationCard";
 import { AssistRail } from "@/components/assist/AssistRail";
-import {
-  AssistSearchAreaCard,
-  type SearchAreaShape,
-} from "@/components/assist/AssistSearchAreaCard";
 import {
   AssistSourceCard,
   assistShotsPending,
-  assistStagedMedia,
-  emptyAssistLink,
+  assistSourceKind,
+  emptyAssistSource,
   type AssistSourceValue,
-  type AssistUiSourceKind,
 } from "@/components/assist/AssistSourceCard";
-import { LocationPicker } from "@/components/event-form/fields/LocationPicker";
-import { useDrawHistory } from "@/components/sites/ZoneEditor";
+import { useDrawHistory, type ZoneShape } from "@/components/sites/ZoneEditor";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { CountBadge } from "@/components/ui/CountBadge";
@@ -26,7 +21,6 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { Textarea } from "@/components/ui/Input";
 import { PageLoading, PageShell } from "@/components/ui/PageShell";
 import { SectionEyebrow } from "@/components/ui/SectionEyebrow";
-import { SegmentedControl, type SegmentedControlOption } from "@/components/ui/SegmentedControl";
 import { useAssistConfig } from "@/contexts/AssistConfigContext";
 import { useApiResource } from "@/hooks/useApiResource";
 import { useMutation } from "@/hooks/useMutation";
@@ -34,7 +28,6 @@ import { useRequireAuth } from "@/hooks/useRequireAuth";
 import { apiFetch } from "@/lib/api";
 import {
   ASSIST_CONTEXT_MAX_LEN,
-  ASSIST_MODE_LABELS,
   ASSIST_RADIUS_DEFAULT_M,
   ASSIST_RADIUS_MAX_M,
   ASSIST_RADIUS_MIN_M,
@@ -46,7 +39,6 @@ import {
   buildSelectedClipRanges,
   createAssistRun,
   parseViditSourceId,
-  type AssistMode,
   type AssistRunCreate,
   type AssistRunListItem,
   type AssistRunRead,
@@ -63,10 +55,7 @@ import {
   zoneFromVertices,
 } from "@/lib/siteZone";
 
-const MODE_OPTIONS: SegmentedControlOption<AssistMode>[] = [
-  { value: "geolocate", label: ASSIST_MODE_LABELS.geolocate },
-  { value: "prove", label: ASSIST_MODE_LABELS.prove },
-];
+const PREFILL_ZOOM = 12;
 
 function clampRadius(raw: string | number | null | undefined): number {
   const n = typeof raw === "number" ? raw : raw ? cleanNumber(raw) : null;
@@ -97,59 +86,33 @@ function AssistWorkspace() {
   }, [userId, refreshConfig]);
 
   // Mirror: `bot.compose_assist_shots_reply` links here with `mode`, `source_url`, `lat` and `lng`.
-  const initialMode: AssistMode = searchParams.get("mode") === "prove" ? "prove" : "geolocate";
   const prefillLat = cleanNumber(searchParams.get("lat") ?? "");
   const prefillLng = cleanNumber(searchParams.get("lng") ?? "");
   const prefillPair =
     prefillLat !== null && prefillLng !== null && inBounds(prefillLat, prefillLng)
       ? pairInputs({ lat: prefillLat, lng: prefillLng })
       : null;
-  const prefillRadius = clampRadius(searchParams.get("radius_m"));
-  const rawSourceKind = searchParams.get("source_kind");
-  const initialSourceKind: AssistUiSourceKind =
-    rawSourceKind === "upload" ||
-    rawSourceKind === "source" ||
-    rawSourceKind === "link"
-      ? rawSourceKind
-      : "link";
-  const prefillSourceUrl = searchParams.get("source_url") ?? "";
   const prefillSourceId = parseViditSourceId(searchParams.get("source_id") ?? "");
   const fromRunId = searchParams.get("from_run")?.trim() || null;
 
-  const [mode, setMode] = useState<AssistMode>(initialMode);
-  const [source, setSource] = useState<AssistSourceValue>({
-    kind: initialSourceKind,
-    link: emptyAssistLink(prefillSourceUrl),
-    directUpload: {
-      media: [],
-      sourceUrl: initialSourceKind === "upload" ? prefillSourceUrl : "",
-    },
-    reusedRun: null,
-    sourceInput: prefillSourceId ?? "",
-    matchedSource: null,
-    shotSelection: null,
-    shotDetectionError: null,
-  });
-  const [autoLookupSourceId, setAutoLookupSourceId] = useState<string | null>(
-    initialSourceKind === "source" ? prefillSourceId : null,
+  const [source, setSource] = useState<AssistSourceValue>(() =>
+    emptyAssistSource(prefillSourceId ?? searchParams.get("source_url") ?? ""),
   );
+  const [autoLookupSourceId, setAutoLookupSourceId] = useState<string | null>(prefillSourceId);
   const [context, setContext] = useState("");
-  const [areaShape, setAreaShape] = useState<SearchAreaShape>("circle");
-  const [areaLat, setAreaLat] = useState(prefillPair?.lat ?? "");
-  const [areaLng, setAreaLng] = useState(prefillPair?.lng ?? "");
-  const [areaRadiusM, setAreaRadiusM] = useState(prefillRadius);
+  const [shape, setShape] = useState<ZoneShape>(
+    searchParams.get("mode") === "prove" ? "point" : "circle",
+  );
+  const [lat, setLat] = useState(prefillPair?.lat ?? "");
+  const [lng, setLng] = useState(prefillPair?.lng ?? "");
+  const [radiusM, setRadiusM] = useState(() => clampRadius(searchParams.get("radius_m")));
+  const mode = assistModeOf(shape);
   const drawHistory = useDrawHistory(EMPTY_DRAW);
   const drawChangeRef = useRef(drawHistory.change);
   useEffect(() => {
     drawChangeRef.current = drawHistory.change;
   }, [drawHistory.change]);
 
-  const [targetLat, setTargetLat] = useState(
-    initialMode === "prove" ? (prefillPair?.lat ?? "") : "",
-  );
-  const [targetLng, setTargetLng] = useState(
-    initialMode === "prove" ? (prefillPair?.lng ?? "") : "",
-  );
   const [confirmOpen, setConfirmOpen] = useState(false);
 
   const hydratedFromRunRef = useRef<string | null>(null);
@@ -160,89 +123,57 @@ function AssistWorkspace() {
       .then((prev) => {
         if (controller.signal.aborted) return;
         hydratedFromRunRef.current = fromRunId;
-        setMode(prev.mode);
         if (prev.context) setContext(prev.context);
 
-        const reusedMedia = {
-          runId: prev.id,
-          label: assistRunDisplayTitle(prev),
-          thumbnailUrl: prev.thumbnail_url ?? null,
-          mediaCount: prev.source_media?.length ?? 0,
-        };
-
         if (prev.source_id) {
-          setSource((cur) => ({
-            ...cur,
-            kind: "source",
-            reusedRun: null,
-            sourceInput: prev.source_id ?? "",
-            matchedSource: null,
-            shotSelection: null,
-          }));
+          setSource(emptyAssistSource(prev.source_id));
           setAutoLookupSourceId(prev.source_id);
-        } else if (prev.source_kind === "upload") {
-          setSource((cur) => ({
-            ...cur,
-            kind: "upload",
-            reusedRun: reusedMedia,
-            shotSelection: null,
-            directUpload: {
-              media: [],
-              sourceUrl: prev.source_url ?? "",
-            },
-          }));
         } else {
-          setSource((cur) => ({
-            ...cur,
-            kind: "link",
-            reusedRun: reusedMedia,
-            shotSelection: null,
-            link: {
-              ...emptyAssistLink(prev.source_url ?? ""),
-              postedAt: prev.source_posted_at ?? null,
+          const kind = prev.source_kind === "upload" ? "upload" : "link";
+          setSource({
+            ...emptyAssistSource(prev.source_url ?? ""),
+            postedAt: kind === "link" ? (prev.source_posted_at ?? null) : null,
+            reusedRun: {
+              runId: prev.id,
+              kind,
+              label: assistRunDisplayTitle(prev),
+              thumbnailUrl: prev.thumbnail_url ?? null,
+              mediaCount: prev.source_media?.length ?? 0,
             },
-          }));
+          });
         }
 
+        const leadArea = prev.result_summary?.area ?? null;
+        const circle =
+          prev.mode === "prove"
+            ? null
+            : (leadArea ?? (prev.search_area?.kind === "circle" ? prev.search_area : null));
         if (prev.mode === "prove") {
-          if (
-            prev.target_lat !== null &&
-            prev.target_lat !== undefined &&
-            prev.target_lng !== null &&
-            prev.target_lng !== undefined
-          ) {
+          setShape("point");
+          if (typeof prev.target_lat === "number" && typeof prev.target_lng === "number") {
             const pair = pairInputs({ lat: prev.target_lat, lng: prev.target_lng });
-            setTargetLat(pair.lat);
-            setTargetLng(pair.lng);
+            setLat(pair.lat);
+            setLng(pair.lng);
           }
-        } else {
-          const leadArea = prev.result_summary?.area ?? null;
-          if (leadArea) {
-            const pair = pairInputs({ lat: leadArea.lat, lng: leadArea.lng });
-            setAreaShape("circle");
-            setAreaLat(pair.lat);
-            setAreaLng(pair.lng);
-            setAreaRadiusM(clampRadius(leadArea.radius_m));
-          } else if (prev.search_area?.kind === "circle") {
-            const pair = pairInputs({ lat: prev.search_area.lat, lng: prev.search_area.lng });
-            setAreaShape("circle");
-            setAreaLat(pair.lat);
-            setAreaLng(pair.lng);
-            setAreaRadiusM(clampRadius(prev.search_area.radius_m));
-          } else if (prev.search_area?.kind === "polygon") {
-            const rings = prev.search_area.coordinates.map((ring) =>
-              ring
-                .filter((pos) => pos.length >= 2)
-                .map((pos): [number, number] => [pos[0], pos[1]]),
-            );
-            setAreaShape("polygon");
-            drawChangeRef.current(
-              drawFromZone({
-                type: "Polygon",
-                coordinates: rings,
-              }),
-            );
-          }
+        } else if (circle) {
+          const pair = pairInputs({ lat: circle.lat, lng: circle.lng });
+          setShape("circle");
+          setLat(pair.lat);
+          setLng(pair.lng);
+          setRadiusM(clampRadius(circle.radius_m));
+        } else if (prev.search_area?.kind === "polygon") {
+          const rings = prev.search_area.coordinates.map((ring) =>
+            ring
+              .filter((pos) => pos.length >= 2)
+              .map((pos): [number, number] => [pos[0], pos[1]]),
+          );
+          setShape("polygon");
+          drawChangeRef.current(
+            drawFromZone({
+              type: "Polygon",
+              coordinates: rings,
+            }),
+          );
         }
       })
       .catch(() => {
@@ -287,66 +218,40 @@ function AssistWorkspace() {
   const budgetExhausted = quota?.budget_exhausted === true;
   const dailyQuotaExhausted = !user.is_admin && quota !== null && remaining === 0;
 
-  const uploadSourceUrlValid =
-    parseHttp(source.directUpload.sourceUrl.trim()) !== null;
-  const hasMedia = assistStagedMedia(source).length > 0 || source.reusedRun !== null;
-
+  const sourceKind = assistSourceKind(source);
+  const hasMedia = source.media.length > 0 || source.reusedRun !== null;
+  const sourceLinkValid = parseHttp(source.link.trim()) !== null;
   const sourceReady =
-    (source.kind === "link" && hasMedia) ||
-    (source.kind === "upload" && hasMedia && uploadSourceUrlValid) ||
-    (source.kind === "source" && source.matchedSource !== null);
+    source.matchedSource !== null || (hasMedia && (sourceKind === "link" || sourceLinkValid));
 
-  const areaCenter = coordinatePair(areaLat, areaLng);
+  const pair = coordinatePair(lat, lng);
   const hasAreaInput =
-    areaShape === "circle"
-      ? areaLat.trim().length > 0 || areaLng.trim().length > 0
-      : drawHistory.state.vertices.length > 0;
-  const searchAreaValid =
-    mode !== "geolocate" ||
-    !hasAreaInput ||
-    (areaShape === "circle" ? areaCenter !== null : drawReady(drawHistory.state));
-
-  const targetCoords = coordinatePair(targetLat, targetLng);
-  const targetValid = mode !== "prove" || targetCoords !== null;
+    shape === "polygon"
+      ? drawHistory.state.vertices.length > 0
+      : lat.trim().length > 0 || lng.trim().length > 0;
+  const locationValid =
+    shape === "point"
+      ? pair !== null
+      : !hasAreaInput || (shape === "circle" ? pair !== null : drawReady(drawHistory.state));
 
   const shotsPending = assistShotsPending(source);
   const quotaAllowsStart = !budgetExhausted && !dailyQuotaExhausted;
   const canStart =
-    sourceReady && !shotsPending && searchAreaValid && targetValid && quotaAllowsStart;
+    sourceReady && !shotsPending && locationValid && quotaAllowsStart;
 
   function buildPayload(): AssistRunCreate | null {
-    if (!sourceReady) return null;
+    if (!sourceReady || !locationValid) return null;
 
     let searchArea: AssistSearchArea | null = null;
-    if (mode === "geolocate" && hasAreaInput) {
-      if (areaShape === "circle") {
-        if (!areaCenter) return null;
-        searchArea = {
-          kind: "circle",
-          lat: areaCenter.lat,
-          lng: areaCenter.lng,
-          radius_m: areaRadiusM,
-        };
-      } else {
-        if (!drawReady(drawHistory.state)) return null;
-        const zone = zoneFromVertices(drawHistory.state.vertices);
-        searchArea = { kind: "polygon", coordinates: zone.coordinates };
-      }
+    if (shape === "circle" && pair) {
+      searchArea = { kind: "circle", lat: pair.lat, lng: pair.lng, radius_m: radiusM };
+    } else if (shape === "polygon" && hasAreaInput) {
+      const zone = zoneFromVertices(drawHistory.state.vertices);
+      searchArea = { kind: "polygon", coordinates: zone.coordinates };
     }
 
-    const target = mode === "prove" ? targetCoords : null;
-    if (mode === "prove" && !target) return null;
-
-    const sourceUrl =
-      source.kind === "link"
-        ? source.link.url.trim() || null
-        : source.kind === "upload"
-          ? source.directUpload.sourceUrl.trim() || null
-          : null;
-    const uploadIds = assistStagedMedia(source).map((entry) => entry.upload.id);
+    const uploadIds = source.media.map((entry) => entry.upload.id);
     const uploadId = uploadIds[0] ?? null;
-    const retryFromRunId =
-      uploadId === null && source.kind !== "source" ? (source.reusedRun?.runId ?? null) : null;
     const clipRanges =
       source.shotSelection !== null
         ? buildSelectedClipRanges(source.shotSelection.shots, source.shotSelection.selectedIndices)
@@ -354,17 +259,17 @@ function AssistWorkspace() {
 
     return {
       mode,
-      source_kind: source.kind,
-      source_url: sourceUrl,
-      source_posted_at: source.kind === "link" ? source.link.postedAt : null,
+      source_kind: sourceKind,
+      source_url: sourceKind === "source" ? null : source.link.trim() || null,
+      source_posted_at: sourceKind === "link" ? source.postedAt : null,
       upload_id: uploadId,
       additional_upload_ids: uploadIds.slice(1),
-      source_id: source.kind === "source" ? (source.matchedSource?.id ?? null) : null,
-      retry_from_run_id: retryFromRunId,
+      source_id: source.matchedSource?.id ?? null,
+      retry_from_run_id: uploadId === null ? (source.reusedRun?.runId ?? null) : null,
       title: null,
       context: context.trim() || null,
       search_area: searchArea,
-      target,
+      target: shape === "point" ? pair : null,
       clip_ranges: clipRanges,
     };
   }
@@ -372,24 +277,23 @@ function AssistWorkspace() {
   const startLabel = mode === "geolocate" ? "Start geolocation" : "Build proof";
 
   const missing: { key: string; label: string }[] = [];
-  if (source.kind === "link" && !hasMedia) {
-    missing.push({ key: "media", label: "Fetched media" });
-  } else if (source.kind === "upload") {
-    if (!hasMedia) missing.push({ key: "media", label: "Media file" });
-    if (!uploadSourceUrlValid) missing.push({ key: "source_url", label: "Source link" });
-  } else if (source.kind === "source" && source.matchedSource === null) {
-    missing.push({ key: "source", label: "Vidit source" });
+  if (source.matchedSource === null && !hasMedia) {
+    missing.push({ key: "media", label: "Source media" });
+  } else if (!sourceReady) {
+    missing.push({ key: "source_url", label: "Source link" });
   }
   if (shotsPending) {
     missing.push({ key: "shots", label: "Shot detection" });
   }
-  if (!targetValid) {
-    missing.push({ key: "target", label: "Target location" });
-  }
-  if (!searchAreaValid) {
+  if (!locationValid) {
     missing.push({
-      key: "area",
-      label: areaShape === "polygon" ? "Closed search polygon" : "Search center",
+      key: "location",
+      label:
+        shape === "point"
+          ? "Target location"
+          : shape === "polygon"
+            ? "Closed search polygon"
+            : "Search center",
     });
   }
   if (budgetExhausted) {
@@ -402,14 +306,6 @@ function AssistWorkspace() {
     <PageShell
       column="wide"
       title="Assist"
-      controls={
-        <SegmentedControl<AssistMode>
-          aria-label="Assist mode"
-          options={MODE_OPTIONS}
-          value={mode}
-          onChange={setMode}
-        />
-      }
       stickyActions={
         <CountBadge count={missing.length} label={missingSummary(missing)}>
           {(describedBy) => (
@@ -460,31 +356,22 @@ function AssistWorkspace() {
         </Card>
       </section>
 
-      {mode === "geolocate" ? (
-        <AssistSearchAreaCard
-          shape={areaShape}
-          onShapeChange={setAreaShape}
-          lat={areaLat}
-          setLat={setAreaLat}
-          lng={areaLng}
-          setLng={setAreaLng}
-          radiusM={areaRadiusM}
-          setRadiusM={setAreaRadiusM}
-          drawHistory={drawHistory}
-        />
-      ) : (
-        <section>
-          <SectionEyebrow title="Target location" />
-          <Card dense>
-            <LocationPicker
-              lat={targetLat}
-              setLat={setTargetLat}
-              lng={targetLng}
-              setLng={setTargetLng}
-            />
-          </Card>
-        </section>
-      )}
+      <AssistLocationCard
+        shape={shape}
+        onShapeChange={setShape}
+        lat={lat}
+        setLat={setLat}
+        lng={lng}
+        setLng={setLng}
+        radiusM={radiusM}
+        setRadiusM={setRadiusM}
+        drawHistory={drawHistory}
+        center={
+          prefillLat !== null && prefillLng !== null && prefillPair
+            ? { lat: prefillLat, lng: prefillLng, zoom: PREFILL_ZOOM }
+            : undefined
+        }
+      />
 
       {confirmOpen && (
         <AssistConfirmDialog
