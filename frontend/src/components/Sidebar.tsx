@@ -106,7 +106,8 @@ const NAV_ITEMS: ReadonlyArray<NavItem> = [
       p === "/about" ||
       p === "/guide" ||
       p === "/methodology" ||
-      p === "/import",
+      p === "/import" ||
+      p === "/bot",
   },
 ];
 

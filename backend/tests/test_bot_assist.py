@@ -273,8 +273,10 @@ def test_x_bot_prove_unlinked_silence_and_quota_preflight(db, regular_user, monk
     assert outcome.mentions_processed == 2
     assert outcome.outcomes["no_account"] == 1
     assert outcome.outcomes["created"] == 1
-    assert len(replies) == 1
-    assert "Proof run started" in replies[0]
+    # The unlinked author is told where to ask for an account; the linked one gets the run.
+    assert len(replies) == 2
+    assert replies[0] == bot.compose_no_account_reply(mention_id=unlinked_id)
+    assert "Proof run started" in replies[1]
 
     run = db.query(AssistRun).filter(AssistRun.user_id == regular_user.id).one()
     assert run.mode == "prove"
@@ -327,10 +329,20 @@ def _shots(count: int) -> assist_client.ProviderShotsResponse:
     )
 
 
-def _drain_video_mention(db, user, monkeypatch, *, text: str, detect_shots) -> list[str]:
-    """Drain one assist command under a video post; returns the replies posted."""
+def _drain_video_mention(
+    db,
+    user,
+    monkeypatch,
+    *,
+    text: str,
+    detect_shots,
+    parent_author_id: str = "777",
+    parent_handle: str = "osint_feed",
+    linked: bool = True,
+) -> list[str]:
+    """Drain one mention under a video post; returns the replies posted."""
     _enable_assist(monkeypatch)
-    user.x_handle = "analyst_eu"
+    user.x_handle = "analyst_eu" if linked else None
     db.commit()
 
     parent_id = "1867868440123456789"
@@ -338,7 +350,7 @@ def _drain_video_mention(db, user, monkeypatch, *, text: str, detect_shots) -> l
     records = {
         parent_id: TweetRecord(
             tweet_id=parent_id,
-            handle="osint_feed",
+            handle=parent_handle,
             text="Convoy on the bridge, then the depot burning.",
             created_at="2024-12-14T09:42:11Z",
             media=[
@@ -394,7 +406,7 @@ def _drain_video_mention(db, user, monkeypatch, *, text: str, detect_shots) -> l
                 author_handle="analyst_eu",
                 text=text,
                 in_reply_to_status_id=parent_id,
-                in_reply_to_user_id="777",
+                in_reply_to_user_id=parent_author_id,
             )
         ],
     )
@@ -448,5 +460,102 @@ def test_a_one_shot_or_uncut_video_starts_the_run_on_the_whole_file(
 
     run = db.query(AssistRun).filter(AssistRun.user_id == regular_user.id).one()
     assert replies == [
-        f"Geolocation run started\n{settings.frontend_url.rstrip('/')}/assist/{run.id}"
+        f"✅ Geolocation run started\n{settings.frontend_url.rstrip('/')}/assist/{run.id}"
     ]
+
+
+def _one_shot(_data, **_kw):
+    return _shots(1)
+
+
+def test_a_bare_tag_under_another_authors_post_starts_a_geolocation_run(
+    db, regular_user, monkeypatch
+):
+    replies = _drain_video_mention(
+        db, regular_user, monkeypatch, text="@osint_feed @ViditBot", detect_shots=_one_shot
+    )
+
+    run = db.query(AssistRun).filter(AssistRun.user_id == regular_user.id).one()
+    assert run.mode == "geolocate"
+    assert run.source_url == "https://x.com/osint_feed/status/1867868440123456789"
+    assert replies == [
+        f"✅ Geolocation run started\n{settings.frontend_url.rstrip('/')}/assist/{run.id}"
+    ]
+
+
+@pytest.mark.parametrize(
+    ("text", "parent_author_id", "parent_handle"),
+    [
+        # A typed sentence must not spend a run.
+        ("@osint_feed @ViditBot nice find", "777", "osint_feed"),
+        # A coordinate is a geolocation to import.
+        ("@osint_feed @ViditBot 48.2791, 37.1880", "777", "osint_feed"),
+        # Under the analyst's own post, a bare tag climbs to the coordinate.
+        ("@analyst_eu @ViditBot", "42", "analyst_eu"),
+    ],
+)
+def test_only_a_bare_tag_under_another_author_is_an_implicit_geolocate(
+    db, regular_user, monkeypatch, text, parent_author_id, parent_handle
+):
+    _enable_assist(monkeypatch)
+    mention = Mention(
+        tweet_id="1867868444123456789",
+        author_id="42",
+        author_handle="analyst_eu",
+        text=text,
+        in_reply_to_status_id="1867868440123456789",
+        in_reply_to_user_id=parent_author_id,
+    )
+
+    assert bot_assist.implicit_geolocate_command(mention, bot_user_id="999999") is None
+
+
+def test_a_bare_tag_is_no_command_without_a_parent_under_the_bot_or_with_assist_off(monkeypatch):
+    _enable_assist(monkeypatch)
+
+    def command(**overrides: Any) -> bot_assist.AssistBotCommand | None:
+        fields: dict[str, Any] = {
+            "tweet_id": "1867868444123456789",
+            "author_id": "42",
+            "author_handle": "analyst_eu",
+            "text": "@osint_feed @ViditBot",
+            "in_reply_to_status_id": "1867868440123456789",
+            "in_reply_to_user_id": "777",
+        }
+        return bot_assist.implicit_geolocate_command(
+            Mention(**(fields | overrides)), bot_user_id="999999"
+        )
+
+    assert command() == bot_assist.AssistBotCommand(mode="geolocate", note="")
+    assert command(in_reply_to_status_id=None, in_reply_to_user_id=None) is None
+    assert command(in_reply_to_user_id=None) is None
+    assert command(in_reply_to_user_id="999999") is None
+    monkeypatch.setattr(settings, "geolocation_assist_url", "")
+    assert command() is None
+
+
+def test_a_bare_tag_from_an_unlinked_author_is_told_to_ask_for_an_account(
+    db, regular_user, monkeypatch
+):
+    replies = _drain_video_mention(
+        db,
+        regular_user,
+        monkeypatch,
+        text="@osint_feed @ViditBot",
+        detect_shots=_one_shot,
+        linked=False,
+    )
+
+    assert db.query(AssistRun).count() == 0
+    assert replies == [bot.compose_no_account_reply(mention_id="1867868444123456789")]
+
+
+def test_an_assist_refusal_reply_names_the_reason_and_links_the_guide():
+    reason = "No photo or video found on the parent or quoted post."
+    first, warning, footer = bot.compose_assist_failure_reply(
+        reason, mention_id="123456789"
+    ).splitlines()
+
+    assert first == "❌ Assist run not started"
+    assert warning == f"⚠ {reason}"
+    assert footer == f"{settings.frontend_url.rstrip('/')}/bot (m56789)"

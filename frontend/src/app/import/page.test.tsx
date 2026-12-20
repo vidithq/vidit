@@ -6,7 +6,6 @@ import { redirect } from "@/test/navigationStub";
 vi.mock("next/navigation", () => import("@/test/navigationStub"));
 
 import ImportGuidePage from "./page";
-import BotGuideRedirect from "../bot/page";
 import ArchiveGuideRedirect from "../archive/page";
 import SHOTS from "../_shots/shots.json";
 
@@ -87,6 +86,13 @@ describe("/import", () => {
     }
   });
 
+  it("leaves the bot's formats, replies and commands to the bot guide", () => {
+    const { container } = render(<ImportGuidePage />);
+
+    const section = container.querySelector("#bot")!.closest("section")!;
+    expect(section.querySelector('a[href="/bot"]')).not.toBeNull();
+  });
+
   it("leaves the detection lifecycle to the Getting started page", () => {
     const { container } = render(<ImportGuidePage />);
 
@@ -94,13 +100,10 @@ describe("/import", () => {
   });
 });
 
-describe("the absorbed guide routes", () => {
-  it.each([
-    ["/bot", BotGuideRedirect, "/import#bot"],
-    ["/archive", ArchiveGuideRedirect, "/import#archive"],
-  ])("%s redirects into the import guide", (_route, Page, target) => {
+describe("the absorbed guide route", () => {
+  it("/archive redirects into the import guide", () => {
     redirect.mockClear();
-    Page();
-    expect(redirect).toHaveBeenCalledWith(target);
+    ArchiveGuideRedirect();
+    expect(redirect).toHaveBeenCalledWith("/import#archive");
   });
 });

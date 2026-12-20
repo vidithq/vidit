@@ -1,4 +1,5 @@
-"""Geolocation assist commands invoked through X mentions (`@ViditBot geolocate` / `prove`)."""
+"""Geolocation assist commands invoked through X mentions (`@ViditBot geolocate` / `prove`, or
+a bare tag under another author's post)."""
 
 from __future__ import annotations
 
@@ -23,7 +24,7 @@ from app.services.tweet_ingest import (
     fetch_cdn_media,
     record_by_id,
 )
-from app.services.tweet_ingest.extract import scan_coords
+from app.services.tweet_ingest.extract import is_mentions_only, scan_coords
 from app.services.tweet_ingest.records import SourceLink, SourcePost, expand_shortlinks
 from app.services.tweet_ingest.urls import canonical_tweet_url, x_status_posted_at
 from app.services.x_api import Mention
@@ -99,6 +100,25 @@ def parse_assist_command(text: str, bot_handle: str) -> AssistBotCommand | None:
         target=AssistTarget(lat=first.lat, lng=first.lng),
         missing_target=False,
     )
+
+
+def implicit_geolocate_command(mention: Mention, *, bot_user_id: str) -> AssistBotCommand | None:
+    """``geolocate`` for a bare tag typed in a reply to another author's post, else ``None``.
+
+    The detection engine never reads another author's parent, so such a tag can import
+    nothing: it asks about the footage above it. Any text beyond mentions keeps the tag in
+    the engine (a typed sentence must not spend a run), and ``prove`` stays explicit. Off
+    while assist is not configured, so the engine answers as it does without assist.
+    """
+    if mention.in_reply_to_status_id is None or mention.in_reply_to_user_id in (
+        None,
+        mention.author_id,
+        bot_user_id,
+    ):
+        return None
+    if not is_mentions_only(mention.text) or not assist_service.is_configured():
+        return None
+    return AssistBotCommand(mode="geolocate", note="")
 
 
 def _candidate_from_record(rec: TweetRecord) -> _SourcePostCandidate:

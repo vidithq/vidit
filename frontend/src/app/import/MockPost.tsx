@@ -1,9 +1,10 @@
 import type { ReactNode } from "react";
-import { Bot, ImageIcon, Play } from "lucide-react";
+import Image from "next/image";
+import { ImageIcon, Play } from "lucide-react";
 import { X_BOT_HANDLE } from "@/lib/api-constants";
 
 // A fake X post in X's dark card, so a guide can show a post's shape. Used by the
-// import guide (`/import`); the composition mirrors the bot beat of the promo
+// import guide (`/import`) and the bot guide (`/bot`); the composition mirrors the bot beat of the promo
 // video. The analyst is a placeholder identity.
 //
 // Illustration only: the "links" are coloured spans (<MockPostLink>), not
@@ -19,8 +20,9 @@ export const MOCK_ANALYST = {
 export const MOCK_BOT = {
   name: "Vidit",
   handle: `@${X_BOT_HANDLE}`,
-  avatar: "bg-orange-600",
-  bot: true,
+  avatar: "bg-black",
+  // The bot's profile picture on X.
+  picture: "/import/viditbot-avatar.webp",
 } as const;
 
 export function MockPostLink({ children }: { children: ReactNode }) {
@@ -35,10 +37,10 @@ function Attachment({
   label: ReactNode;
 }) {
   return (
-    <div className="flex aspect-video items-center justify-center rounded-xl border border-neutral-800 bg-neutral-900">
-      <span className="flex flex-col items-center gap-2 text-neutral-500">
-        <span className="flex size-10 items-center justify-center rounded-full border border-neutral-700 bg-neutral-900">
-          {kind === "video" ? <Play size={16} /> : <ImageIcon size={16} />}
+    <div className="flex h-24 items-center justify-center rounded-xl border border-neutral-800 bg-neutral-900">
+      <span className="flex flex-col items-center gap-1.5 text-neutral-500">
+        <span className="flex size-8 items-center justify-center rounded-full border border-neutral-700 bg-neutral-900">
+          {kind === "video" ? <Play size={14} /> : <ImageIcon size={14} />}
         </span>
         <span className="text-[11px]">{label}</span>
       </span>
@@ -50,7 +52,7 @@ export function MockPost({
   name,
   handle,
   avatar,
-  bot = false,
+  picture,
   replyingTo,
   media,
   quoted,
@@ -60,8 +62,8 @@ export function MockPost({
   handle: string;
   /** A background class; the initial rides on top. */
   avatar: string;
-  /** Render the bot glyph instead of the initial. */
-  bot?: boolean;
+  /** A profile picture, in place of the initial. */
+  picture?: string;
   /** Handle this post answers, shown in the byline. */
   replyingTo?: string;
   media?: { kind: "video" | "image"; label: ReactNode };
@@ -76,9 +78,13 @@ export function MockPost({
     <div className="rounded-2xl border border-neutral-800 bg-black p-4 text-left">
       <div className="flex items-center gap-2.5">
         <span
-          className={`flex size-10 shrink-0 items-center justify-center rounded-full text-sm font-bold text-white ${avatar}`}
+          className={`flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-full text-sm font-bold text-white ${avatar}`}
         >
-          {bot ? <Bot size={20} /> : name.slice(0, 1)}
+          {picture ? (
+            <Image src={picture} alt="" width={40} height={40} />
+          ) : (
+            name.slice(0, 1)
+          )}
         </span>
         <div className="min-w-0 leading-tight">
           <p className="truncate text-[15px] font-bold text-neutral-100">

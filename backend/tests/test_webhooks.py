@@ -15,7 +15,7 @@ import pytest
 import app.services.bot as bot_service
 from app.config import settings
 from app.models.bot_mention import BotMention
-from app.services.bot import catch_up, drain_mentions
+from app.services.bot import catch_up, compose_no_account_reply, drain_mentions
 from tests._fixtures import (
     BOT_USER_ID,
     bot_settings,
@@ -393,11 +393,11 @@ def test_drain_failure_path_posts_the_diagnosis_to_linked_author(db, linked_owne
     assert isinstance(text, str)
     assert text.startswith("❌ Nothing saved\n")
     assert "\n⚠ " in text  # the diagnosis line, same shape as the success reply
-    assert "Guide in bio" in text
+    assert "/bot (m" in text  # the bot guide link
     assert f"(m{BARE_ID[-5:]})" in text  # the anti-duplicate mention tail
 
 
-def test_drain_unlinked_author_is_fully_silent(db):
+def test_drain_unlinked_author_is_told_to_ask_for_an_account(db):
     _post_payload(
         {"for_user_id": BOT_USER_ID, "tweet_create_events": [_tweet_create_event(COORD_ID)]}
     )
@@ -405,7 +405,8 @@ def test_drain_unlinked_author_is_fully_silent(db):
     outcome, posted = _drain(db)
 
     assert outcome.outcomes["no_account"] == 1
-    assert posted == []
+    (payload,) = posted
+    assert payload["text"] == compose_no_account_reply(mention_id=COORD_ID)
     ledger = db.query(BotMention).filter(BotMention.mention_post_id == COORD_ID).one()
     assert ledger.outcome == "no_account"
 

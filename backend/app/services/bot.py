@@ -31,6 +31,7 @@ from app.services.bot_assist import (
     AssistBotCommand,
     AssistCommandMode,
     handle_assist_mention,
+    implicit_geolocate_command,
     parse_assist_command,
 )
 from app.services.detection import Outcome, linked_owner, persist_detections
@@ -316,7 +317,7 @@ def compose_reply(
 def compose_assist_reply(run_id: str, *, mode: AssistCommandMode) -> str:
     """Single in-thread reply when an assist run starts from an X mention."""
     label = "Geolocation run started" if mode == "geolocate" else "Proof run started"
-    return _within_reply_cap(f"{label}\n{app_url(f'/assist/{run_id}')}")
+    return _within_reply_cap(f"✅ {label}\n{app_url(f'/assist/{run_id}')}")
 
 
 def compose_assist_shots_reply(source_url: str, *, command: AssistBotCommand) -> str:
@@ -331,29 +332,45 @@ def compose_assist_shots_reply(source_url: str, *, command: AssistBotCommand) ->
     )
 
 
-def compose_assist_failure_reply(detail: str, *, mention_id: str) -> str:
-    """In-thread reply when a linked author's assist command cannot start."""
-    ref = f" (m{mention_id[-5:]})"
-    return _within_reply_cap("\n".join(["Assist run not started", detail, f"Guide in bio{ref}"]))
-
-
 # Where to go when there is nothing to diagnose.
 _ADMIN_CONTACT = "@vidithq"
 
 
-def compose_failure_reply(reason: str | None = None, *, mention_id: str) -> str:
-    """The in-thread reply for a linked author whose tag produced nothing.
+def _refusal_reply(head: str, warning: str, *, mention_id: str) -> str:
+    """The shape of every reply for a tag that led to nothing: ``❌`` status line, one ``⚠``
+    line, then the bot guide link.
 
-    The ``mention_id`` tail makes each reply unique (X 403s a repeat) and is greppable in the
-    ledger.
+    The guide link is the same in every reply, so the ``mention_id`` tail makes each reply
+    unique (X 403s a repeat) and is greppable in the ledger.
     """
-    head = "❌ Nothing saved"
-    ref = f" (m{mention_id[-5:]})"
-    diagnosis = REFUSAL_MESSAGES.get(reason or "")
+    footer = f"{app_url('/bot')} (m{mention_id[-5:]})"
+    return _within_reply_cap("\n".join([f"❌ {head}", f"⚠ {warning}", footer]))
+
+
+def compose_assist_failure_reply(detail: str, *, mention_id: str) -> str:
+    """In-thread reply when a linked author's assist command cannot start."""
+    return _refusal_reply("Assist run not started", detail, mention_id=mention_id)
+
+
+def compose_failure_reply(reason: str | None = None, *, mention_id: str) -> str:
+    """The in-thread reply for a linked author whose tag produced nothing."""
     # No code: the write path raised on every detection, which the analyst
     # can't fix, so point them at the maintainers.
-    warning = f"⚠ {diagnosis}" if diagnosis else f"⚠ Unexpected case. Reach out to {_ADMIN_CONTACT}"
-    return _within_reply_cap("\n".join([head, warning, f"Guide in bio{ref}"]))
+    diagnosis = REFUSAL_MESSAGES.get(reason or "")
+    return _refusal_reply(
+        "Nothing saved",
+        diagnosis or f"Unexpected case. Reach out to {_ADMIN_CONTACT}",
+        mention_id=mention_id,
+    )
+
+
+def compose_no_account_reply(*, mention_id: str) -> str:
+    """The in-thread reply for an author whose handle no Vidit account carries."""
+    return _refusal_reply(
+        "No Vidit account linked to this handle",
+        f"DM {_ADMIN_CONTACT} to ask for one",
+        mention_id=mention_id,
+    )
 
 
 def bot_credentials() -> OAuth1Credentials:
@@ -410,7 +427,9 @@ def _process_mention(
     x_write_client: httpx.Client | None,
     reply_allowed: bool,
 ) -> tuple[BotMentionOutcome, int, str | None, str | None]:
-    assist_cmd = parse_assist_command(mention.text, settings.x_bot_handle)
+    assist_cmd = parse_assist_command(
+        mention.text, settings.x_bot_handle
+    ) or implicit_geolocate_command(mention, bot_user_id=settings.x_bot_user_id)
     if assist_cmd is not None:
         if owner is None:
             return "no_account", 0, None, None
@@ -514,6 +533,27 @@ def _success_reply(assembled: Outcome) -> str:
     )
 
 
+def _no_account_reply_due(db: Session, handle: str) -> bool:
+    """Whether a ``no_account`` mention from ``handle`` earns the no-account reply.
+
+    One reply per handle, read from the ledger: X bills each reply, and these replies spend
+    the hourly cap that linked analysts share. A handle a deactivated account carries earns
+    none.
+    """
+    if db.query(User.id).filter(User.x_handle == handle.lower()).first() is not None:
+        return False
+    answered = (
+        db.query(BotMention.id)
+        .filter(
+            func.lower(BotMention.author_x_handle) == handle.lower(),
+            BotMention.outcome == "no_account",
+            BotMention.reply_post_id.isnot(None),
+        )
+        .first()
+    )
+    return answered is None
+
+
 # Verdicts that earn a linked author a failure reply: ``no_detection`` (named by
 # code) and ``failed`` (the unexpected case). ``created`` / ``updated`` post the
 # success reply, and ``skipped`` is a dedup, not a failure.
@@ -577,19 +617,19 @@ def _process_claimed(
             logger.exception("Bot mention %s failed", mention.tweet_id)
             verdict, created, reply_id = "failed", 0, None
         else:
+            text: str | None = None
+            if verdict in _ANSWERED_VERDICTS and owner is not None:
+                text = compose_failure_reply(failure_reason, mention_id=mention.tweet_id)
+            elif verdict == "no_account" and _no_account_reply_due(db, mention.author_handle):
+                text = compose_no_account_reply(mention_id=mention.tweet_id)
             if (
-                verdict in _ANSWERED_VERDICTS
-                and owner is not None
+                text is not None
                 and mention.in_reply_to_user_id != settings.x_bot_user_id
                 and budget.reply_allowed(mention.author_handle)
             ):
                 # The ``in_reply_to_user_id`` guard breaks the loop where a courtesy
                 # answer to the bot's own reply (which auto-mentions it) earns another.
-                reply_id = _post_reply_failsoft(
-                    mention,
-                    compose_failure_reply(failure_reason, mention_id=mention.tweet_id),
-                    client=x_write_client,
-                )
+                reply_id = _post_reply_failsoft(mention, text, client=x_write_client)
     _finish(db, row_id, outcome=verdict, created_event_count=created, reply_post_id=reply_id)
     outcome.created_event_count += created
     if reply_id is not None:

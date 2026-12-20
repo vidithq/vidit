@@ -29,12 +29,14 @@ from app.services.bot import (
     catch_up,
     catch_up_due,
     compose_failure_reply,
+    compose_no_account_reply,
     compose_reply,
     drain_mentions,
     next_catch_up_slot,
     reply_weighted_len,
 )
 from app.services.detection import Outcome
+from app.services.email_layout import app_url
 from app.services.tweet_ingest import (
     DUPLICATE_MEDIA,
     REFUSAL_MESSAGES,
@@ -360,6 +362,10 @@ def _mentions_client(
     return httpx.Client(transport=httpx.MockTransport(handler))
 
 
+# The bot guide link that ends every refusal reply.
+_GUIDE = app_url("/bot")
+
+
 @pytest.fixture(autouse=True)
 def _bot_settings(monkeypatch):
     bot_settings(monkeypatch)
@@ -540,7 +546,7 @@ def test_tombstoned_tagged_post_earns_a_reply_not_an_error(db, linked_owner, cap
     assert payload["text"] == (
         "❌ Nothing saved\n"
         "⚠ Post not readable (age-restricted, withheld or gone)\n"
-        "Guide in bio (m00017)"
+        f"{_GUIDE} (m00017)"
     )
     ledger = _ledger(db, TOMBSTONE_ID)
     assert ledger.outcome == "no_detection"
@@ -691,19 +697,38 @@ def test_catch_up_recovers_a_mention_the_webhook_dropped(db, linked_owner):
     assert ledger.outcome == "created"
 
 
-def test_unlinked_handle_records_no_account_and_creates_nothing(db):
-    # No account carries HANDLE: ledgered only.
+def test_unlinked_handle_records_no_account_and_is_told_to_ask_for_one(db):
+    # No account carries HANDLE: nothing is written, and the reply says where to ask.
     outcome, _, posted = _run(db, [TAGGED_ID])
 
     assert outcome.outcomes["no_account"] == 1
     assert outcome.created_event_count == 0
-    assert outcome.replies_posted == 0
-    assert posted == []
+    assert outcome.replies_posted == 1
+    (payload,) = posted
+    assert payload["reply"] == {"in_reply_to_tweet_id": TAGGED_ID}
+    assert payload["text"] == compose_no_account_reply(mention_id=TAGGED_ID)
     assert db.query(User).filter(User.x_handle == HANDLE).first() is None
     ledger = _ledger(db, TAGGED_ID)
     assert ledger.outcome == "no_account"
     assert ledger.created_event_count == 0
-    assert ledger.reply_post_id is None
+    assert ledger.reply_post_id == 777
+
+
+def test_unlinked_handle_is_answered_once(db):
+    # X bills each reply: a second tag from the same handle is ledgered only.
+    _run(db, [TAGGED_ID])
+    outcome, _, posted = _run(db, [MIRROR_TG_GEO_ID])
+
+    assert outcome.outcomes["no_account"] == 1
+    assert posted == []
+    assert _ledger(db, MIRROR_TG_GEO_ID).reply_post_id is None
+
+
+def test_no_account_reply_loop_guard_on_replies_to_the_bot(db):
+    outcome, _, posted = _run(db, [TAGGED_ID], reply_to={TAGGED_ID: BOT_USER_ID})
+
+    assert outcome.outcomes["no_account"] == 1
+    assert posted == []
 
 
 def test_deactivated_linked_owner_records_no_account(db, linked_owner):
@@ -716,6 +741,14 @@ def test_deactivated_linked_owner_records_no_account(db, linked_owner):
     assert outcome.outcomes["no_account"] == 1
     assert outcome.created_event_count == 0
     assert posted == []
+
+
+def test_compose_no_account_reply_names_the_contact_and_stays_in_the_cap():
+    first, warning, footer = compose_no_account_reply(mention_id="123456789").splitlines()
+    assert first == "❌ No Vidit account linked to this handle"
+    assert warning == "⚠ DM @vidithq to ask for one"
+    assert footer == f"{_GUIDE} (m56789)"
+    assert reply_weighted_len("\n".join([first, warning, footer])) <= REPLY_MAX_WEIGHTED_LEN
 
 
 def test_a_persist_that_raised_on_every_detection_answers_the_analyst(
@@ -765,8 +798,7 @@ def test_non_conforming_mention_from_linked_author_gets_failure_reply(db, linked
     text = payload["text"]
     assert isinstance(text, str)
     assert text.startswith("❌ Nothing saved\n⚠ No coordinate in the post\n")
-    assert "(m00004)" in text  # the anti-duplicate mention tail
-    assert "http" not in text and ".app" not in text and ".com" not in text
+    assert text.endswith(f"{_GUIDE} (m00004)")  # the guide link and the anti-duplicate tail
     ledger = _ledger(db, NO_COORD_ID)
     assert ledger.outcome == "no_detection"
     assert ledger.reply_post_id == 777
@@ -1152,9 +1184,8 @@ def test_compose_failure_reply_without_diagnosis_routes_to_the_maintainers():
     text = compose_failure_reply(mention_id="2081747867450957995")
     assert text.startswith("❌ Nothing saved\n")
     assert "@vidithq" in text
-    assert "http" not in text and ".app" not in text and ".com" not in text
     # Footer intact, then the cap.
-    assert text.endswith("Guide in bio (m57995)")
+    assert text.endswith(f"{_GUIDE} (m57995)")
     assert reply_weighted_len(text) <= REPLY_MAX_WEIGHTED_LEN
 
 
@@ -1165,8 +1196,7 @@ def test_compose_failure_reply_carries_one_diagnosis_line_per_reason():
         first, warning, footer = text.splitlines()
         assert first == "❌ Nothing saved"
         assert warning == f"⚠ {diag}"
-        assert footer == "Guide in bio (m56789)"
-        assert "http" not in text and ".app" not in text and ".com" not in text
+        assert footer == f"{_GUIDE} (m56789)"
         # The intact footer keeps this honest: an over-cap reply comes back truncated.
         assert reply_weighted_len(text) <= REPLY_MAX_WEIGHTED_LEN
     assert compose_failure_reply("no_such_reason", mention_id="1").startswith("❌ Nothing saved\n")
