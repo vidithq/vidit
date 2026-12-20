@@ -1,5 +1,7 @@
 """Event collection endpoints: map points, card lists, drafts, duplicate probe, and create."""
 
+import gzip
+
 from fastapi import APIRouter, Query, Request, status
 from fastapi.responses import Response
 
@@ -16,6 +18,8 @@ from app.schemas.event import (
     EventRead,
     MapPointItem,
     PaginatedEventDetails,
+    PointColumnsRead,
+    PointIdsRead,
     PossibleDuplicateRead,
 )
 from app.services import events as events_service
@@ -43,6 +47,44 @@ def list_points(
         media_type="application/json",
         headers={"Cache-Control": "public, max-age=30", "X-Cache": cache_status},
     )
+
+
+def _snapshot_response(request: Request, version: str, body: bytes, cache_status: str) -> Response:
+    """Serve one gzip-compressed body of a point snapshot: 304 to a reader that holds this
+    ``version``, the stored bytes to one that accepts gzip."""
+    etag = f'"{version}"'
+    headers = {
+        # Revalidated on every read, so the columns and the ids a browser holds never drift apart.
+        "Cache-Control": "public, no-cache",
+        "ETag": etag,
+        "Vary": "Accept-Encoding",
+        "X-Cache": cache_status,
+    }
+    if etag in request.headers.get("if-none-match", ""):
+        return Response(status_code=status.HTTP_304_NOT_MODIFIED, headers=headers)
+    if "gzip" in request.headers.get("accept-encoding", ""):
+        headers["Content-Encoding"] = "gzip"
+    else:
+        body = gzip.decompress(body)
+    return Response(content=body, media_type="application/json", headers=headers)
+
+
+@router.get("/points/columns", responses={200: {"model": PointColumnsRead}})
+@authenticated_read_quota
+@limiter.limit("60/minute")
+def list_point_columns(request: Request, filters: Filters, db: DB):
+    """Return every map point as parallel arrays, without the ids."""
+    snapshot, cache_status = events_queries.get_point_snapshot(db, filters=filters)
+    return _snapshot_response(request, snapshot.version, snapshot.columns, cache_status)
+
+
+@router.get("/points/ids", responses={200: {"model": PointIdsRead}})
+@authenticated_read_quota
+@limiter.limit("60/minute")
+def list_point_ids(request: Request, filters: Filters, db: DB):
+    """Return the event id of each index of ``/events/points/columns``."""
+    snapshot, cache_status = events_queries.get_point_snapshot(db, filters=filters)
+    return _snapshot_response(request, snapshot.version, snapshot.ids, cache_status)
 
 
 @router.get("", response_model=list[EventList])

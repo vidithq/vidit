@@ -113,7 +113,7 @@ CI verifies that this table matches `API_TOKEN_ALLOWED_ROUTES` in [`backend/app/
 | Area | Endpoints |
 |---|---|
 | **Identity** | `GET /auth/me` |
-| **Events and uploads** | `GET /events`, `GET /events/points`, `GET /events/{event_id}`, `GET /events/{event_id}/versions`, `GET /events/{event_id}/versions/{version_no}`, `POST /events`, `POST /events/{event_id}/versions`, `POST /uploads` |
+| **Events and uploads** | `GET /events`, `GET /events/points`, `GET /events/points/columns`, `GET /events/points/ids`, `GET /events/{event_id}`, `GET /events/{event_id}/versions`, `GET /events/{event_id}/versions/{version_no}`, `POST /events`, `POST /events/{event_id}/versions`, `POST /uploads` |
 | **Cases** | `GET /cases/{case_id}`, `GET /cases/{case_id}/events`, `GET /users/{username}/cases`, `POST /cases`, `PATCH /cases/{case_id}`, `POST /cases/{case_id}/events`, `PUT /cases/{case_id}/events/{event_id}` |
 | **Sources** | `GET /sources`, `GET /sources/{source_id}`, `GET /users/{username}/sources`, `POST /sources`, `PATCH /sources/{source_id}`, `POST /sources/probe` |
 | **OSA exchange** | `GET /events/osa`, `GET /events/{event_id}/osa`, `GET /cases/{case_id}/osa`, `GET /sources/{source_id}/osa`, `POST /osa/import` |
@@ -162,6 +162,7 @@ Every paged list clamps `limit` or `per_page` to `MAX_PAGE_SIZE = 100` (clamped,
 - **Cursor pagination:** Primary feeds and lists (`/events`, `/feed`, `/cases/{id}/events`, `/notifications`, `/users/{username}/*`, `/events/{id}/versions`, `/sites/{id}/versions`, `/assist/runs`, `/admin/invite-codes`) take `limit` and an opaque `cursor` encoding the last row's total-order keyset. When another page exists, the response includes a CORS-exposed `Link: <url>; rel="next"` header preserving the active query filters. Most cursor lists return a bare JSON array; version lists return `{items, total}`. Search endpoints (`/search`, `/search/sections`) return cursors in the response body (max 50 and 10 per section).
 - **Offset pagination:** `/events/drafts` and `/admin/reports` accept `page` and `per_page` and return `{items, total, page, per_page}` (drafts add `ready_total` and `incomplete_total`).
 - **Bounded unpaged lists:** `/events/points` requires a `bbox` viewport filter. `/tags` and `/conflicts` return the full referential up to the ceiling of 2,000 rows.
+- **Map point snapshot:** `/events/points/columns` and `/events/points/ids` return every map point under the filter set, with no `bbox`. `columns` holds parallel arrays (`lat`, `lng`, `occurred_date`, `added_date`, `draft`), one index per event, with coordinates rounded to 6 decimals. `ids` holds the event id of each index. Both carry a `version` that names their content: pair them only when the versions match, and read both again when they differ. Each response sends the version as its `ETag` with `Cache-Control: public, no-cache`, and a request whose `If-None-Match` holds it gets `304`. A write reaches the snapshot within 10 seconds.
 
 ### Concurrency and versioning
 

@@ -10,6 +10,7 @@ from datetime import UTC, date, datetime
 
 import pytest
 
+from app.cache import invalidate_points, point_snapshots
 from app.models.conflict import Conflict
 from app.models.event import STATUS_DRAFT
 from app.models.tag import Tag
@@ -474,6 +475,109 @@ def test_points_filters_media(db, author):
 
     # A junk media value is rejected (422), not silently treated as "no match".
     assert client.get(f"/api/v1/events/points?bbox={WORLD_BBOX}&media=bogus").status_code == 422
+
+
+def _snapshot_part(part: str, query: str = "", **headers: str):
+    return client.get(f"/api/v1/events/points/{part}{query}", headers=headers)
+
+
+def test_point_snapshot_lists_columns_and_ids_in_one_order(db, author):
+    geo = make_event(db, author=author, lat=48.123456789, lng=34.5)
+    detected = make_detection(db, author=author, title="Detected geo", source_url=None)
+
+    columns = _snapshot_part("columns").json()
+    ids = _snapshot_part("ids").json()
+
+    assert columns["version"] == ids["version"]
+    for name in ("lat", "lng", "occurred_date", "added_date", "draft"):
+        assert len(columns[name]) == len(ids["ids"]), name
+    row = ids["ids"].index(str(geo.id))
+    assert columns["lat"][row] == 48.123457, "coordinates round to 6 decimals"
+    assert columns["lng"][row] == 34.5
+    assert columns["occurred_date"][row] == geo.occurred_date.isoformat()
+    assert columns["added_date"][row] == geo.created_at.date().isoformat()
+    assert columns["draft"][row] == 0
+    assert columns["draft"][ids["ids"].index(str(detected.id))] == 1
+
+
+def test_point_snapshot_needs_no_bbox_and_leaves_out_what_points_leaves_out(db, author):
+    live = make_event(db, author=author)
+    dead = make_event(db, author=author, deleted=True)
+    dateless = make_event(db, author=author, occurred_date=None, source_url=None)
+
+    ids = _snapshot_part("ids").json()["ids"]
+    columns = _snapshot_part("columns").json()
+
+    assert str(live.id) in ids
+    assert str(dead.id) not in ids
+    assert columns["occurred_date"][ids.index(str(dateless.id))] is None
+
+
+def test_point_snapshot_keys_on_filter_combination(db, author, free_tag):
+    tagged = make_event(db, author=author, tags=[free_tag])
+    make_event(db, author=author)
+
+    unfiltered = _snapshot_part("ids")
+    filtered = _snapshot_part("ids", f"?tag={free_tag.name}")
+
+    assert unfiltered.headers["x-cache"] == "MISS"
+    assert filtered.headers["x-cache"] == "MISS", "different filter must MISS"
+    assert filtered.json()["ids"] == [str(tagged.id)]
+    assert _snapshot_part("columns", f"?tag={free_tag.name}").headers["x-cache"] == "HIT", (
+        "the columns and the ids of one filter set share an entry"
+    )
+
+
+def test_point_snapshot_answers_304_until_the_points_change(db, author):
+    make_event(db, author=author)
+    first = _snapshot_part("columns")
+    assert first.headers["cache-control"] == "public, no-cache"
+
+    unchanged = _snapshot_part("columns", **{"If-None-Match": first.headers["etag"]})
+    assert unchanged.status_code == 304
+    assert unchanged.content == b""
+
+    # A rebuild of the same points keeps the version.
+    invalidate_points()
+    rebuilt = _snapshot_part("columns", **{"If-None-Match": first.headers["etag"]})
+    assert rebuilt.headers["x-cache"] == "MISS"
+    assert rebuilt.status_code == 304
+
+    make_event(db, author=author)
+    invalidate_points()
+    changed = _snapshot_part("columns", **{"If-None-Match": first.headers["etag"]})
+    assert changed.status_code == 200
+    assert changed.headers["etag"] != first.headers["etag"]
+
+
+def test_point_snapshot_outlives_a_write_for_its_minimum_age(db, author, monkeypatch):
+    make_event(db, author=author)
+    first = _snapshot_part("ids")
+    assert first.headers["x-cache"] == "MISS"
+
+    monkeypatch.setattr(point_snapshots, "_min_age", 60)
+    make_event(db, author=author)
+    invalidate_points()
+    recent = _snapshot_part("ids")
+    assert recent.headers["x-cache"] == "STALE"
+    assert recent.content == first.content
+
+    monkeypatch.setattr(point_snapshots, "_min_age", 0)
+    rebuilt = _snapshot_part("ids")
+    assert rebuilt.headers["x-cache"] == "MISS"
+    assert len(rebuilt.json()["ids"]) == len(first.json()["ids"]) + 1
+
+
+def test_point_snapshot_serves_plain_json_to_a_reader_without_gzip(db, author):
+    geo = make_event(db, author=author)
+
+    compressed = _snapshot_part("ids")
+    plain = _snapshot_part("ids", **{"Accept-Encoding": "identity"})
+
+    assert compressed.headers["content-encoding"] == "gzip"
+    assert "content-encoding" not in plain.headers
+    assert str(geo.id) in plain.json()["ids"]
+    assert plain.json() == compressed.json()
 
 
 def _points_key(**filters) -> str:

@@ -90,6 +90,8 @@ _READ_LIMITS = [
     # ``bbox`` is required: validation runs before the limiter, so a bare call
     # would 422 without touching the bucket.
     (f"/api/v1/events/points?bbox={WORLD_BBOX}", 60),
+    ("/api/v1/events/points/columns", 60),
+    ("/api/v1/events/points/ids", 60),
     ("/api/v1/search?q=vidit", 60),
     ("/api/v1/search/sections?q=vidit", 60),
     ("/api/v1/search/dates?q=vidit", 60),

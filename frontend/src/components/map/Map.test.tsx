@@ -1,12 +1,12 @@
 import { act, render } from "@testing-library/react";
 import { createExpression, featureFilter, validateStyleMin } from "@maplibre/maplibre-gl-style-spec";
 import type { FeatureCollection } from "geojson";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { apiFetch } from "@/test/apiStub";
 vi.mock("@/lib/api", () => import("@/test/apiStub"));
 
-import { mapStub } from "@/test/maplibreStub";
+import { fakeMap, mapStub } from "@/test/maplibreStub";
 
 type Props = Record<string, unknown>;
 vi.mock("react-map-gl/maplibre", () => import("@/test/maplibreStub"));
@@ -78,12 +78,82 @@ function shows(id: string, properties: Props): boolean {
   return filter({ zoom: 5 }, { type: 1, properties, geometry: [] } as never);
 }
 
+/** What the points source holds after the latest render. */
+function pointsData(): FeatureCollection {
+  return mapStub.sources.findLast((s) => s.id === "points")?.data as FeatureCollection;
+}
+
 function sitePoint(id: string): Props {
-  const points = mapStub.sources.find((s) => s.id === "points")?.data as FeatureCollection;
-  const feature = points.features.find((f) => f.properties?.id === id);
+  const feature = pointsData().features.find((f) => f.properties?.id === id);
   if (!feature?.properties) throw new Error(`no point ${id}`);
   return feature.properties;
 }
+
+/** Puts the stub camera at a zoom and a latitude, as a move of the globe does. */
+function moveCamera(zoom: number, lat: number) {
+  fakeMap.getZoom.mockReturnValue(zoom);
+  fakeMap.getCenter.mockReturnValue({ lat, lng: 0, toArray: () => [0, lat] });
+  mapStub.fire("move");
+}
+
+// Close enough that the depot, the airbase and the event each stand alone.
+beforeEach(() => {
+  fakeMap.getZoom.mockReturnValue(9);
+});
+
+describe("<Map> clusters", () => {
+  const clusters = () =>
+    pointsData()
+      .features.filter((f) => f.properties?.cluster)
+      .map((f) => ({ points: f.properties?.point_count, sites: f.properties?.sites }));
+
+  it("joins the points and the sites the zoom brings together, and counts the sites apart", () => {
+    fakeMap.getZoom.mockReturnValue(4);
+    renderMap();
+    // The depot and the event, a tenth of a degree apart; the airbase stands alone.
+    expect(clusters()).toEqual([{ points: 2, sites: 1 }]);
+    expect(sitePoint(AIRBASE.id)).toMatchObject({ kind: "site", selected: 0 });
+  });
+
+  it("keeps its clusters while a rotation of the globe moves the map zoom", () => {
+    fakeMap.getZoom.mockReturnValue(4.02);
+    renderMap();
+    const before = pointsData();
+
+    // Centred on 60° north the globe shows the same planet half a zoom lower.
+    moveCamera(3.52, 60);
+    expect(pointsData()).toBe(before);
+
+    // A zoom out at the first latitude widens the clusters.
+    moveCamera(2.52, 45);
+    expect(clusters()).toEqual([{ points: 3, sites: 2 }]);
+  });
+
+  it("marks the selected pin and the dimmed pins without a new index", () => {
+    const { rerender } = render(<Map points={[EVENT]} sites={[]} zoom={9} />);
+    expect(sitePoint(EVENT_ID)).toMatchObject({ selected: 0, dimmed: 0 });
+
+    rerender(
+      <Map points={[EVENT]} sites={[]} zoom={9} selectedId={EVENT_ID} dimmedIds={new Set([EVENT_ID])} />,
+    );
+    expect(sitePoint(EVENT_ID)).toMatchObject({ selected: 1, dimmed: 1 });
+  });
+
+  it("takes no click on a pin whose id is still loading", () => {
+    const onPointClick = vi.fn();
+    render(<Map points={[["", 48.6, 37.9, null, "2026-10-01", 0]]} onPointClick={onPointClick} zoom={9} />);
+
+    const pin = (id: string) => ({
+      geometry: { type: "Point", coordinates: [37.9, 48.6] },
+      properties: { id },
+    });
+    mapStub.fire("click", { onLayer: true, features: [pin("")] });
+    expect(onPointClick).not.toHaveBeenCalled();
+
+    mapStub.fire("click", { onLayer: true, features: [pin(EVENT_ID)] });
+    expect(onPointClick).toHaveBeenCalledWith(EVENT_ID);
+  });
+});
 
 describe("<Map> sites", () => {
   it("builds layers the style spec accepts", () => {
@@ -167,13 +237,13 @@ describe("<Map> sites", () => {
   });
 
   it("puts no site in the clusters from zoom 10, where the zones stand for them", () => {
+    fakeMap.getZoom.mockReturnValue(11);
     render(
       <Map points={[EVENT]} sites={[DEPOT]} zoom={11}>
         <SiteLayers sites={[DEPOT]} />
       </Map>,
     );
-    const points = mapStub.sources.find((s) => s.id === "points")?.data as FeatureCollection;
-    expect(points.features.map((f) => f.properties?.id)).toEqual([EVENT_ID]);
+    expect(pointsData().features.map((f) => f.properties?.id)).toEqual([EVENT_ID]);
   });
 
   it("omits cluster and points layers when no points or sites are passed", () => {

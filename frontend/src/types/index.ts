@@ -35,6 +35,11 @@ export type EventOrigin = components["schemas"]["EventRead"]["origin"];
 export type MapPoint =
   operations["list_points_api_v1_events_points_get"]["responses"][200]["content"]["application/json"][number];
 
+/** Every map point as parallel arrays, one index per event (`/events/points/columns`). */
+export type PointColumns = components["schemas"]["PointColumnsRead"];
+/** The event id of each `PointColumns` index (`/events/points/ids`). */
+export type PointIds = components["schemas"]["PointIdsRead"];
+
 /** Index of `occurred_date` in the `MapPoint` tuple. */
 export const POINT_OCCURRED_DATE = 3;
 /** Index of `added_date` in the `MapPoint` tuple. */

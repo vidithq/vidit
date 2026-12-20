@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload
 
-from app.cache import points_cache
+from app.cache import invalidate_points
 from app.errors import CodedError, EventNotFoundError, VersionNotFoundError
 from app.models.audit_log import (
     ACTION_CASE_ERASED,
@@ -185,7 +185,7 @@ def set_takedown[T: (Case, Site, Source)](
     moved = move_takedown(db, row=row, hidden=hidden, actor_id=actor_id)
     db.commit()
     if moved and isinstance(row, Source):
-        points_cache.invalidate()
+        invalidate_points()
     return row
 
 
@@ -280,7 +280,7 @@ def resolve_report(
             log_admin_event(db, actor_id=actor_id, action=ACTION_CASE_ERASED, target=erased)
     db.commit()
     if hidden_changed:
-        points_cache.invalidate()
+        invalidate_points()
     return (
         db.query(ContentReport).options(*REPORT_LOADS).filter(ContentReport.id == report_id).one()
     )
@@ -309,7 +309,7 @@ def set_event_moderation(
 
     db.commit()
     if hidden_changed:
-        points_cache.invalidate()
+        invalidate_points()
     return event
 
 

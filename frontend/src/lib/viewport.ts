@@ -1,5 +1,5 @@
 /**
- * Viewport to `?bbox=` maths for the map's point fetch (`/events/points` requires a bbox).
+ * Viewport and `?bbox=` maths for the maps and the reads that take a box.
  *
  * Hand-kept mirror of `services/event_filters.parse_bbox`: field order `south,west,north,east`,
  * latitudes in [-90, 90], longitudes in [-180, 180], south <= north, west <= east. Change the
@@ -25,13 +25,8 @@ export const WORLD_BOUNDS: MapBounds = {
   east: LNG_MAX,
 };
 
-/** Margin past each viewport edge as a fraction of its span: a quarter-screen, so shorter
- *  pans reuse points in memory (payload stays within ~2.25x the visible area). */
+/** Margin past each viewport edge as a fraction of its span: a quarter-screen. */
 export const VIEWPORT_PADDING = 0.25;
-
-/** Wait after the last `moveend` before refetching, so a burst of move events settles into
- *  one request. */
-export const VIEWPORT_DEBOUNCE_MS = 300;
 
 /** Decimal places in the bbox (~11 m at the equator); rounding is outward. */
 const BBOX_PRECISION = 4;
@@ -77,8 +72,7 @@ export function normalizeBounds(bounds: MapBounds): MapBounds {
   return { south, west, north, east };
 }
 
-/** Grow a viewport by `VIEWPORT_PADDING` of its span on every side, clamped. This is what
- *  gets fetched; the viewport is tested against it. */
+/** Grow a viewport by `VIEWPORT_PADDING` of its span on every side, clamped. */
 export function padBounds(bounds: MapBounds): MapBounds {
   const base = normalizeBounds(bounds);
   const latMargin = (base.north - base.south) * VIEWPORT_PADDING;
@@ -91,8 +85,7 @@ export function padBounds(bounds: MapBounds): MapBounds {
   };
 }
 
-/** True when `inner` lies wholly inside `outer`, so the points already
- *  fetched for `outer` cover it and no request is needed. */
+/** True when `inner` lies wholly inside `outer`. */
 export function boundsContain(outer: MapBounds, inner: MapBounds): boolean {
   const box = normalizeBounds(inner);
   return (
@@ -101,6 +94,12 @@ export function boundsContain(outer: MapBounds, inner: MapBounds): boolean {
     outer.west <= box.west &&
     outer.east >= box.east
   );
+}
+
+/** A test for the coordinates a raw MapLibre viewport holds. */
+export function boundsTest(bounds: MapBounds): (lat: number, lng: number) => boolean {
+  const { south, west, north, east } = normalizeBounds(bounds);
+  return (lat, lng) => lat >= south && lat <= north && lng >= west && lng <= east;
 }
 
 /** Serialise to `south,west,north,east`. Edges round outward, so the box never shrinks and

@@ -103,6 +103,12 @@ const ROUTES: [RegExp, unknown][] = [
   // below stay distinct.
   [/^\/events$/, [FEED_EVENT]],
   [/^\/events\/points$/, []],
+  // The map's point snapshot: no event, so the map shows no pin.
+  [
+    /^\/events\/points\/columns$/,
+    { version: "empty", lat: [], lng: [], occurred_date: [], added_date: [], draft: [] },
+  ],
+  [/^\/events\/points\/ids$/, { version: "empty", ids: [] }],
   [/^\/feed$/, FEED_ITEMS],
   [/^\/search$/, EMPTY_SEARCH],
   [/^\/search\/authors$/, { authors: [] }],

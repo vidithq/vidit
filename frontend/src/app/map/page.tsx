@@ -8,18 +8,14 @@ import {
   POINT_OCCURRED_DATE,
   type EventDetail,
   type MapPoint,
+  type PointColumns,
+  type PointIds,
 } from "@/types";
 import { useApiResource } from "@/hooks/useApiResource";
 import { apiFetch } from "@/lib/api";
-import { readError, type ReadableError } from "@/lib/errors";
+import { SERVER_FAULT, readError, type ReadableError } from "@/lib/errors";
 import { appendEventFilterParams } from "@/lib/search";
-import {
-  VIEWPORT_DEBOUNCE_MS,
-  boundsContain,
-  padBounds,
-  toBboxParam,
-  type MapBounds,
-} from "@/lib/viewport";
+import { WORLD_BOUNDS, boundsTest, toBboxParam, type MapBounds } from "@/lib/viewport";
 import { eventPanelContent } from "@/components/event/EventDetailBody";
 import { MapFilters } from "@/components/map/MapFilters";
 import { MapSidePanel } from "@/components/map/MapSidePanel";
@@ -43,8 +39,13 @@ const SiteLayers = dynamic(
   { ssr: false },
 );
 
-/** The `/events/points` filters of a filter state: every filter but the Show pick and the date
- *  windows, which apply in memory. */
+// Wait after the last change of the sites date before reading them, so a scrub of the event date
+// window settles into one request.
+const SITES_DEBOUNCE_MS = 300;
+const WORLD_BBOX = toBboxParam(WORLD_BOUNDS);
+
+/** The points filters of a filter state: every filter but the Show pick and the date windows,
+ *  which apply in memory. */
 function pointsQuery(filters: FilterState): string {
   const params = new URLSearchParams();
   appendEventFilterParams(params, {
@@ -58,8 +59,26 @@ function pointsQuery(filters: FilterState): string {
   return params.toString();
 }
 
+/** One half of the map's points: `columns` draws them, `ids` names them. */
+function pointsPath(part: "columns" | "ids", query: string): string {
+  return query ? `/events/points/${part}?${query}` : `/events/points/${part}`;
+}
+
+/** The columns as point tuples. A point has an empty id until `ids` answers the same version. */
+function toMapPoints(columns: PointColumns, ids: PointIds | null): MapPoint[] {
+  const names = ids?.version === columns.version ? ids.ids : null;
+  return columns.lat.map((lat, i) => [
+    names?.[i] ?? "",
+    lat,
+    columns.lng[i],
+    columns.occurred_date[i],
+    columns.added_date[i],
+    columns.draft[i],
+  ]);
+}
+
 /** The points of the picked statuses (every status when none is picked): the client counterpart
- *  of `?status=`. `/events/points` serves live `geolocated` and `draft` rows only. */
+ *  of `?status=`. The points endpoints serve live `geolocated` and `draft` rows only. */
 function pointsOfStatuses(points: MapPoint[], statuses: string[]): MapPoint[] {
   if (statuses.length === 0) return points;
   return points.filter((p) =>
@@ -79,18 +98,20 @@ export default function HomePage() {
     setSelectedSiteId,
   } = useMapState();
 
-  const [points, setPoints] = useState<MapPoint[]>([]);
+  // The columns the map draws, with the filters they were read under. The whole world loads at
+  // once, so a pan, a zoom or a rotation reads nothing.
+  const [loaded, setLoaded] = useState<{ query: string; columns: PointColumns } | null>(null);
+  const [ids, setIds] = useState<PointIds | null>(null);
   // The last points read failed: an empty map must not read as a map with nothing on it.
   const [pointsError, setPointsError] = useState<ReadableError | null>(null);
-  // Bumped by Retry, to run the same points read again.
+  // Bumped to run the same points read again: by Retry, and once when the ids answer another
+  // version than the columns.
   const [pointsAttempt, setPointsAttempt] = useState(0);
+  const versionRetriedRef = useRef(false);
   // Key of the latest settled points read: loading is derived from key mismatch instead of a synchronous effect setState.
   const [settledPointsKey, setSettledPointsKey] = useState<string | null>(null);
-  // The `?bbox=` loaded; `/events/points` serves one viewport, so nothing fetches until the first bounds.
-  const [bbox, setBbox] = useState<string | null>(null);
-  // The padded region those points cover; a viewport inside it needs no request.
-  const coveredRef = useRef<MapBounds | null>(null);
-  const boundsTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // The visible rectangle: the panel counts what it holds, and the export takes it as its box.
+  const [viewport, setViewport] = useState<MapBounds | null>(null);
   const shown = showScope(filters.show);
   const sitesShown = shown.others;
   // Keyed on the selection in context, so returning to the map re-reads it.
@@ -106,52 +127,72 @@ export default function HomePage() {
   // Keyed on the serialized filters: the Show pick and the date windows apply in memory, so
   // changing them must not refetch.
   const serverFilters = pointsQuery(filters);
-  const pointsKey = bbox ? `${bbox}|${serverFilters}|${pointsAttempt}` : null;
-  const loading = pointsKey !== null && settledPointsKey !== pointsKey;
+  const pointsKey = `${serverFilters}|${pointsAttempt}`;
+  const loading = settledPointsKey !== pointsKey;
 
   const retryPoints = useCallback(() => {
+    versionRetriedRef.current = false;
     setPointsAttempt((n) => n + 1);
   }, []);
 
   useEffect(() => {
-    if (!bbox || !pointsKey) return;
     const controller = new AbortController();
-    const params = new URLSearchParams(serverFilters);
-    // Required: the endpoint 422s without it, and the viewport bounds the payload.
-    params.set("bbox", bbox);
-
-    apiFetch<MapPoint[]>(`/events/points?${params.toString()}`, {
-      signal: controller.signal,
-    })
-      .then((next) => {
+    apiFetch<PointColumns>(pointsPath("columns", serverFilters), { signal: controller.signal })
+      .then((columns) => {
         if (controller.signal.aborted) return;
-        setPoints(next);
+        setLoaded({ query: serverFilters, columns });
         setPointsError(null);
         setSettledPointsKey(pointsKey);
       })
       .catch((err: unknown) => {
-        // Coverage is claimed at request time: drop the claim on a real failure so the next move-end retries. Skip when superseded.
         if (controller.signal.aborted) return;
-        coveredRef.current = null;
         setPointsError(readError(err));
         setSettledPointsKey(pointsKey);
       });
 
     return () => controller.abort();
-  }, [bbox, serverFilters, pointsKey]);
+  }, [serverFilters, pointsKey]);
 
-  // Debounced so scrubbing the event date window settles into one request per resting date.
+  // The ids load once the columns are drawn: a pin needs its id only for a click or a hover.
+  useEffect(() => {
+    if (!loaded) return;
+    const controller = new AbortController();
+    apiFetch<PointIds>(pointsPath("ids", loaded.query), { signal: controller.signal })
+      .then((next) => {
+        if (controller.signal.aborted) return;
+        if (next.version === loaded.columns.version) {
+          versionRetriedRef.current = false;
+          setIds(next);
+        } else if (!versionRetriedRef.current) {
+          // The points changed between the two reads: read both again.
+          versionRetriedRef.current = true;
+          setPointsAttempt((n) => n + 1);
+        } else {
+          setPointsError(SERVER_FAULT);
+        }
+      })
+      .catch((err: unknown) => {
+        if (!controller.signal.aborted) setPointsError(readError(err));
+      });
+
+    return () => controller.abort();
+  }, [loaded]);
+
+  const points = useMemo(() => (loaded ? toMapPoints(loaded.columns, ids) : []), [loaded, ids]);
+
+  // Every site loads at once, like the points: a site is a point in the clusters, and one that
+  // came in with a pan would regroup them.
   useDebouncedEffect(
     () => {
-      if (!sitesShown || !bbox) return;
+      if (!sitesShown) return;
       const controller = new AbortController();
-      apiFetch<SiteListItem[]>(sitesPath(bbox, asOf), { signal: controller.signal })
+      apiFetch<SiteListItem[]>(sitesPath(WORLD_BBOX, asOf), { signal: controller.signal })
         .then(setSites)
         .catch(() => {});
       return () => controller.abort();
     },
-    [sitesShown, bbox, asOf],
-    VIEWPORT_DEBOUNCE_MS,
+    [sitesShown, asOf],
+    SITES_DEBOUNCE_MS,
   );
 
   const mapSites = useMemo(() => (sitesShown ? sites : []), [sites, sitesShown]);
@@ -180,34 +221,6 @@ export default function HomePage() {
     [setSelectedId, setSelectedSiteId],
   );
 
-  // Debounced so a drag or wheel zoom settles into one request; a containment check drops pans that need no new points.
-  const handleBoundsChange = useCallback((next: MapBounds) => {
-    const apply = () => {
-      const covered = coveredRef.current;
-      if (covered && boundsContain(covered, next)) return;
-      const padded = padBounds(next);
-      coveredRef.current = padded;
-      setBbox(toBboxParam(padded));
-    };
-    if (boundsTimerRef.current) clearTimeout(boundsTimerRef.current);
-    // The first viewport is the initial load: no debounce.
-    if (coveredRef.current === null) {
-      apply();
-      return;
-    }
-    boundsTimerRef.current = setTimeout(() => {
-      boundsTimerRef.current = null;
-      apply();
-    }, VIEWPORT_DEBOUNCE_MS);
-  }, []);
-
-  useEffect(
-    () => () => {
-      if (boundsTimerRef.current) clearTimeout(boundsTimerRef.current);
-    },
-    []
-  );
-
   // The Show field and both timeline windows filter client-side (`POINT_DRAFT_FLAG`, event and
   // added dates); a point with no event date is never dropped by its window.
   const statusFiltered = useMemo(
@@ -225,6 +238,19 @@ export default function HomePage() {
     [statusFiltered, eventFrom, eventTo, addedFrom, addedTo],
   );
 
+  // The panel describes the visible rectangle: its timelines and its count follow the camera.
+  const inView = useMemo(() => {
+    if (!viewport) return { panelPoints: statusFiltered, count: visiblePoints.length + mapSites.length };
+    const holds = boundsTest(viewport);
+    const within = ([, lat, lng]: MapPoint) => holds(lat, lng);
+    return {
+      panelPoints: statusFiltered.filter(within),
+      count:
+        visiblePoints.filter(within).length +
+        mapSites.filter((site) => holds(site.centroid.lat, site.centroid.lng)).length,
+    };
+  }, [viewport, statusFiltered, visiblePoints, mapSites]);
+
   return (
     <div className="h-dvh w-screen relative overflow-hidden bg-neutral-950">
       <Map
@@ -237,7 +263,7 @@ export default function HomePage() {
         center={{ lat: viewState.latitude, lng: viewState.longitude }}
         zoom={viewState.zoom}
         onViewChange={setViewState}
-        onBoundsChange={handleBoundsChange}
+        onBoundsChange={setViewport}
         goToControl
       >
         {sitesShown && (
@@ -251,10 +277,10 @@ export default function HomePage() {
       </Map>
 
       <MapFilters
-        points={statusFiltered}
-        count={visiblePoints.length + mapSites.length}
+        points={inView.panelPoints}
+        count={inView.count}
         loading={loading}
-        bbox={bbox}
+        bbox={viewport && toBboxParam(viewport)}
       />
 
       {pointsError && (

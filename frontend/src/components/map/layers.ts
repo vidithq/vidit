@@ -7,7 +7,7 @@ import type { paletteMapColors } from "@/lib/palette";
 import type { Zone } from "@/lib/sites";
 import type { Brightness } from "./basemap";
 
-/** Clustering stops past this zoom (`clusterMaxZoom` on the points source). */
+/** Clustering stops past this zoom. */
 export const CLUSTER_MAX_ZOOM = 14;
 
 /** Layer ids of the event pins, shared with the site layers that must stay under them. The
@@ -102,17 +102,6 @@ export function presentTapLayers(map: { getLayer(id: string): unknown }): string
 }
 
 const IS_SITE: ExpressionSpecification = ["==", ["get", "kind"], "site"];
-
-/** The clustering of the event points source, which also holds the sites below
- *  `SITE_POINT_MAX_ZOOM`: a cluster counts its sites apart from its total. */
-export const CLUSTER_SOURCE = {
-  cluster: true,
-  clusterMaxZoom: CLUSTER_MAX_ZOOM,
-  clusterRadius: 50,
-  clusterProperties: {
-    sites: ["+", ["case", IS_SITE, 1, 0]],
-  } satisfies Record<string, [unknown, unknown]>,
-} as const;
 
 export const POINT_COUNT: ExpressionSpecification = ["get", "point_count"];
 export const SITE_COUNT: ExpressionSpecification = ["get", "sites"];

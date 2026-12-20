@@ -13,7 +13,7 @@ from shapely.geometry import Point
 from sqlalchemy import func
 from sqlalchemy.orm import Session, joinedload, selectinload
 
-from app.cache import points_cache
+from app.cache import invalidate_points
 from app.errors import EventNotFoundError
 from app.models.case import Case, CaseSource
 from app.models.event import (
@@ -131,7 +131,7 @@ def create_with_evidence(
         sweep_context="event create rollback",
         note=form.note,
     )
-    points_cache.invalidate()
+    invalidate_points()
     return reloaded
 
 
@@ -209,7 +209,7 @@ def publish_version(
         sweep_context=f"event {geo.id} publish_version rollback",
         note=form.note,
     )
-    points_cache.invalidate()
+    invalidate_points()
     return reloaded
 
 
@@ -400,7 +400,7 @@ def close(
             )
             db.expire(geo, ["event_sources", "sources"])
     db.commit()
-    points_cache.invalidate()
+    invalidate_points()
     if removed:
         sweep_unreferenced(db, removed, context=f"event {event_id} close")
     return reload_event_detail(db, event_id)

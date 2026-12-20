@@ -42,6 +42,8 @@ API_TOKEN_ALLOWED_ROUTES: frozenset[tuple[str, str]] = frozenset(
         # Events and media staging
         ("GET", "/api/v1/events"),
         ("GET", "/api/v1/events/points"),
+        ("GET", "/api/v1/events/points/columns"),
+        ("GET", "/api/v1/events/points/ids"),
         ("GET", "/api/v1/events/{event_id}"),
         ("GET", "/api/v1/events/{event_id}/versions"),
         ("GET", "/api/v1/events/{event_id}/versions/{version_no}"),

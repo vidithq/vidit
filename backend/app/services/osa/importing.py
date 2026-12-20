@@ -15,7 +15,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
-from app.cache import points_cache
+from app.cache import invalidate_points
 from app.config import settings
 from app.core.urls import safe_link_href
 from app.database import integrity_error_constraint
@@ -1220,7 +1220,7 @@ def import_osa_payload(
         sweep_unreferenced(db, dropped_objects, context="osa import")
 
     if event_counts.created or event_counts.updated:
-        points_cache.invalidate()
+        invalidate_points()
 
     return OsaImportResult(
         events=event_counts,
