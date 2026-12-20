@@ -20,7 +20,7 @@ from urllib.parse import urlparse
 
 import osa
 from botocore.exceptions import ClientError
-from sqlalchemy import func
+from sqlalchemy import ColumnElement, func
 from sqlalchemy.orm import Session, joinedload
 
 from app.config import settings
@@ -177,6 +177,13 @@ def _user_can_use_assist(user: User | None) -> bool:
 
 def _viewer_can_read_runs(viewer: User | None) -> bool:
     return not settings.geolocation_assist_allowlist or _user_can_use_assist(viewer)
+
+
+def visible_runs(viewer: User | None) -> tuple[ColumnElement[bool], ...]:
+    """The runs ``viewer`` reads: a withheld run stays readable for an admin only."""
+    if viewer is not None and viewer.is_admin:
+        return ()
+    return (AssistRun.hidden_at.is_(None),)
 
 
 def _utc_day_window(now: datetime) -> tuple[datetime, datetime]:
@@ -525,7 +532,11 @@ def _prepare_retry_input(
 ) -> _PreparedAssistInput:
     if payload.retry_from_run_id is None:
         raise AssistInvalidInputError("retry_from_run_id is required.")
-    prev = db.query(AssistRun).filter(AssistRun.id == payload.retry_from_run_id).first()
+    prev = (
+        db.query(AssistRun)
+        .filter(AssistRun.id == payload.retry_from_run_id, *visible_runs(user))
+        .first()
+    )
     if prev is None or prev.user_id != user.id:
         raise AssistInvalidInputError("Previous assist run not found.")
 
@@ -1286,6 +1297,7 @@ def _to_run_read(db: Session, run: AssistRun, *, viewer: User | None) -> AssistR
         can_cancel=can_cancel,
         error_message=run.error_message,
         started_at=run.started_at,
+        hidden_at=run.hidden_at,
     )
 
 
@@ -2037,7 +2049,7 @@ def sync_active_runs(db: Session, *, limit: int = 20) -> int:
 
 def create_draft_from_run(db: Session, *, user: User, run_id: uuid.UUID) -> AssistDraftCreateRead:
     """Create or return the private draft event for a succeeded ``place`` assist run."""
-    run = db.query(AssistRun).filter(AssistRun.id == run_id).first()
+    run = db.query(AssistRun).filter(AssistRun.id == run_id, *visible_runs(user)).first()
     if run is None:
         raise AssistRunNotFoundError("Assist run not found.")
     if run.user_id != user.id:
@@ -2052,7 +2064,7 @@ def get_run(db: Session, *, run_id: uuid.UUID, viewer: User | None) -> AssistRun
     run = (
         db.query(AssistRun)
         .options(joinedload(AssistRun.user))
-        .filter(AssistRun.id == run_id)
+        .filter(AssistRun.id == run_id, *visible_runs(viewer))
         .first()
     )
     if run is None:
@@ -2080,7 +2092,7 @@ def list_runs(
 ) -> list[AssistRunListItem]:
     if not _viewer_can_read_runs(viewer):
         return []
-    query = db.query(AssistRun).options(joinedload(AssistRun.user))
+    query = db.query(AssistRun).options(joinedload(AssistRun.user)).filter(*visible_runs(viewer))
     if username:
         query = query.filter(AssistRun.user.has(owner_username_matches(username)))
     rows = (
@@ -2158,7 +2170,7 @@ def get_run_osa_bytes(
 ) -> tuple[bytes, str]:
     if not _viewer_can_read_runs(viewer):
         raise AssistRunNotFoundError("Assist run not found.")
-    run = db.query(AssistRun).filter(AssistRun.id == run_id).first()
+    run = db.query(AssistRun).filter(AssistRun.id == run_id, *visible_runs(viewer)).first()
     if run is None:
         raise AssistRunNotFoundError("Assist run not found.")
     if run.outcome != "place" or not run.result_osa_key:

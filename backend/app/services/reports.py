@@ -10,7 +10,8 @@ from sqlalchemy import ColumnElement, func
 from sqlalchemy.orm import Session, joinedload
 
 from app.config import settings
-from app.errors import CodedError, EventNotFoundError
+from app.errors import AssistRunNotFoundError, CodedError, EventNotFoundError
+from app.models.assist_run import AssistRun
 from app.models.case import Case
 from app.models.content_report import ContentReport
 from app.models.event import Event
@@ -19,6 +20,7 @@ from app.models.source import Source
 from app.models.user import User
 from app.schemas.report import ContentReportCreate
 from app.services import email
+from app.services.assist import visible_runs
 from app.services.case_reads import visible_cases
 from app.services.cases import CaseNotFoundError
 from app.services.event_filters import visible_events
@@ -78,6 +80,13 @@ TARGETS: dict[str, _Target] = {
         SourceNotFoundError,
         "Source not found",
     ),
+    "assist_run": _Target(
+        AssistRun,
+        func.coalesce(AssistRun.title, AssistRun.source_url, "Assist run"),
+        lambda: visible_runs(None),
+        AssistRunNotFoundError,
+        "Assist run not found.",
+    ),
 }
 
 
@@ -112,7 +121,7 @@ def create_report(
     if address:
         message = email.content_report_email(
             to=address,
-            target=kind,
+            target=kind.replace("_", " "),
             target_id=str(target_id),
             target_title=visible.title,
             reason=report.reason,
@@ -133,6 +142,7 @@ REPORT_LOADS = (
     joinedload(ContentReport.case).joinedload(Case.owner),
     joinedload(ContentReport.site).joinedload(Site.owner),
     joinedload(ContentReport.source).joinedload(Source.owner),
+    joinedload(ContentReport.assist_run).joinedload(AssistRun.user),
 )
 
 

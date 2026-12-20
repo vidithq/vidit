@@ -4,6 +4,7 @@ from fastapi import APIRouter, Query, Request, Response, status
 
 from app.core.constants import MAX_PAGE_SIZE
 from app.dependencies import DB, AdminUser, Cursor
+from app.models.assist_run import AssistRun
 from app.models.case import Case
 from app.models.site import Site
 from app.models.source import Source
@@ -11,6 +12,7 @@ from app.models.user import User
 from app.ratelimit import limiter
 from app.routers._pagination import paged
 from app.schemas.admin import (
+    AdminAssistRunModerationRead,
     AdminAssistStatsRead,
     AdminCaseHideResponse,
     AdminDetectionStatsRead,
@@ -261,6 +263,22 @@ def set_source_moderation(
     return AdminSourceModerationRead(
         source_id=source.id, title=source.title, hidden_at=source.hidden_at
     )
+
+
+@router.patch("/assist-runs/{run_id}/moderation", response_model=AdminAssistRunModerationRead)
+@limiter.limit("60/hour")
+def set_assist_run_moderation(
+    request: Request,
+    run_id: uuid.UUID,
+    body: AdminTakedownUpdate,
+    db: DB,
+    current_user: AdminUser,
+) -> AdminAssistRunModerationRead:
+    """Withhold an assist run from every read but an admin's, or restore it."""
+    run = moderation_service.set_takedown(
+        db, AssistRun, run_id, hidden=body.hidden, actor_id=current_user.id
+    )
+    return AdminAssistRunModerationRead(assist_run_id=run.id, hidden_at=run.hidden_at)
 
 
 @router.get("/reports", response_model=ContentReportList)

@@ -210,7 +210,8 @@ erDiagram
         UUID event_id FK "nullable, NULL once the event is hard-deleted"
         UUID case_id FK "nullable, a second target"
         UUID site_id FK "nullable, a third target"
-        UUID source_id FK "nullable, a fourth target; one target per row"
+        UUID source_id FK "nullable, a fourth target"
+        UUID assist_run_id FK "nullable, a fifth target; one target per row"
         VARCHAR reason "illegal_content | graphic_not_flagged | copyright | privacy | other"
         TEXT details "nullable, capped at 2000 chars by the schema"
         UUID reporter_id FK "nullable, anonymous reports leave this NULL"
@@ -542,6 +543,7 @@ erDiagram
         TIMESTAMPTZ created_at
         TIMESTAMPTZ started_at "nullable"
         TIMESTAMPTZ finished_at "nullable"
+        TIMESTAMPTZ hidden_at "nullable, admin takedown"
     }
 
     users |o--o{ invite_codes : "used_by_id"
@@ -583,6 +585,7 @@ erDiagram
     cases |o--o{ content_reports : "case_id"
     sites |o--o{ content_reports : "site_id"
     sources |o--o{ content_reports : "source_id"
+    assist_runs |o--o{ content_reports : "assist_run_id"
     users |o--o{ content_reports : "reporter_id"
     users |o--o{ content_reports : "resolved_by_id"
     users ||--o{ cases : "owner_id"
@@ -623,7 +626,7 @@ PostgreSQL 16 installs the `postgis`, `unaccent`, and `pg_trgm` extensions plus 
 
 ### Cross-table constraints and non-obvious indexes
 
-- **Single-parent and single-target CHECKs:** `media` enforces `ck_media_one_parent` (`num_nonnulls(source_id, event_id) = 1`) so every stored file belongs either to a source or to an event proof body. `content_reports` enforces `ck_content_reports_one_target` (`num_nonnulls(event_id, case_id, site_id, source_id) <= 1`); allowing zero targets lets `ON DELETE SET NULL` preserve a report row after its target is hard-deleted, while API routes always set exactly one target on insert. `sources` enforces `ck_sources_version_no_nonnegative` (`version_no >= 0`) and `ck_sources_head_fields` (`head_id IS NULL OR (site_id IS NULL AND osa_id IS NULL)`) so a superseded version is never a site source or the target of an OSA import.
+- **Single-parent and single-target CHECKs:** `media` enforces `ck_media_one_parent` (`num_nonnulls(source_id, event_id) = 1`) so every stored file belongs either to a source or to an event proof body. `content_reports` enforces `ck_content_reports_one_target` (`num_nonnulls(event_id, case_id, site_id, source_id, assist_run_id) <= 1`); allowing zero targets lets `ON DELETE SET NULL` preserve a report row after its target is hard-deleted, while API routes always set exactly one target on insert. `sources` enforces `ck_sources_version_no_nonnegative` (`version_no >= 0`) and `ck_sources_head_fields` (`head_id IS NULL OR (site_id IS NULL AND osa_id IS NULL)`) so a superseded version is never a site source or the target of an OSA import.
 - **Event lifecycle CHECKs:** `events` enforces status and origin integrity at the database level: `ck_events_status_valid`, `ck_events_origin_valid`, `ck_events_coords_status` (`geolocated` requires `coords IS NOT NULL`), `ck_events_geolocated_stamp`, `ck_events_closed_stamp`, and `ck_events_version_published` (`draft` requires `version_no = 0`, `geolocated` requires `version_no > 0`, and `version_no >= 0`).
 - **Unique and partial unique indexes:**
   - `uq_events_owner_osa_id` and `uq_cases_owner_osa_id` on `(owner_id, osa_id) WHERE osa_id IS NOT NULL` keep OSA identifiers unique per owner while allowing multiple analysts to import independent copies of the same OSA record.
@@ -658,6 +661,7 @@ Vidit separates five timestamps because each marks a distinct step:
 Soft-delete (`deleted_at`) and moderation takedown (`hidden_at`) are distinct reversible axes. Public reads filter on `deleted_at IS NULL AND hidden_at IS NULL` and a live owner (`users.deleted_at IS NULL`).
 
 - **Account liveness:** `User.is_live` requires `is_active` and `deleted_at IS NULL`. Soft-deleting a user blocks authentication immediately and hides their profile, cases, and sites while preserving rows for restoration. It hands the citations of the user's non-site sources to each other citing analyst, the heirs of handed-over events included, through `hand_over_citations`, and deletes no source and no file; `token_version` invalidates issued session JWTs on logout, password change, password reset, and soft-delete.
+- **Withheld assist runs:** A withheld assist run answers `404 assist_run_not_found` to every reader but an admin, its author included, on the run read, the run lists, and the OSA download (`services/assist.py::visible_runs`). Its author neither retries it nor creates its draft. The draft event that the run created is a separate row and keeps its own state.
 - **Erasure handovers:** Hard-deleting a user hands live co-geolocated events to the earliest live co-geolocator (`hand_over_owned_events`), and deletes every non-site source the user owns once each other analyst who cites one holds their own duplicate (`services/sources.py::delete_heads`).
 - **Withheld sources:** A reader who is not an admin receives no content of a withheld source through any read that embeds it: the event detail and the event write responses, the detection queue, event version snapshots, card thumbnails and case cover tiles, case tags, and OSA exports leave it out (`services/events/sources.py::shown_event_sources`). Each snapshot entry names the head of its source in `source_id`, which no read returns, and a version read leaves out each entry whose head is withheld. An entry with no `source_id`, or whose head no longer exists, is left out when it shares a stored file or a link URL with a withheld source.
 - **Events that a withheld source holds up:** `services/moderation.py::move_takedown` withholds each `geolocated` event that a source it withholds leaves below the publish floor for readers (`check_publish_floor` over the sources that are not withheld), through the same takedown and audit row as a moderator's, with the source in the audit row's `target.source_id`. When the source is restored, each event whose latest `event_hidden` audit row names a source and that meets the floor again is restored. An event whose latest `event_hidden` row names no source, because a moderator withheld it before or after the source, stays withheld. Withholding a source creates no duplicate and no version.

@@ -146,4 +146,32 @@ describe("<ReportsPanel>", () => {
     expect(screen.getByRole("button", { name: "Withhold the source" })).toBeInTheDocument();
     expect(screen.queryByText("Reported item deleted")).toBeNull();
   });
+
+  it("names a reported assist run and offers to withhold it, not to mark it graphic", async () => {
+    const reportedRun = {
+      ...report("r1"),
+      event_id: null,
+      event: null,
+      assist_run: {
+        id: "run-1",
+        title: null,
+        mode: "geolocate",
+        source_url: "https://example.com/post/1",
+        author: { id: "u1", username: "owner", avatar_url: null },
+      },
+    };
+    apiFetchPage.mockResolvedValue({
+      items: { items: [reportedRun], total: 1, page: 1, per_page: 20 },
+      nextCursor: null,
+    });
+    render(<ReportsPanel />);
+
+    expect(await screen.findByRole("link", { name: "example.com" })).toHaveAttribute(
+      "href",
+      "/assist/run-1",
+    );
+    expect(screen.getByRole("button", { name: "Withhold the assist run" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Mark graphic" })).toBeNull();
+    expect(screen.queryByText("Reported item deleted")).toBeNull();
+  });
 });

@@ -8,7 +8,7 @@ export function WithheldBanner({
   noun,
 }: {
   since: string;
-  noun: "event" | "case" | "site" | "source";
+  noun: "event" | "case" | "site" | "source" | "assist run";
 }) {
   return (
     <Callout as="p" role="status">

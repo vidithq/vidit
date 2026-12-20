@@ -9,8 +9,16 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload
 
 from app.cache import invalidate_points
-from app.errors import CodedError, EventNotFoundError, VersionNotFoundError
+from app.errors import (
+    AssistRunNotFoundError,
+    CodedError,
+    EventNotFoundError,
+    VersionNotFoundError,
+)
+from app.models.assist_run import AssistRun
 from app.models.audit_log import (
+    ACTION_ASSIST_RUN_HIDDEN,
+    ACTION_ASSIST_RUN_RESTORED,
     ACTION_CASE_ERASED,
     ACTION_CASE_HIDDEN,
     ACTION_CASE_RESTORED,
@@ -65,7 +73,7 @@ from app.services.sources import SourceNotFoundError
 def move_takedown(
     db: Session,
     *,
-    row: Event | Case | Site | Source,
+    row: Event | Case | Site | Source | AssistRun,
     hidden: bool,
     actor_id: uuid.UUID,
     source: Source | None = None,
@@ -99,9 +107,12 @@ def move_takedown(
     elif isinstance(row, Source):
         action = ACTION_SOURCE_HIDDEN if hidden else ACTION_SOURCE_RESTORED
         target = {"source_id": str(row.id), "title": row.title}
-    else:
+    elif isinstance(row, Site):
         action = ACTION_SITE_HIDDEN if hidden else ACTION_SITE_RESTORED
         target = {"site_id": str(row.id), "name": row.name}
+    else:
+        action = ACTION_ASSIST_RUN_HIDDEN if hidden else ACTION_ASSIST_RUN_RESTORED
+        target = {"assist_run_id": str(row.id)}
     log_admin_event(
         db,
         actor_id=actor_id,
@@ -166,14 +177,15 @@ def _follow_source(db: Session, source: Source, *, actor_id: uuid.UUID) -> None:
             move_takedown(db, row=event, hidden=withheld, actor_id=actor_id, source=source)
 
 
-_TAKEDOWN_NOT_FOUND: dict[type[Case | Site | Source], tuple[type[CodedError], str]] = {
+_TAKEDOWN_NOT_FOUND: dict[type[Case | Site | Source | AssistRun], tuple[type[CodedError], str]] = {
     Case: (CaseNotFoundError, "Case not found"),
     Site: (SiteNotFoundError, "Site not found"),
     Source: (SourceNotFoundError, "Source not found"),
+    AssistRun: (AssistRunNotFoundError, "Assist run not found."),
 }
 
 
-def set_takedown[T: (Case, Site, Source)](
+def set_takedown[T: (Case, Site, Source, AssistRun)](
     db: Session, model: type[T], row_id: uuid.UUID, *, hidden: bool, actor_id: uuid.UUID
 ) -> T:
     """Move one row's takedown either way, by id, under lock. A source moves with every version
@@ -228,6 +240,9 @@ def resolve_report(
     source: Source | None = None
     if report.source_id is not None and resolution != "dismissed":
         source = lock_row(db, Source, Source.id == report.source_id).one()
+    run: AssistRun | None = None
+    if report.assist_run_id is not None and resolution != "dismissed":
+        run = lock_row(db, AssistRun, AssistRun.id == report.assist_run_id).one()
     if resolution != "dismissed":
         if report.event_id is not None:
             event = lock_row(db, Event, Event.id == report.event_id).one()
@@ -246,7 +261,7 @@ def resolve_report(
                     )
             elif resolution == "hidden":
                 hidden_changed = move_takedown(db, row=source, hidden=True, actor_id=actor_id)
-        elif case is not None or site is not None:
+        elif case is not None or site is not None or run is not None:
             if resolution == "marked_graphic":
                 raise ReportVerdictNotApplicableError(
                     "Only an event or source carries footage, so only one can be marked graphic"
@@ -255,6 +270,8 @@ def resolve_report(
                 move_takedown(db, row=case, hidden=True, actor_id=actor_id)
             elif site is not None:
                 move_takedown(db, row=site, hidden=True, actor_id=actor_id)
+            elif run is not None:
+                move_takedown(db, row=run, hidden=True, actor_id=actor_id)
         else:
             raise ReportTargetGoneError(
                 "The reported item was deleted, so this report can only be dismissed"

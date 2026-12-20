@@ -10,6 +10,7 @@ import {
 } from "@/lib/admin";
 import { caseHref } from "@/lib/cases";
 import { siteHref } from "@/lib/sites";
+import { assistRunDisplayTitle } from "@/lib/assist";
 import { REPORT_REASON_LABELS, type ContentReport } from "@/lib/reports";
 import { formatInstant } from "@/lib/format";
 import { useCursorList } from "@/hooks/useCursorList";
@@ -23,7 +24,7 @@ import { Pill } from "@/components/ui/Pill";
 import { SectionEyebrow } from "@/components/ui/SectionEyebrow";
 import { LIST_TILE } from "@/components/ui/form-styles";
 import { TEXT_LINK } from "@/components/ui/styles";
-import { eventHref, sourceHref } from "@/lib/routes";
+import { assistRunHref, eventHref, sourceHref } from "@/lib/routes";
 import { ErrorNotice } from "@/components/ui/ErrorNotice";
 import { PageLoading } from "@/components/ui/PageShell";
 
@@ -32,12 +33,12 @@ import { PageLoading } from "@/components/ui/PageShell";
  * API owns the order). Resolved rows stay, so the queue doubles as the record of what was reported
  * and decided.
  *
- * A report names an event, a case or a site. Every row prints the title or name and the owner
+ * A report names an event, a case, a site, a source or an assist run. Every row prints the title or name and the owner
  * it came back with, so two items with the same title stay apart.
  *
  * Each open row carries the verdicts its target can take. `hidden` withholds the target from every
  * public read, so it confirms in place, as on the event actions panel. `Mark graphic` is
- * event-only (the flag is an event column): a case or site row doesn't offer it and the API
+ * event-only (the flag is an event column): a case, site or assist run row doesn't offer it and the API
  * answers 409 `report_verdict_not_applicable`. Each is recoverable: the event through the event
  * actions panel beside this one, the case through the admin takedown, and the site through
  * **Restore** on its page.
@@ -81,10 +82,20 @@ function ReportRow({
   const reportedCase = report.case ?? null;
   const site = report.site ?? null;
   const reportedSource = report.source ?? null;
+  const run = report.assist_run ?? null;
   const isEvent = report.event_id !== null;
-  const targetGone = !isEvent && reportedCase === null && site === null && reportedSource === null;
+  const targetGone =
+    !isEvent && reportedCase === null && site === null && reportedSource === null && run === null;
   const ownerDeleted = Boolean(reportedCase?.deleted_at);
-  const noun = isEvent ? "event" : site ? "site" : reportedSource ? "source" : "case";
+  const noun = isEvent
+    ? "event"
+    : site
+      ? "site"
+      : reportedSource
+        ? "source"
+        : run
+          ? "assist run"
+          : "case";
 
   return (
     <li className={`${LIST_TILE} space-y-2`}>
@@ -129,6 +140,14 @@ function ReportRow({
               {reportedSource.title.trim() || "Source"}
             </Link>
             {reportedSource.owner && <AuthorByline author={reportedSource.owner} size="xs" />}
+          </>
+        )}
+        {run && (
+          <>
+            <Link href={assistRunHref(run.id)} className={TEXT_LINK}>
+              {assistRunDisplayTitle(run)}
+            </Link>
+            <AuthorByline author={run.author} size="xs" />
           </>
         )}
         {ownerDeleted && (
@@ -203,8 +222,8 @@ export function ReportsPanel() {
       <header>
         <SectionEyebrow title="Content reports" margin="none" />
         <p className="text-xs text-neutral-500 mt-0.5">
-          Anyone can report an event, a case, a site or a source, signed in or
-          not. Open reports come first. A report is resolved once: mark an event
+          Anyone can report an event, a case, a site, a source or an assist run,
+          signed in or not. Open reports come first. A report is resolved once: mark an event
           or source graphic, withhold the reported item from every public read, or
           dismiss the report. Nothing here is deleted, so the queue records what
           was reported and what was decided.

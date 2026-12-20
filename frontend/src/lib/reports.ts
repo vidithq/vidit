@@ -25,6 +25,9 @@ type ContentReportCreate = components["schemas"]["ContentReportCreate"];
 /** What a report is filed against. */
 export type ReportTargetKind = ContentReportCreate["kind"];
 
+/** A record kind as prose names it: `assist_run` reads "assist run". */
+export const kindNoun = (kind: string): string => kind.replace(/_/g, " ");
+
 /** `POST /reports`. Open to anyone: `apiFetch` omits the CSRF header with no session cookie.
  *  The backend caps it per IP. */
 export function reportContent(

@@ -358,8 +358,8 @@ def content_report_email(
     reporter: str,
     created_at: datetime,
 ) -> Email:
-    """``target`` is ``event``, ``case``, ``site`` or ``source`` and names every line that describes
-    the thing."""
+    """``target`` is ``event``, ``case``, ``site``, ``source`` or ``assist run`` and names every
+    line that describes the thing."""
     label = target.capitalize()
     blocks: list[Block] = [
         f"A viewer reported {'an' if target[0] in 'aeiou' else 'a'} {target} on Vidit.",

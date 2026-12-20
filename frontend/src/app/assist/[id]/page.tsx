@@ -5,6 +5,7 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 
+import { useTakedown } from "@/components/admin/useTakedown";
 import { AssistProofViewer } from "@/components/assist/AssistProofViewer";
 import { AssistStepsLog } from "@/components/assist/AssistStepsLog";
 import {
@@ -15,17 +16,19 @@ import {
 import { CoordinateValue } from "@/components/records/CoordinateActions";
 import { LocationCard } from "@/components/records/LocationCard";
 import { DraftPill, RecordSubtitle } from "@/components/records/RecordBadges";
+import { useReportContent } from "@/components/report/useReportContent";
 import { ShareControl } from "@/components/share/ShareControl";
 import { AuthorByline } from "@/components/ui/AuthorByline";
 import { ActionIcon, Button, buttonClasses } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { ConfirmButton } from "@/components/ui/ConfirmButton";
 import { DetailCard, DetailRow } from "@/components/ui/DetailRow";
-import { ErrorNotice } from "@/components/ui/ErrorNotice";
+import { ErrorNotice, FieldError } from "@/components/ui/ErrorNotice";
 import { MediaLightbox } from "@/components/ui/MediaLightbox";
 import { PageColumns, PageError, PageLoading, PageShell } from "@/components/ui/PageShell";
 import { Pill } from "@/components/ui/Pill";
 import { SectionEyebrow } from "@/components/ui/SectionEyebrow";
+import { WithheldBanner } from "@/components/WithheldBanner";
 import { useAssistConfig } from "@/contexts/AssistConfigContext";
 import { useAuth } from "@/contexts/AuthContext";
 import { useApiResource } from "@/hooks/useApiResource";
@@ -69,6 +72,14 @@ export default function AssistRunPage() {
     error,
     refetch,
   } = useApiResource<AssistRunRead>(runId ? assistRunPath(runId) : null);
+
+  const report = useReportContent("assist_run", runId);
+  const takedown = useTakedown({
+    kind: "assist_run",
+    id: runId,
+    withheld: run?.hidden_at != null,
+    onChanged: refetch,
+  });
 
   const [nowMs, setNowMs] = useState<number | null>(null);
   const [proofLightboxOpen, setProofLightboxOpen] = useState(false);
@@ -172,6 +183,8 @@ export default function AssistRunPage() {
   const stickyActions = (
     <div className="flex flex-wrap items-center justify-end gap-2">
       <ShareControl path={assistRunHref(run.id)} />
+      {takedown.control}
+      {!isAuthor && report.trigger}
 
       {active && run.can_cancel && (
         <ConfirmButton
@@ -258,7 +271,10 @@ export default function AssistRunPage() {
       }
       stickyActions={stickyActions}
     >
+      {run.hidden_at && <WithheldBanner since={run.hidden_at} noun="assist run" />}
+      {!isAuthor && report.panel}
       <ErrorNotice error={actionError} />
+      {takedown.error && <FieldError alert>{takedown.error}</FieldError>}
 
       {active && (
         <PageColumns

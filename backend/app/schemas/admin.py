@@ -225,6 +225,14 @@ class AdminSourceModerationRead(BaseModel):
     hidden_at: datetime | None
 
 
+class AdminAssistRunModerationRead(BaseModel):
+    """Response for ``PATCH /admin/assist-runs/{id}/moderation``: the stamp the run now carries
+    (``None`` once restored)."""
+
+    assist_run_id: uuid.UUID
+    hidden_at: datetime | None
+
+
 class AdminEventModerationUpdate(BaseModel):
     """Body for ``PATCH /admin/events/{id}/moderation``.
 

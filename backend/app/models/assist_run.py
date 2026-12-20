@@ -57,6 +57,7 @@ class AssistRun(Base):
     created_at: Mapped[CreatedAt]
     started_at: Mapped[datetime | None]
     finished_at: Mapped[datetime | None]
+    hidden_at: Mapped[datetime | None]
 
     user = relationship("User", foreign_keys=[user_id])
 
