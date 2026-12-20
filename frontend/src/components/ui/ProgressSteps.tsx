@@ -31,7 +31,8 @@ const clampPct = (fraction: number) => Math.min(100, Math.max(0, Math.round(frac
  * completed steps get a check, the active step a highlighted disc plus a bar
  * (when `progress` exists) or `spinner`, pending steps stay muted. `active` is
  * the running step's index (`steps.length` when all are complete). `failed`
- * turns the active step red and hides the bar.
+ * turns the active step red and hides the bar; `cancelled` does the same in
+ * neutral.
  *
  * Assistive tech gets `aria-current="step"`, a hidden state suffix per step, and
  * one polite status region.
@@ -40,15 +41,19 @@ export function ProgressSteps({
   steps,
   active,
   failed = false,
+  cancelled = false,
 }: {
   steps: ProgressStep[];
   active: number;
   failed?: boolean;
+  cancelled?: boolean;
 }) {
   const activeStep = steps[active];
   const liveStatus = failed
     ? `${activeStep?.label ?? "Step"} failed`
-    : activeStep
+    : cancelled
+      ? `${activeStep?.label ?? "Step"} cancelled`
+      : activeStep
       ? `Step ${active + 1} of ${steps.length}: ${activeStep.label}` +
         (activeStep.progress !== undefined ? `, ${clampPct(activeStep.progress)}%` : "")
       : "All steps complete";
@@ -66,7 +71,9 @@ export function ProgressSteps({
               : i === active
                 ? failed
                   ? "failed"
-                  : "active"
+                  : cancelled
+                    ? "cancelled"
+                    : "active"
                 : "pending";
         return (
           // Positional key: steps never reorder and labels may repeat.
@@ -80,7 +87,9 @@ export function ProgressSteps({
                       ? `${ACCENT_SURFACE} ring-1 ring-orange-500/40`
                       : state === "failed"
                         ? "bg-red-500/10 text-red-400 ring-1 ring-red-500/40"
-                        : "bg-neutral-800 text-neutral-500"
+                        : state === "cancelled"
+                          ? "bg-neutral-800 text-neutral-300 ring-1 ring-neutral-700"
+                          : "bg-neutral-800 text-neutral-500"
                 }`}
                 aria-hidden
               >
@@ -88,7 +97,7 @@ export function ProgressSteps({
                   <Check size={13} strokeWidth={2.5} />
                 ) : state === "skipped" ? (
                   <Minus size={12} strokeWidth={2.5} />
-                ) : state === "failed" ? (
+                ) : state === "failed" || state === "cancelled" ? (
                   <X size={13} strokeWidth={2.5} />
                 ) : (
                   i + 1
@@ -110,7 +119,7 @@ export function ProgressSteps({
                     ? "text-neutral-100"
                     : state === "failed"
                       ? "text-red-300"
-                      : state === "done"
+                      : state === "done" || state === "cancelled"
                         ? "text-neutral-300"
                         : "text-neutral-500"
                 }`}
@@ -125,7 +134,9 @@ export function ProgressSteps({
                         ? ", in progress"
                         : state === "failed"
                           ? ", failed"
-                          : ""}
+                          : state === "cancelled"
+                            ? ", cancelled"
+                            : ""}
                 </span>
                 {state === "active" && step.spinner && (
                   <Loader2
@@ -159,6 +170,7 @@ export function ProgressSteps({
               {step.detail &&
                 (state === "active" ||
                   state === "failed" ||
+                  state === "cancelled" ||
                   ((state === "done" || state === "skipped") && step.keepDetail)) && (
                   <p className="mt-1 text-xs text-neutral-500">{step.detail}</p>
                 )}
