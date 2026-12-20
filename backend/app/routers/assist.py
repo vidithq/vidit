@@ -285,5 +285,5 @@ def cancel_assist_run(
     db: DB,
     current_user: CurrentUser,
 ) -> AssistRunRead:
-    """Cancel a queued or running geolocation assist run owned by the caller or an admin."""
+    """Cancel a queued or running geolocation assist run owned by the caller."""
     return assist_service.cancel_run(db, user=current_user, run_id=run_id)
