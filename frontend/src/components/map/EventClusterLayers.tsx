@@ -5,6 +5,7 @@ import { Layer, Source, useMap } from "react-map-gl/maplibre";
 import type {
   ExpressionSpecification,
   FilterSpecification,
+  GeoJSONSource,
   Map as MapLibreMap,
   MapLayerMouseEvent,
   MapMouseEvent,
@@ -20,7 +21,15 @@ import { isCoarsePointer } from "@/lib/pointer";
 import { boundsContain, padBounds, type MapBounds } from "@/lib/viewport";
 import type { EventDetail, MapPoint } from "@/types";
 import type { Brightness } from "./basemap";
-import { buildClusterIndex, clusterLevel, latitudeShift, type ClusterIndex } from "./clusterIndex";
+import {
+  buildClusterIndex,
+  clusterLevel,
+  latitudeShift,
+  levelTransition,
+  type ClusterFeature,
+  type ClusterIndex,
+  type ClusterLevel,
+} from "./clusterIndex";
 import {
   CLUSTER_COUNT_COLOR,
   CLUSTER_COUNT_LAYER,
@@ -78,6 +87,14 @@ const LEVEL_EPSILON = 0.01;
 // viewport do, so the map never receives every point.
 const WORLD_LEVEL_MAX = 7;
 const WORLD_BBOX: [number, number, number, number] = [-180, -90, 180, 90];
+
+// How long the clusters take to split or gather when the level changes.
+const LEVEL_TRANSITION_MS = 300;
+const REDUCED_MOTION = "(prefers-reduced-motion: reduce)";
+// The opacity `levelTransition` gives a feature and its count while the level changes; 1 at rest.
+const FADE: ExpressionSpecification = ["coalesce", ["get", "fade"], 1];
+const COUNT_OPACITY: ExpressionSpecification = ["coalesce", ["get", "count_opacity"], 1];
+const faded = (opacity: number | ExpressionSpecification): ExpressionSpecification => ["*", opacity, FADE];
 
 /** What the clusters on the map are computed for. */
 interface ClusterView {
@@ -453,14 +470,32 @@ export function EventClusterLayers({
   }, [points, sites]);
   const index = sitePointsShown ? indexes.withSites() : indexes.events();
 
-  const geojson = useMemo<FeatureCollection>(() => {
-    const { level, bounds } = view;
-    const bbox: [number, number, number, number] = bounds
-      ? [bounds.west, bounds.south, bounds.east, bounds.north]
+  const [animated] = useState(
+    () => typeof window !== "undefined" && !window.matchMedia?.(REDUCED_MOTION).matches,
+  );
+
+  const level = useMemo<ClusterLevel>(() => {
+    const bbox: [number, number, number, number] = view.bounds
+      ? [view.bounds.west, view.bounds.south, view.bounds.east, view.bounds.north]
       : WORLD_BBOX;
-    // The selection and the dimming ride on the few features the map receives, so neither
-    // rebuilds the index. Always written so the paint expressions read properties that exist.
-    const features = index.getClusters(bbox, level).map((feature) => {
+    return { index, level: view.level, features: index.getClusters(bbox, view.level) };
+  }, [index, view]);
+
+  // What the source holds: `from` until a change of level has played, then `to`. Any other change
+  // (a filter, a pan past `WORLD_LEVEL_MAX`) shows at once. A level that changes again mid-way
+  // starts from the level it was heading to.
+  const [shown, setShown] = useState({ from: level, to: level });
+  let current = shown;
+  if (shown.to !== level) {
+    const moves = animated && shown.to.index === level.index && shown.to.level !== level.level;
+    current = { from: moves ? shown.to : level, to: level };
+    setShown(current);
+  }
+
+  // The selection and the dimming ride on the few features the map receives, so neither
+  // rebuilds the index. Always written so the paint expressions read properties that exist.
+  const decorate = useCallback(
+    (feature: ClusterFeature): Feature => {
       if ("cluster" in feature.properties) return feature;
       const properties: Record<string, unknown> = feature.properties;
       const picked = properties.kind === "site" ? selectedSiteId : selectedId;
@@ -473,9 +508,32 @@ export function EventClusterLayers({
           dimmed: dimmedIds?.has(properties.id as string) ? 1 : 0,
         },
       };
+    },
+    [selectedId, selectedSiteId, dimmedIds],
+  );
+
+  const geojson = useMemo<FeatureCollection>(
+    () => ({ type: "FeatureCollection", features: current.from.features.map(decorate) }),
+    [current.from, decorate],
+  );
+
+  useEffect(() => {
+    const { from, to } = shown;
+    if (!map || from === to) return;
+    const source = map.getMap().getSource<GeoJSONSource>(POINTS_SOURCE);
+    const frame = levelTransition(from, to);
+    const start = performance.now();
+    let handle = requestAnimationFrame(function tick(now) {
+      const t = Math.min(1, (now - start) / LEVEL_TRANSITION_MS);
+      if (source && t < 1) {
+        source.setData({ type: "FeatureCollection", features: frame(t).map(decorate) });
+        handle = requestAnimationFrame(tick);
+      } else {
+        setShown((latest) => (latest.to === to ? { from: to, to } : latest));
+      }
     });
-    return { type: "FeatureCollection", features };
-  }, [index, view, selectedId, selectedSiteId, dimmedIds]);
+    return () => cancelAnimationFrame(handle);
+  }, [map, shown, decorate]);
 
   const expansionLevel = useCallback(
     (clusterId: number) => index.getClusterExpansionZoom(clusterId),
@@ -567,10 +625,11 @@ export function EventClusterLayers({
           ["zoom"],
           ...stops.flatMap(([level, opacity]) => [level - fadeShift, opacity]),
         ] as unknown as ExpressionSpecification);
-  const fadeOut = (full: number) =>
-    crossfade(full, [
-      [FADE_OUT_START, full],
-      [POINTS_LEVEL, HANDOFF_OPACITY],
+  // `factor` rides each stop, like `withDim`.
+  const fadeOut = (full: number, factor: ExpressionSpecification) =>
+    crossfade(["*", full, factor], [
+      [FADE_OUT_START, ["*", full, factor]],
+      [POINTS_LEVEL, ["*", HANDOFF_OPACITY, factor]],
     ]);
 
   return (
@@ -608,6 +667,7 @@ export function EventClusterLayers({
             "circle-radius": ["+", clusterRadius(POINT_COUNT), SITE_RING_GAP_PX],
             "circle-opacity": 0,
             "circle-stroke-color": marker.base,
+            "circle-stroke-opacity": FADE,
             "circle-stroke-width": SITE_RING_WIDTH_PX,
           }}
         />
@@ -618,7 +678,7 @@ export function EventClusterLayers({
           filter={CLUSTER_FILTER}
           paint={{
             "circle-color": clusterColor(marker, POINT_COUNT),
-            "circle-opacity": fadeOut(CLUSTER_OPACITY),
+            "circle-opacity": fadeOut(CLUSTER_OPACITY, FADE),
             "circle-radius": clusterRadius(POINT_COUNT),
           }}
         />
@@ -630,7 +690,7 @@ export function EventClusterLayers({
           layout={clusterCountLayout(POINT_COUNT)}
           paint={{
             "text-color": CLUSTER_COUNT_COLOR,
-            "text-opacity": fadeOut(1),
+            "text-opacity": fadeOut(1, COUNT_OPACITY),
           }}
         />
 
@@ -643,10 +703,11 @@ export function EventClusterLayers({
             "circle-color": ["case", ["==", ["get", "draft"], 1], DRAFT, marker.base],
             "circle-stroke-color": ["case", ["==", ["get", "draft"], 1], DRAFT, marker.base],
             "circle-stroke-width": 1,
-            "circle-opacity": crossfade(withDim(1), [
-              [POINTS_LEVEL - 0.01, withDim(1)],
-              [POINTS_LEVEL, withDim(HANDOFF_OPACITY)],
-              [FADE_IN_END, withDim(1)],
+            "circle-stroke-opacity": FADE,
+            "circle-opacity": crossfade(faded(withDim(1)), [
+              [POINTS_LEVEL - 0.01, faded(withDim(1))],
+              [POINTS_LEVEL, faded(withDim(HANDOFF_OPACITY))],
+              [FADE_IN_END, faded(withDim(1))],
             ]),
           }}
         />
@@ -660,7 +721,8 @@ export function EventClusterLayers({
             "circle-color": ["case", ["==", ["get", "draft"], 1], DRAFT, marker.base],
             "circle-stroke-color": selectedStroke,
             "circle-stroke-width": SELECTED_STROKE_WIDTH,
-            "circle-opacity": 1,
+            "circle-stroke-opacity": FADE,
+            "circle-opacity": FADE,
           }}
         />
       </Source>
