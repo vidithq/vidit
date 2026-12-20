@@ -159,8 +159,7 @@ export default function AssistRunPage() {
   const summary = run.result_summary ?? null;
   const area = summary?.area ?? null;
   const candidates = summary?.candidates ?? [];
-  const isOwnerOrAdmin =
-    user !== null && (user.username === run.author.username || user.is_admin === true);
+  const isAuthor = user !== null && user.username === run.author.username;
 
   const retryHref = assistHref({ fromRun: run.id });
 
@@ -193,12 +192,12 @@ export default function AssistRunPage() {
           >
             {downloadMutation.loading ? "Downloading…" : "Download .osa.zip"}
           </Button>
-          {run.published_event_id ? (
+          {isAuthor && run.published_event_id ? (
             <Link href={eventEditHref(run.published_event_id)} className={buttonClasses("primary")}>
               <ActionIcon action="continue" />
               Review draft
             </Link>
-          ) : isOwnerOrAdmin ? (
+          ) : isAuthor ? (
             <Button
               action="publish"
               variant="primary"
@@ -222,14 +221,14 @@ export default function AssistRunPage() {
         </>
       )}
 
-      {run.status === "succeeded" && (run.outcome === "area" || run.outcome === "none") && (
+      {isAuthor && run.status === "succeeded" && (run.outcome === "area" || run.outcome === "none") && (
         <Link href={retryHref} className={buttonClasses("primary")}>
           <ActionIcon action="retry" />
           {run.mode === "prove" ? "Retry with adjusted target" : "Retry with narrower area"}
         </Link>
       )}
 
-      {(run.status === "failed" || run.status === "cancelled") && user && (
+      {isAuthor && (run.status === "failed" || run.status === "cancelled") && (
         <Link href={retryHref} className={buttonClasses("secondary")}>
           <ActionIcon action="retry" />
           Try again

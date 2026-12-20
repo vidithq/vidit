@@ -452,7 +452,7 @@ export interface paths {
         post?: never;
         /**
          * Cancel Assist Run
-         * @description Cancel a queued or running geolocation assist run owned by the caller or an admin.
+         * @description Cancel a queued or running geolocation assist run owned by the caller.
          */
         delete: operations["cancel_assist_run_api_v1_assist_runs__run_id__delete"];
         options?: never;

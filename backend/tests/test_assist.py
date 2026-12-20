@@ -991,9 +991,7 @@ def test_sync_area_result_and_failed_run(client, regular_user, db, monkeypatch):
     assert fail_body["error_message"] == "Insufficient visual cues."
 
 
-def test_cancel_run_owner_and_admin_only(
-    client, regular_user, second_user, admin_user, db, monkeypatch
-):
+def test_cancel_run_author_only(client, regular_user, second_user, admin_user, db, monkeypatch):
     _enable_assist(monkeypatch)
     run = AssistRun(
         user_id=regular_user.id,
@@ -1025,11 +1023,14 @@ def test_cancel_run_owner_and_admin_only(
         ),
     )
 
-    # Non-owner gets 403
-    h_other = login_as(client, second_user)
-    forbidden = client.delete(f"/api/v1/assist/runs/{run.id}", headers=h_other)
-    assert forbidden.status_code == 403
-    assert error_code(forbidden) == "not_authorized"
+    # Another user gets 403, admin included, and sees no cancel action
+    for other in (second_user, admin_user):
+        h_other = login_as(client, other)
+        forbidden = client.delete(f"/api/v1/assist/runs/{run.id}", headers=h_other)
+        assert forbidden.status_code == 403
+        assert error_code(forbidden) == "not_authorized"
+        read = client.get(f"/api/v1/assist/runs/{run.id}", headers=h_other)
+        assert read.json()["can_cancel"] is False
     assert cancelled_ids == []
 
     # Owner gets 200 and cancels at provider
@@ -1043,23 +1044,6 @@ def test_cancel_run_owner_and_admin_only(
     assert [step["status"] for step in steps] == ["completed", "cancelled", "pending"]
     assert steps[1]["finished_at"] is not None
     assert steps[1]["duration_s"] > 0
-
-    # Admin can cancel another user's active run
-    run2 = AssistRun(
-        user_id=regular_user.id,
-        mode="prove",
-        status="queued",
-        provider_job_id="prov-cancel-2",
-        source_kind="link",
-    )
-    db.add(run2)
-    db.commit()
-
-    h_admin = login_as(client, admin_user)
-    ok_admin = client.delete(f"/api/v1/assist/runs/{run2.id}", headers=h_admin)
-    assert ok_admin.status_code == 200
-    assert ok_admin.json()["status"] == "cancelled"
-    assert cancelled_ids == ["prov-cancel-1", "prov-cancel-2"]
 
     # Unknown run returns 404
     missing = client.get(f"/api/v1/assist/runs/{uuid.uuid4()}")
@@ -1129,7 +1113,7 @@ def test_assist_client_http_wire_contract(monkeypatch):
 
 
 def test_upload_source_kind_trace_auto_draft_and_idempotent_draft(
-    client, db, regular_user, second_user, monkeypatch
+    client, db, regular_user, second_user, admin_user, monkeypatch
 ):
     from app.models.event import STATUS_DRAFT, Event
 
@@ -1291,13 +1275,16 @@ def test_upload_source_kind_trace_auto_draft_and_idempotent_draft(
     assert draft_resp.status_code == 200
     assert draft_resp.json()["event_id"] == draft_id
 
-    # Another non-admin user cannot trigger draft creation on someone else's run.
-    other_headers = login_as(client, second_user)
-    forbidden = client.post(f"/api/v1/assist/runs/{run_id}/draft", headers=other_headers)
-    assert forbidden.status_code == 403
+    # Only the author creates a draft from a run, admin included.
+    for other in (second_user, admin_user):
+        other_headers = login_as(client, other)
+        forbidden = client.post(f"/api/v1/assist/runs/{run_id}/draft", headers=other_headers)
+        assert forbidden.status_code == 403
 
 
-def test_area_outcome_and_retry_reuses_input_archive(client, regular_user, monkeypatch):
+def test_area_outcome_and_retry_reuses_input_archive(
+    client, regular_user, second_user, admin_user, monkeypatch
+):
     _enable_assist(monkeypatch)
     headers = login_as(client, regular_user)
     upload_id = _stage_image_upload(client, regular_user)
@@ -1363,16 +1350,24 @@ def test_area_outcome_and_retry_reuses_input_archive(client, regular_user, monke
     assert synced.json()["outcome"] == "area"
     assert synced.json()["published_event_id"] is None
 
+    retry_payload = {
+        "mode": "geolocate",
+        "source_kind": "link",
+        "retry_from_run_id": run_id,
+        "search_area": {"kind": "circle", "lat": 48.2, "lng": 37.3, "radius_m": 1000},
+    }
+
+    # Only the author retries a run, admin included.
+    for other in (second_user, admin_user):
+        refused = client.post(
+            "/api/v1/assist/runs", json=retry_payload, headers=login_as(client, other)
+        )
+        assert refused.status_code == 422
+        assert error_code(refused) == "assist_invalid_input"
+
     # Retrying from the previous run reuses its stored input archive without re-uploading.
     retry_resp = client.post(
-        "/api/v1/assist/runs",
-        json={
-            "mode": "geolocate",
-            "source_kind": "link",
-            "retry_from_run_id": run_id,
-            "search_area": {"kind": "circle", "lat": 48.2, "lng": 37.3, "radius_m": 1000},
-        },
-        headers=headers,
+        "/api/v1/assist/runs", json=retry_payload, headers=login_as(client, regular_user)
     )
     assert retry_resp.status_code == 201, retry_resp.text
     assert retry_resp.json()["source_url"] == "https://example.com/post/88"

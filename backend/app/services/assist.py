@@ -526,11 +526,7 @@ def _prepare_retry_input(
     if payload.retry_from_run_id is None:
         raise AssistInvalidInputError("retry_from_run_id is required.")
     prev = db.query(AssistRun).filter(AssistRun.id == payload.retry_from_run_id).first()
-    if prev is None or (
-        prev.user_id != user.id
-        and not user.is_admin
-        and bool(settings.geolocation_assist_allowlist)
-    ):
+    if prev is None or prev.user_id != user.id:
         raise AssistInvalidInputError("Previous assist run not found.")
 
     if prev.source_id is not None:
@@ -1268,9 +1264,7 @@ def _to_run_read(db: Session, run: AssistRun, *, viewer: User | None) -> AssistR
         AssistMetricsRead.model_validate(run.metrics) if isinstance(run.metrics, Mapping) else None
     )
     can_cancel = bool(
-        viewer is not None
-        and run.status in _ACTIVE_STATUSES
-        and (viewer.id == run.user_id or viewer.is_admin)
+        viewer is not None and run.status in _ACTIVE_STATUSES and viewer.id == run.user_id
     )
     source_media = _resolve_runs_source_media_map(db, [run], viewer=viewer).get(run.id)
     return AssistRunRead(
@@ -2046,10 +2040,8 @@ def create_draft_from_run(db: Session, *, user: User, run_id: uuid.UUID) -> Assi
     run = db.query(AssistRun).filter(AssistRun.id == run_id).first()
     if run is None:
         raise AssistRunNotFoundError("Assist run not found.")
-    if run.user_id != user.id and not user.is_admin:
-        raise NotAuthorizedError(
-            "Only the run author or an admin can create a draft from this run."
-        )
+    if run.user_id != user.id:
+        raise NotAuthorizedError("Only the run author can create a draft from this run.")
     event_id = _ensure_draft_for_run(db, run_id)
     return AssistDraftCreateRead(event_id=event_id)
 
@@ -2126,8 +2118,8 @@ def cancel_run(db: Session, *, user: User, run_id: uuid.UUID) -> AssistRunRead:
     )
     if run is None:
         raise AssistRunNotFoundError("Assist run not found.")
-    if run.user_id != user.id and not user.is_admin:
-        raise NotAuthorizedError("Only the run author or an admin can cancel this run.")
+    if run.user_id != user.id:
+        raise NotAuthorizedError("Only the run author can cancel this run.")
     if run.status == "cancelled":
         return _to_run_read(db, run, viewer=user)
     if run.status not in _ACTIVE_STATUSES:
