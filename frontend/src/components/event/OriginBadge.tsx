@@ -1,4 +1,4 @@
-import { FileJson } from "lucide-react";
+import { Crosshair, FileJson } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { AzimutGlyph, BlueskyGlyph, XGlyph } from "@/components/ui/BrandGlyphs";
@@ -17,6 +17,8 @@ function originIcon(origin: EventOrigin | null): ReactNode {
       return <AzimutGlyph size={12} />;
     case "osa":
       return <FileJson size={12} />;
+    case "assist":
+      return <Crosshair size={12} />;
     default:
       return null;
   }

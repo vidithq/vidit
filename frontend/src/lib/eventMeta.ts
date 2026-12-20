@@ -10,6 +10,7 @@ export const EVENT_ORIGIN_LABELS: Record<EventOrigin, string> = {
   bluesky_bot: "Bluesky bot",
   azimut: "Azimut",
   osa: "OSA file",
+  assist: "Assist",
 };
 
 /** A required field a create/edit form is still missing; `key` drives the in-form highlight. */

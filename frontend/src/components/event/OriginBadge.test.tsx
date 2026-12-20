@@ -19,13 +19,17 @@ describe("OriginBadge", () => {
     expect(screen.queryByRole("link")).toBeNull();
   });
 
-  it("renders a neutral pill without a link for Azimut and OSA imports", () => {
+  it("renders a neutral pill without a link for Azimut, OSA and Assist origins", () => {
     const { rerender } = render(<OriginBadge origin="azimut" />);
     expect(screen.getByText("Azimut")).toBeInTheDocument();
     expect(screen.queryByRole("link")).toBeNull();
 
     rerender(<OriginBadge origin="osa" />);
     expect(screen.getByText("OSA file")).toBeInTheDocument();
+    expect(screen.queryByRole("link")).toBeNull();
+
+    rerender(<OriginBadge origin="assist" />);
+    expect(screen.getByText("Assist")).toBeInTheDocument();
     expect(screen.queryByRole("link")).toBeNull();
   });
 });

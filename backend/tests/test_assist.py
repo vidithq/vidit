@@ -1273,6 +1273,7 @@ def test_upload_source_kind_trace_auto_draft_and_idempotent_draft(
     ev = db.get(Event, uuid.UUID(draft_id))
     assert ev is not None
     assert ev.status == STATUS_DRAFT
+    assert ev.origin == "assist"
     assert ev.version_no == 0
     assert ev.owner_id == regular_user.id
     assert len(ev.media) == 1

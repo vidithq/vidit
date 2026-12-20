@@ -4408,7 +4408,7 @@ export interface components {
              * Origin
              * @enum {string}
              */
-            origin: "manual" | "x_bot" | "x_archive" | "bluesky_bot" | "azimut" | "osa";
+            origin: "manual" | "x_bot" | "x_archive" | "bluesky_bot" | "azimut" | "osa" | "assist";
             /** Origin Url */
             origin_url: string | null;
             owner: components["schemas"]["AuthorRef"];
