@@ -6,18 +6,13 @@ import { TEXT_LINK } from "@/components/ui/styles";
 import { OutboundLink } from "@/components/ui/OutboundLink";
 import { PageShell } from "@/components/ui/PageShell";
 import { Card } from "@/components/ui/Card";
-import { IconTile, TILE, TILE_TITLE } from "@/components/ui/IconTile";
+import { IconTile } from "@/components/ui/IconTile";
 import {
   NumberedSteps,
   STEP_NUMBER,
   type NumberedStep,
 } from "@/components/ui/NumberedSteps";
-import {
-  MOCK_ANALYST,
-  MOCK_BOT,
-  MockPost,
-  MockPostLink,
-} from "./MockPost";
+import { MOCK_ANALYST, MockPost } from "./MockPost";
 import { ARCHIVE_EXPORT_STEPS, MAX_UPLOAD_LABEL, X_ARCHIVE_HELP } from "@/lib/archiveExport";
 import { IMPORT_ENTRIES, IMPORT_GLYPH } from "@/components/event-form/importEntries";
 import { submitHref } from "@/lib/routes";
@@ -27,8 +22,9 @@ import { Shot } from "../_shots/Shot";
 // The one import guide, public (see `PUBLIC_PREFIXES` in `proxy.ts`). One detection engine reads every entry, so the
 // conditions are stated once under "What makes a detection" and each entry section holds only what differs. The
 // detection lifecycle lives on `/guide#statuses`, the mechanism in `docs/ingestion.md`.
-// Anchors are contract: `/bot` and `/archive` redirect to `#bot` and `#archive`, the import panels link to
-// `#paste` and `#archive`, and `/guide` links `#detection` and the three entries. Keep the heading ids.
+// Anchors are contract: `/archive` redirects to `#archive`, the import panels link to `#paste` and
+// `#archive`, `/guide` links `#detection` and the three entries, and `/bot` links `#detection`. Keep the
+// heading ids. The bot has its own guide on `/bot`; `#bot` holds the pointer to it.
 
 const TITLE = "Import your work from X";
 const DESCRIPTION =
@@ -137,8 +133,10 @@ export default function ImportGuidePage() {
             <span className="text-neutral-100">Source:</span> a quote outranks
             links. A link to your own post, an X link naming no post and a
             Google Maps link never count. With several candidate links, each
-            becomes a source of its own, and you move or drop them at review.
-            An X post is dated from its link alone.
+becomes a source of its own, and you move or drop them at review.
+            An X post is dated from its link alone. When the X post you name
+            links a single Telegram, TikTok or Bluesky post, that post is the
+            source and the X post stays as a second source.
           </li>
           <li>
             <span className="text-neutral-100">Context links:</span> a link to
@@ -253,58 +251,14 @@ export default function ImportGuidePage() {
         <p className={BODY}>
           Tag @ViditBot on a geolocation post and the draft appears on Vidit
           within seconds. You do not leave your feed and you retype nothing. The
-          bot stays silent for a handle not linked to a Vidit account. It reads
-          public posts only, so a tag from a protected account imports nothing. Replying to a
-          post that tagged the bot does not tag it again: X carries the mentions
-          over into your reply, and the bot reads only the tag you type after
-          your own words.
+          bot answers in the thread with a link to your draft.
         </p>
-        <div className={TILE}>
-          <h3 className={TILE_TITLE}>Your post, then your own reply</h3>
-          <p className={`mt-1.5 mb-4 ${NOTE}`}>
-            Post the geolocation, then reply to yourself with the source and the
-            tag. The bot reads both posts as one, and the draft is filed
-            under the first of them, so tagging either one imports the same
-            geolocation once. This is also how you import a post you published
-            earlier. The coordinate, the source link and the tag can also sit on
-            one post.
-          </p>
-          <div className="space-y-3">
-            <MockPost {...MOCK_ANALYST}>
-              {
-                "Strike on the vehicle depot\n48.123456, 37.654321\nSmoke plume matches the skyline."
-              }
-            </MockPost>
-            <div className="pl-6">
-              <MockPost
-                {...MOCK_ANALYST}
-                replyingTo={MOCK_ANALYST.handle}
-                media={{
-                  kind: "video",
-                  label: "the re-uploaded footage video (source)",
-                }}
-              >
-                <MockPostLink>tiktok.com/@warfootage/video/7</MockPostLink>
-                {"\n"}
-                <MockPostLink>{MOCK_BOT.handle}</MockPostLink>
-              </MockPost>
-            </div>
-          </div>
-        </div>
         <p className={NOTE}>
-          The bot answers in-thread with a link to your draft and with
-          what to fix at review: an empty source, several coordinates, a
-          missing footage file or post date, or media already on Vidit. When
-          nothing imports, it names why. Replies are capped per hour, so a
-          burst of tags still creates every draft while some of them go
-          unanswered.
+          <Link href="/bot" className={TEXT_LINK}>
+            The bot guide
+          </Link>{" "}
+          shows the post formats, the replies and the Assist commands.
         </p>
-        <div className="sm:max-w-md">
-          <MockPost {...MOCK_BOT} replyingTo={MOCK_ANALYST.handle}>
-            {"✅ 1 draft saved\n"}
-            <MockPostLink>…/events/94183d44</MockPostLink>
-          </MockPost>
-        </div>
       </Card>
     </PageShell>
   );

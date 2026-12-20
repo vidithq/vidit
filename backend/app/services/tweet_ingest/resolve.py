@@ -325,11 +325,13 @@ def resolve_source(thread: list[TweetRecord]) -> tuple[str | None, datetime | No
     """The source URL and its post date (UTC), either may be ``None``.
 
     A sole quote outranks links (a chased status sits in the quote slot too); two quoted posts
-    are ambiguous. Failing a quote, the sole candidate is the source.
+    are ambiguous. The post a quote names as its own source (``SourcePost.upstream``) is the
+    source in its place. Failing a quote, the sole candidate is the source.
     """
     quote = sole_quote(thread)
     if quote is not None:
-        return quote.url, source_posted_at(quote.url, quote.posted_at)
+        source = quote.upstream or quote
+        return source.url, source_posted_at(source.url, source.posted_at)
     if quoted_posts(thread):
         return None, None
     link = sole_candidate(thread)
@@ -355,7 +357,12 @@ def split_media(thread: list[TweetRecord]) -> tuple[list[ParsedMedia], list[Pars
         # storing one post's video under a source naming the other), and their
         # media is dropped, not filed as annotation.
         quote = sole_quote(thread)
-        return (list(quote.media) if quote is not None else []), own_media
+        if quote is None:
+            return [], own_media
+        # The upstream post's own file outranks the re-upload that named it.
+        upstream = quote.upstream
+        named = upstream if upstream is not None and upstream.media else quote
+        return list(named.media), own_media
     link = sole_candidate(thread)
     if link is not None:
         footage = _chased_footage(thread, link)

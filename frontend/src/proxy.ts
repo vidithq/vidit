@@ -20,9 +20,10 @@ const PUBLIC_PREFIXES = [
   "/about",
   // Import guide: read by analysts before they have a session.
   "/import",
-  // Redirects into the import guide: `/archive` (published links) and `/bot` (the bot's X bio
-  // and pinned post). Public so a signed-out reader is forwarded, not bounced to login.
+  // Redirect into the import guide (published links). Public so a signed-out reader is
+  // forwarded, not bounced to login.
   "/archive",
+  // Bot guide: the bot's X bio, pinned post and replies send readers here.
   "/bot",
   "/guide",
   // Legal notice: must be reachable by anyone, an authority included.

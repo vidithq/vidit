@@ -390,7 +390,7 @@ Main-app routes compose [`<PageShell>`](../frontend/src/components/ui/PageShell.
 
 #### Getting started page
 
-[`/guide`](../frontend/src/app/guide/page.tsx) teaches via annotated screenshots backed by [`shots.json`](../frontend/src/app/_shots/shots.json), linking each topic anchor (`/guide#statuses`, `/import`, `/methodology`) from one canonical home. Keep existing heading ids stable, match visible labels in `shots.json`, and remember `/methodology` embeds baked step numbers in its diagram asset.
+[`/guide`](../frontend/src/app/guide/page.tsx) teaches via annotated screenshots backed by [`shots.json`](../frontend/src/app/_shots/shots.json), linking each topic anchor (`/guide#statuses`, `/import`, `/bot`, `/methodology`) from one canonical home. Keep existing heading ids stable, match visible labels in `shots.json`, and remember `/methodology` embeds baked step numbers in its diagram asset.
 
 #### Right rail
 

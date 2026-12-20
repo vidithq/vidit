@@ -12,7 +12,7 @@ from app.services.storage import scrub_log
 from ..errors import TweetImportError
 from ..http import USER_AGENT, http_get
 from ..records import ChaseResult, ParsedMedia, SourcePost, TweetRecord
-from ..resolve import sole_candidate
+from ..resolve import sole_candidate, source_candidates
 from ..retry import is_transient, retrying
 from ..urls import x_status_id
 from ..x_post import fetch_post, source_post
@@ -101,6 +101,24 @@ def chase_post(target: str, *, client: httpx.Client | None = None) -> ChaseResul
     return ChaseResult(outcome="no_target")
 
 
+def _with_upstream(chased: SourcePost, *, client: httpx.Client | None) -> SourcePost:
+    """``chased`` with the post it names as its own source read onto it: the second hop.
+
+    A post that re-uploads footage often links the post it took it from. Only an X post
+    serves its links, and only its sole candidate link off X is read, so the hop never
+    costs a billed X read. A link no chaser resolves leaves ``chased`` as it was.
+    """
+    if chased.status_id is None:
+        return chased
+    candidates = source_candidates(
+        (link.url for link in chased.external_sources), owner_handle=chased.author or ""
+    )
+    if len(candidates) != 1 or x_status_id(candidates[0]) is not None:
+        return chased
+    upstream = chase_post(candidates[0], client=client).post
+    return dataclasses.replace(chased, upstream=upstream) if upstream is not None else chased
+
+
 def _declares(record: TweetRecord, target: str) -> bool:
     """Whether ``record`` named ``target``, by quote id or link."""
     return record.quoted_status_id == target or any(
@@ -116,7 +134,8 @@ def chase_thread(
     The target is the one quoted post the records name without carrying it (a read holds
     only its id), else the thread's sole source candidate. Two distinct quotes are ambiguous
     and none is chased. A failed chase leaves the records as they were, bar
-    ``TweetRecord.chase_outcome`` on the declaring one.
+    ``TweetRecord.chase_outcome`` on the declaring one. A chased X post is read one hop
+    further (:func:`_with_upstream`).
     """
     if any(record.quoted is not None for record in records):
         return records
@@ -148,6 +167,7 @@ def chase_thread(
         # ``i/web/status`` form or a renamed Bluesky handle) is a cross-reference.
         # A quote is exempt: quoting one's own post declares it as the source.
         return records
+    chased = _with_upstream(chased, client=client)
     # A status goes in the quote slot (no record carries a quote here), any other post in
     # the linked slot.
     return [

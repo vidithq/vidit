@@ -4,6 +4,7 @@ import {
   ShieldCheck,
   Users,
   AtSign,
+  Bot,
   MessageCircle,
   Mail,
   Lock,
@@ -95,6 +96,12 @@ const GUIDES = [
     label: "Import guide",
     value: "Import your work from X",
     href: "/import",
+  },
+  {
+    icon: Bot,
+    label: "Bot guide",
+    value: "Use @ViditBot on X",
+    href: "/bot",
   },
 ];
 

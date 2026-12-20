@@ -138,6 +138,8 @@ class SourcePost:
     # Read only by the request branch's coordinate scan (raw text holds opaque
     # ``t.co`` wrappers). Never a source candidate (:func:`resolve.thread_candidates`).
     external_sources: list[SourceLink] = field(default_factory=list)
+    # The post an X post names as its own source, read by ``chase.chase_thread``'s second hop.
+    upstream: SourcePost | None = None
 
     @classmethod
     def x_status(cls, status_id: str, author: str, **fields: Any) -> SourcePost:

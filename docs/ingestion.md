@@ -65,7 +65,7 @@ flowchart LR
   persist --> f3
 ```
 
-`Detection` carries one geolocation from [`resolve_threads`](../backend/app/services/tweet_ingest/resolve.py) to [`detection.persist_detections`](../backend/app/services/detection.py). The public analyst guide lives at [`/import`](../frontend/src/app/import/page.tsx) (`#bot`, `#paste`, `#archive`; `/bot` and `/archive` redirect there).
+`Detection` carries one geolocation from [`resolve_threads`](../backend/app/services/tweet_ingest/resolve.py) to [`detection.persist_detections`](../backend/app/services/detection.py). The public analyst guide lives at [`/import`](../frontend/src/app/import/page.tsx) (`#bot`, `#paste`, `#archive`; `/archive` redirects there). The bot has its own guide at [`/bot`](../frontend/src/app/bot/page.tsx).
 
 **Module layout.** [`tweet_ingest/`](../backend/app/services/tweet_ingest) separates pure modules (`records`, `extract`, `stitch`, `resolve`, `urls`) from I/O modules (`x_post`, `bluesky`, `chase/`, `acquire`, `archive`, `archive_zip`, `http`, `retry`). AT Protocol HTTP calls live in [`services/bluesky_api.py`](../backend/app/services/bluesky_api.py) next to [`services/x_api.py`](../backend/app/services/x_api.py). [`test_ingest_boundaries.py`](../backend/tests/test_ingest_boundaries.py) ensures no pure module imports `x_post` or `bluesky` and only `acquire` imports `chase/`.
 
@@ -90,10 +90,10 @@ Every derived field is accurate or empty. A field fills only from an explicit si
 | Field | Rule |
 |---|---|
 | Coordinate | Four extractors in [`extract.py`](../backend/app/services/tweet_ingest/extract.py) run in order with no position requirement or count cap. Multiple coordinates emit one draft each (`several_coordinates`). |
-| `source_url` | Every quote or external link is a footage candidate except own-status links, non-status X links, Google Maps links, and [context hosts](#context-hosts). A sole quote outranks links; else a sole candidate wins. Multiple candidates leave `source_url` empty (`source_ambiguous`) and land as mirrors; none raises `source_missing`. |
+| `source_url` | Every quote or external link is a footage candidate except own-status links, non-status X links, Google Maps links, and [context hosts](#context-hosts). A sole quote outranks links; else a sole candidate wins. The post that a chased X post names as its own source takes its place ([second hop](#the-chase)), and the X post lands as a mirror. Multiple candidates leave `source_url` empty (`source_ambiguous`) and land as mirrors; none raises `source_missing`. |
 | Link post date | X status links derive their UTC second from the snowflake ID (`urls.x_status_posted_at`, ignoring pre-snowflake/future IDs). Other links take dates only from [the chase](#the-chase). |
 | `from_url` (`origin_url`) | Thread provenance permalink on [`event_detections`](../backend/app/models/event.py), never the source. |
-| Source media | Media of the declared source only (`uq_media_source_id`). Without a quote, chased media fills the slot; else the thread's first own video fills it. Photos never auto-promote; leftover annotation videos drop because proof embeds images only. |
+| Source media | Media of the declared source only (`uq_media_source_id`). Without a quote, chased media fills the slot; else the thread's first own video fills it. When the second hop resolves a post that serves media, that media fills the slot; otherwise the X post's media does. Photos never auto-promote; leftover annotation videos drop because proof embeds images only. |
 | Title | First line beyond coordinates and links, cut at 120 chars on a word boundary without stripping inline tokens. Empty if none qualifies. |
 | Proof | Raw text with `t.co` expanded, stripping X media `t.co` wrappers and leading bot `@handle` tags. |
 | Stored media | Photos re-encode to `records.PHOTO_CONTENT_TYPE` (`_hero`, `_thumb`); videos store the fetched MP4. `MAX_IMAGE_SIZE` and `MAX_VIDEO_SIZE` apply before re-encoding. Oversized or unsupported media is skipped while the detection still lands. |
@@ -116,7 +116,9 @@ Live entries share [`acquire.py`](../backend/app/services/tweet_ingest/acquire.p
 
 ### The chase
 
-[`chase_thread`](../backend/app/services/tweet_ingest/chase/__init__.py) spends at most one fetch per thread: the thread's quote by status ID first, else the sole footage candidate URL. A quote joined in the archive, two distinct quotes, and ambiguous threads chase nothing. A chased post by the thread's own author is a cross-reference, not footage.
+[`chase_thread`](../backend/app/services/tweet_ingest/chase/__init__.py) reads one target per thread: the thread's quote by status ID first, else the sole footage candidate URL. A quote joined in the archive, two distinct quotes, and ambiguous threads chase nothing. A chased post by the thread's own author is a cross-reference, not footage.
+
+**Second hop:** A post that re-uploads footage often links the post it took the footage from. When the chased post is an X status whose links hold exactly one footage candidate off X, `chase._with_upstream` chases that link too and files the result on `SourcePost.upstream`. The upstream post becomes `source_url`, and the X post stays as a `direct` mirror. The second hop never reads X, so a thread costs at most one billed X read for its chase. A link that no chaser resolves, an X status link, or several candidates leave the chased X post as the source.
 
 | Target | Chaser | Fills |
 |---|---|---|
@@ -193,6 +195,7 @@ Pinned across all three entries with chasing enabled (fixtures in [`backend/test
 | Quote + 1 other link | 1 detection, quote as source, 1 mirror |
 | Two quotes in one thread (`two_quotes`) | 1 detection, source empty, 2 mirrors, no source media |
 | Sole X status link (`x_status_link`) | 1 detection, chased status with date + video |
+| Quoted or linked X post that links one Telegram, TikTok or Bluesky post | 1 detection, linked post as source with its date and media, X post as mirror |
 | Sole Telegram link (`telegram_link`) | 1 detection, chased link with date + media |
 | Sole YouTube link (`youtube_link`) | 1 detection, source is link |
 | Own-status + profile + 1 3rd-party status (`self_reference_link`) | 1 detection, 3rd-party status as source |
@@ -202,6 +205,7 @@ Pinned across all three entries with chasing enabled (fixtures in [`backend/test
 | Coord in post, source link in self-reply (`self_reply_geo_then_source`) | 1 detection, reply link as source |
 | Bare `@ViditBot` reply under self-thread, coord 2+ posts up | 1 detection via [climb](#what-acquisition-reads); `n/a` for archive |
 | Bare `@ViditBot` reply, coord above climb cap or unreadable parent | `0` (`thread_truncated`); `n/a` for archive |
+| Bare `@ViditBot` reply under another author's post | `0` (`coords_missing`), or a `geolocate` [assist command](#assist-commands) for the bot when assist is configured; `n/a` for archive |
 | Self-thread: head video, reply coord (`self_thread`) | 1 detection, source empty, head video as source media (archive; live uses one-hop) |
 | Parent by another author holds coord | `0` (`coords_missing`); `n/a` for archive |
 | Retweet (`RT @<handle>:`) | `0`, dropped (archive pre-stitch; live yields `coords_missing`) |
@@ -307,16 +311,42 @@ Deleting or hard-deleting one sibling keeps the shared source and its object whi
 The bot layers mention delivery and capped replies onto the shared engine. Manage webhook registration and CRC checks with [`backend/scripts/manage_x_webhook.py`](../backend/scripts/manage_x_webhook.py) (see [`engineering.md`](engineering.md#x-webhook-operations)).
 
 - **Two deliveries, one table:** `POST /webhooks/x` (HMAC-verified in [`routers/webhooks.py`](../backend/app/routers/webhooks.py)) and the worker's daily 12:00 UTC paid catch-up ([`bot_catch_up_cursor`](../backend/app/models/bot_mention.py), when `X_BOT_BEARER_TOKEN` and `X_BOT_USER_ID` are set) both insert into [`bot_mentions`](../backend/app/models/bot_mention.py) via `enqueue_mentions` (`ON CONFLICT (mention_post_id) DO NOTHING`). Pre-queue filtering drops the bot's own posts and replies to the bot whose only `@ViditBot` sits in X's prefix. With `X_WEBHOOK_ENABLED=true`, fresh catch-up inserts log a `webhook gap` warning to stderr.
-- **Queue draining and ledger:** `bot.drain_mentions` claims rows via [`row_locks.claim_retryable_job`](../backend/app/services/row_locks.py) (`FOR UPDATE SKIP LOCKED`, 1 h stale window, 3 attempts). Finished rows clear `payload` and remain as the dedup and reply-cap ledger (`done` with outcome `created`, `updated`, `skipped`, `inherited`, `no_account`, `no_detection`, or `failed`). Unlinked handles ledger `no_account` silently.
+- **Queue draining and ledger:** `bot.drain_mentions` claims rows via [`row_locks.claim_retryable_job`](../backend/app/services/row_locks.py) (`FOR UPDATE SKIP LOCKED`, 1 h stale window, 3 attempts). Finished rows clear `payload` and remain as the dedup and reply-cap ledger (`done` with outcome `created`, `updated`, `skipped`, `inherited`, `no_account`, `no_detection`, or `failed`). A mention whose author has no live linked account ledgers `no_account` when a linked account would have produced a detection or started an assist run, and `no_detection` otherwise.
 - **Inherited-tag suppression:** Any `@ViditBot` past a reply's leading mention run (including `.@ViditBot`) is explicit. If `@ViditBot` sits only inside the leading run, the bot reads the parent: if the parent mentions the bot or X serves it to nobody (deleted, protected, withheld), the mention ledgers `inherited` silently; otherwise it runs as a typed tag (preserving bare `@ViditBot` replies under coordinate threads). A parent read that fails upstream re-queues the mention within the attempt budget.
-- **Replies:** Success replies end with the event URL (every bot reply answers a tagging post, which X bills as a summoned reply at one rate with or without a URL). Each URL counts as 23 weighted characters toward X's 280-character cap, and overflow drops warning lines before the link. Replies stay unique per event or mention (avoiding 403 duplicate rejections) and capped by `BOT_MAX_REPLIES_PER_HOUR` (default 40) and `BOT_MAX_REPLIES_PER_AUTHOR_PER_HOUR` (default 10) seeded from the ledger. Exceeding a cap skips only the reply.
+- **Replies:** Every reply opens with a status line (`✅` or `❌`), then one `⚠` line per warning or reason, then a link. A success reply ends with the event or run URL. A refusal reply (`bot._refusal_reply`) ends with the bot guide URL (`/bot`) and a tail made of `m` and the last five digits of the mention id. The guide URL is the same in every reply, so the tail keeps each refusal unique. Every bot reply answers a tagging post, which X bills as a summoned reply at one rate with or without a URL. Each URL counts as 23 weighted characters toward X's 280-character cap, and overflow drops warning lines before the link. Replies stay unique per event or mention (avoiding 403 duplicate rejections) and capped by `BOT_MAX_REPLIES_PER_HOUR` (default 40) and `BOT_MAX_REPLIES_PER_AUTHOR_PER_HOUR` (default 10) seeded from the ledger. Exceeding a cap skips only the reply.
+- **No-account reply:** A `no_account` mention earns one reply that names the admin contact to ask for an account (`bot.compose_no_account_reply`). `bot._no_account_reply_due` allows one such reply per handle, read from the ledger, because X bills each reply and the reply caps are shared with linked analysts. A handle that a deactivated account carries earns no reply.
+- **Assist commands:** A typed tag whose first word after the mentions is `geolocate` or `prove` is an assist command ([`bot_assist.parse_assist_command`](../backend/app/services/bot_assist.py)), and so is a bare tag in a reply to another author's post (`bot_assist.implicit_geolocate_command`). The bot handles it before the detection engine, so an assist command creates no detection. See [Assist commands](#assist-commands).
 
 | Outcome | Bot reply | Condition |
 |---|---|---|
 | Detections created | `✅` with count, `⚠` warnings, event link | Within reply caps |
 | Open detection updated | `✅` reading *updated*, warnings, link | Within reply caps (`updated`) |
-| Refusal or write failure | `❌` with one `⚠` line (refusal code or admin contact) | Linked author and not a reply to the bot |
-| `inherited`, `skipped`, `no_account` | None | Silent |
+| Refusal or write failure | `❌ Nothing saved`, one `⚠` line (refusal code or admin contact), guide link | Linked author and not a reply to the bot |
+| `no_account` | `❌ No Vidit account linked to this handle`, one `⚠` line (admin contact to ask for one), guide link | First `no_account` reply to the handle, no account carries the handle, not a reply to the bot, within reply caps |
+| Assist run started | `✅ Geolocation run started` or `✅ Proof run started`, run link | Within reply caps (`created`) |
+| Assist footage with several shots | `Several shots detected`, prefilled assist form link | Within reply caps (`skipped`) |
+| Assist command refused | `❌ Assist run not started`, one `⚠` line with the reason, guide link | Within reply caps (`skipped`) |
+| `inherited`, `skipped` detection, repeated `no_account` | None | Silent |
+
+### Assist commands
+
+An assist command starts a geolocation assist run from X. It needs `GEOLOCATION_ASSIST_URL` and `GEOLOCATION_ASSIST_SECRET` ([`self-hosting.md`](self-hosting.md)).
+
+| Command | Run mode | Arguments |
+|---|---|---|
+| `@ViditBot geolocate [note]` | `geolocate` | Optional free-text note. |
+| `@ViditBot prove <coordinate> [note]` | `prove` | A target coordinate, then an optional note. The first coordinate is the target. |
+| Bare `@ViditBot` in a reply to another author's post | `geolocate` | None. |
+
+The keyword is case-insensitive and can end with `:`, `,` or `;`. Text after the keyword goes into the run context as the analyst note. `bot_assist._compose_context` writes the footage post's text first, then the note, and cuts the result at `ASSIST_CONTEXT_MAX_LENGTH` (1,000 characters), so a long post text can crowd out the note.
+
+**Bare tag:** A reply that holds only mentions, with no media and no quote, under a post by another author reads as `geolocate`. The detection engine never reads another author's parent, so this tag can import nothing. The rule reads `Mention.in_reply_to_user_id`: a reply to the author's own post keeps the [bare-tag climb](#what-acquisition-reads), and a reply to the bot is excluded. Any text beyond mentions keeps the tag in the detection engine, so a typed sentence never spends a run. The rule is off while assist is not configured. A bare tag that X carried over from a parent that mentions the bot stays `inherited`.
+
+- **Footage post:** `bot_assist._resolve_source_post` reads the first of these posts that carries a photo or video: the post the mention quotes, the post the mention replies to (any author) or the post that parent quotes, then the mention itself. A video outranks a photo.
+- **Checks before any media fetch:** `assist.check_can_start_run` verifies the configuration, the account's access, the daily quotas and the monthly budget.
+- **Single shot:** `uploads.stage_source_bytes` stages the media as a private upload, and `assist.create_run` starts the run with the footage post as `source_url`, its first line as the title, and its text plus the analyst note as context. No public source exists before the analyst reviews the run.
+- **Several shots:** When the provider cuts the video into more than one shot (`assist_client.detect_shots`), no run starts. The reply links `/assist` with `mode`, `source_url`, and for `prove` `lat` and `lng`, so the analyst picks the shots on the assist form. The link does not carry the analyst note: the form fills its context field from the footage post's text, and the analyst types the note again. A shot detection failure counts as a single shot.
+- **Refusals:** The reply names the reason: assist is not enabled, the account has no assist access, `prove` has no coordinate, a run is already active, a quota or budget is reached, the post is unreadable, the post carries no photo or video, or the media fetch fails.
 
 ## The Bluesky bot
 

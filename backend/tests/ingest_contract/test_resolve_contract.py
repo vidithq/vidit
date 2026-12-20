@@ -11,6 +11,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+import httpx
 import pytest
 
 from app.services.tweet_ingest import COORDS_MISSING, chase_thread, resolve_threads
@@ -20,7 +21,13 @@ from app.services.tweet_ingest.records import (
     SourcePost,
     TweetRecord,
 )
-from tests._fixtures import TELEGRAM_POST_URL, XPost, single_detection, x_post_of
+from tests._fixtures import (
+    TELEGRAM_POST_URL,
+    XPost,
+    mock_http_client,
+    single_detection,
+    x_post_of,
+)
 
 from . import loader
 
@@ -110,6 +117,124 @@ def test_chased_telegram_sensitive_is_date_only() -> None:
     assert detection.source_posted_at == datetime.fromisoformat("2026-03-04T09:00:00+00:00")
     assert detection.source_media == []
     assert loader.media_roles(detection.proof_media) == [["image", "op"]]
+
+
+_REUPLOAD_ID = "8400000000000000777"
+_REUPLOAD_URL = f"https://x.com/war_aggregator/status/{_REUPLOAD_ID}"
+_TELEGRAM_VIDEO = ParsedMedia("video", "https://cdn4.cdn-telegram.org/file/v.mp4", "quote")
+_REUPLOAD_VIDEO = ParsedMedia("video", "https://video.twimg.com/ext_tw_video/1/v.mp4", "quote")
+
+
+def _quoting_record(quoted: SourcePost | None = None) -> TweetRecord:
+    """A geoloc tweet quoting a third party's re-upload."""
+    return TweetRecord(
+        tweet_id="8400000000000000002",
+        handle="osint_stork",
+        text="Geolocated 44.612300, 33.522100 airfield perimeter",
+        created_at="2026-03-04T13:20:00+00:00",
+        quoted_status_id=_REUPLOAD_ID,
+        quoted=quoted,
+    )
+
+
+def _reupload(upstream: SourcePost | None) -> SourcePost:
+    return SourcePost.x_status(
+        _REUPLOAD_ID,
+        "war_aggregator",
+        posted_at="2026-03-04T11:00:00+00:00",
+        media=[_REUPLOAD_VIDEO],
+        external_sources=[SourceLink(TELEGRAM_POST_URL)],
+        upstream=upstream,
+    )
+
+
+def test_the_post_a_quote_names_is_the_source_and_the_quote_a_mirror() -> None:
+    upstream = SourcePost(
+        url=TELEGRAM_POST_URL, posted_at="2026-03-04T09:00:00+00:00", media=[_TELEGRAM_VIDEO]
+    )
+    detection = single_detection([_quoting_record(_reupload(upstream))])
+    assert detection.source_url == TELEGRAM_POST_URL
+    assert detection.source_posted_at == datetime.fromisoformat("2026-03-04T09:00:00+00:00")
+    assert detection.source_media == [_TELEGRAM_VIDEO]
+    assert [extra.url for extra in detection.secondary_sources] == [_REUPLOAD_URL]
+    assert detection.warnings == []
+
+
+def test_an_upstream_post_without_media_keeps_the_quote_footage() -> None:
+    """A sensitive Telegram post serves its date only: the re-upload's file fills the slot."""
+    upstream = SourcePost(url=TELEGRAM_POST_URL, posted_at="2026-03-04T09:00:00+00:00")
+    detection = single_detection([_quoting_record(_reupload(upstream))])
+    assert detection.source_url == TELEGRAM_POST_URL
+    assert detection.source_media == [_REUPLOAD_VIDEO]
+
+
+def _x_post(links: list[str]) -> XPost:
+    return XPost(
+        post_id=_REUPLOAD_ID,
+        author="war_aggregator",
+        text="Footage of the strike",
+        created_at="2026-03-04T11:00:00+00:00",
+        media=(("video", _REUPLOAD_VIDEO.remote_url),),
+        own_parent_id=None,
+        quoted_id=None,
+        links=tuple(SourceLink(url) for url in links),
+    )
+
+
+_TELEGRAM_EMBED = (
+    '<div class="tgme_widget_message">'
+    '<video class="tgme_widget_message_video" '
+    'src="https://cdn4.cdn-telegram.org/file/v.mp4"></video>'
+    '<time datetime="2026-03-04T09:00:00+00:00"></time>'
+    "</div>"
+)
+
+
+def _chase_quote(
+    monkeypatch: pytest.MonkeyPatch, links: list[str], *, fetched: list[str]
+) -> SourcePost:
+    """The quote slot after one chase of a quoted post carrying ``links``."""
+    import app.services.tweet_ingest.chase as chase_mod
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        fetched.append(str(request.url))
+        return httpx.Response(200, text=_TELEGRAM_EMBED)
+
+    monkeypatch.setattr(chase_mod, "fetch_post", lambda _id, *, client=None: _x_post(links))
+    with mock_http_client(handler) as client:
+        [record] = chase_thread([_quoting_record()], client=client)
+    assert record.quoted is not None
+    return record.quoted
+
+
+def test_the_chase_reads_the_sole_link_of_a_chased_x_post(monkeypatch: pytest.MonkeyPatch) -> None:
+    fetched: list[str] = []
+    quoted = _chase_quote(monkeypatch, [TELEGRAM_POST_URL], fetched=fetched)
+    assert len(fetched) == 1
+    assert quoted.upstream is not None
+    assert quoted.upstream.url == TELEGRAM_POST_URL
+    assert quoted.upstream.posted_at == "2026-03-04T09:00:00+00:00"
+
+
+@pytest.mark.parametrize(
+    "links",
+    [
+        # Two candidates are ambiguous.
+        [TELEGRAM_POST_URL, "https://t.me/otherchannel/7"],
+        # An X status would cost a billed read.
+        ["https://x.com/someone/status/8400000000000000999"],
+        # No chaser serves the host.
+        ["https://example.com/article"],
+        [],
+    ],
+)
+def test_the_second_hop_reads_nothing_else(
+    monkeypatch: pytest.MonkeyPatch, links: list[str]
+) -> None:
+    fetched: list[str] = []
+    quoted = _chase_quote(monkeypatch, links, fetched=fetched)
+    assert quoted.upstream is None
+    assert fetched == []
 
 
 def test_two_candidate_links_leave_the_source_empty() -> None:
