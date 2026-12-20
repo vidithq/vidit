@@ -1,4 +1,4 @@
-import { act, render } from "@testing-library/react";
+import { act, render, waitFor } from "@testing-library/react";
 import { createExpression, featureFilter, validateStyleMin } from "@maplibre/maplibre-gl-style-spec";
 import type { FeatureCollection } from "geojson";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -115,7 +115,7 @@ describe("<Map> clusters", () => {
     expect(sitePoint(AIRBASE.id)).toMatchObject({ kind: "site", selected: 0 });
   });
 
-  it("keeps its clusters while a rotation of the globe moves the map zoom", () => {
+  it("keeps its clusters while a rotation of the globe moves the map zoom", async () => {
     fakeMap.getZoom.mockReturnValue(4.02);
     renderMap();
     const before = pointsData();
@@ -124,9 +124,10 @@ describe("<Map> clusters", () => {
     moveCamera(3.52, 60);
     expect(pointsData()).toBe(before);
 
-    // A zoom out at the first latitude widens the clusters.
+    // A zoom out at the first latitude widens the clusters, once they have gathered.
     moveCamera(2.52, 45);
-    expect(clusters()).toEqual([{ points: 3, sites: 2 }]);
+    expect(pointsData()).toBe(before);
+    await waitFor(() => expect(clusters()).toEqual([{ points: 3, sites: 2 }]));
   });
 
   it("marks the selected pin and the dimmed pins without a new index", () => {
