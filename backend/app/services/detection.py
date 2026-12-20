@@ -22,7 +22,7 @@ from shapely.geometry import Point
 from sqlalchemy import ColumnElement, func, or_, select
 from sqlalchemy.orm import Session
 
-from app.cache import points_cache
+from app.cache import invalidate_points
 from app.errors import CodedError
 from app.models.case import CaseSource
 from app.models.event import (
@@ -1058,7 +1058,7 @@ def persist_detections(
             outcome.warnings[code] = outcome.warnings.get(code, 0) + count
     if outcome.created or outcome.updated:
         # A ``draft`` row is public on landing, so drop the ``/points`` cache, once per pass.
-        points_cache.invalidate()
+        invalidate_points()
     return outcome
 
 

@@ -5,11 +5,11 @@ import { Layer, Source, useMap } from "react-map-gl/maplibre";
 import type {
   ExpressionSpecification,
   FilterSpecification,
-  GeoJSONSource,
+  Map as MapLibreMap,
   MapLayerMouseEvent,
   MapMouseEvent,
 } from "maplibre-gl";
-import type { Feature, FeatureCollection } from "geojson";
+import type { Feature, FeatureCollection, Point } from "geojson";
 
 import { eventItem } from "@/components/items";
 import { Item } from "@/components/ui/Item";
@@ -17,15 +17,16 @@ import { PageLoading } from "@/components/ui/PageShell";
 import { apiFetch } from "@/lib/api";
 import { paletteMapColors, usePalette } from "@/lib/palette";
 import { isCoarsePointer } from "@/lib/pointer";
+import { boundsContain, padBounds, type MapBounds } from "@/lib/viewport";
 import type { EventDetail, MapPoint } from "@/types";
 import type { Brightness } from "./basemap";
+import { buildClusterIndex, clusterLevel, latitudeShift, type ClusterIndex } from "./clusterIndex";
 import {
   CLUSTER_COUNT_COLOR,
   CLUSTER_COUNT_LAYER,
   CLUSTER_LAYER,
   CLUSTER_MAX_ZOOM,
   CLUSTER_OPACITY,
-  CLUSTER_SOURCE,
   DIMMED_OPACITY,
   POINT_COUNT,
   POINT_LAYER,
@@ -61,15 +62,51 @@ const TAP_SLOP_PX = 12;
 // The oldest entry is evicted past this size.
 const PREVIEW_CACHE_MAX = 50;
 
-// Crossfade band around the clustering ceiling, derived from CLUSTER_MAX_ZOOM.
-// Supercluster serves raw points from one integer zoom past it.
-const POINTS_ZOOM = CLUSTER_MAX_ZOOM + 1;
+// Crossfade band around the clustering ceiling, in clustering zoom (the map zoom plus
+// `latitudeShift`). Raw points show from one integer level past the ceiling.
+const POINTS_LEVEL = CLUSTER_MAX_ZOOM + 1;
 const FADE_OUT_START = CLUSTER_MAX_ZOOM + 0.5;
 const FADE_IN_END = CLUSTER_MAX_ZOOM + 1.25;
 // The opacity at which a cluster hands off to what replaces it.
 const HANDOFF_OPACITY = 0.35;
 // A cluster click past the ceiling overshoots the band so revealed pins land at full opacity.
-const CLUSTER_OVERSHOOT_ZOOM = CLUSTER_MAX_ZOOM + 1.3;
+const CLUSTER_OVERSHOOT_LEVEL = CLUSTER_MAX_ZOOM + 1.3;
+// Keeps a cluster click clear of the level boundary it aims at.
+const LEVEL_EPSILON = 0.01;
+
+// Up to this level the whole world clusters at once. Past it only the surroundings of the
+// viewport do, so the map never receives every point.
+const WORLD_LEVEL_MAX = 7;
+const WORLD_BBOX: [number, number, number, number] = [-180, -90, 180, 90];
+
+/** What the clusters on the map are computed for. */
+interface ClusterView {
+  level: number;
+  /** The region clustered past `WORLD_LEVEL_MAX`; null for the whole world. */
+  bounds: MapBounds | null;
+}
+
+function readClusterView(raw: MapLibreMap | undefined, previous: ClusterView | null): ClusterView {
+  const zoom = raw?.getZoom?.();
+  const lat = raw?.getCenter?.().lat;
+  if (!raw || typeof zoom !== "number" || typeof lat !== "number") {
+    return previous ?? { level: 0, bounds: null };
+  }
+  const level = clusterLevel(zoom, lat);
+  let bounds: MapBounds | null = null;
+  if (level > WORLD_LEVEL_MAX) {
+    const b = raw.getBounds();
+    const visible = { south: b.getSouth(), west: b.getWest(), north: b.getNorth(), east: b.getEast() };
+    // A new level takes a region of its own: the one of a lower level holds far more points.
+    bounds =
+      previous?.bounds && previous.level === level && boundsContain(previous.bounds, visible)
+        ? previous.bounds
+        : padBounds(visible);
+  }
+  return previous && previous.level === level && previous.bounds === bounds
+    ? previous
+    : { level, bounds };
+}
 
 const SITE_RING_FILTER: FilterSpecification = ["all", ["has", "point_count"], [">", SITE_COUNT, 0]];
 const CLUSTER_FILTER: FilterSpecification = ["all", ["has", "point_count"], [">", POINT_COUNT, 0]];
@@ -130,13 +167,20 @@ function nearestFeature(
 function ClusterInteractions({
   onPointClick,
   onPinHover,
+  expansionLevel,
   resetKey,
 }: {
   onPointClick?: (id: string) => void;
   onPinHover: (target: PreviewTarget | null) => void;
+  /** The clustering level at which a cluster splits. */
+  expansionLevel: (clusterId: number) => number;
   resetKey: unknown;
 }) {
   const { current: map } = useMap();
+  const expansionLevelRef = useRef(expansionLevel);
+  useEffect(() => {
+    expansionLevelRef.current = expansionLevel;
+  }, [expansionLevel]);
 
   // Last pin the layer mousemove armed a preview for. Reset on points swap so re-hovering arms again.
   const hoveredPinIdRef = useRef<string | null>(null);
@@ -151,33 +195,31 @@ function ClusterInteractions({
     if (!map) return;
 
     // Shared by the layer click and the slop re-test, so it raises no flag: only a click a layer took may set it.
-    const clickCluster = async (feature: Feature | undefined) => {
+    const clickCluster = (feature: Feature | undefined) => {
       if (!feature || feature.geometry.type !== "Point") return;
       const coordinates = feature.geometry.coordinates as [number, number];
       const clusterId = feature.properties?.cluster_id as number | undefined;
       if (clusterId === undefined) return;
 
       try {
-        const source = map.getSource(POINTS_SOURCE) as GeoJSONSource | undefined;
-        if (!source) throw new Error("points source missing");
-        const zoom = await source.getClusterExpansionZoom(clusterId);
+        const level = expansionLevelRef.current(clusterId);
         // A cluster splitting only at the ceiling lands on the crossfade low point: overshoot past the band.
-        map.easeTo({
-          center: coordinates,
-          zoom: zoom > CLUSTER_MAX_ZOOM ? CLUSTER_OVERSHOOT_ZOOM : zoom,
-        });
+        const target = level > CLUSTER_MAX_ZOOM ? CLUSTER_OVERSHOOT_LEVEL : level + LEVEL_EPSILON;
+        map.easeTo({ center: coordinates, zoom: target - latitudeShift(coordinates[1]) });
       } catch {
+        // The clusters were rebuilt since this one was drawn.
         map.easeTo({ center: coordinates, zoom: map.getZoom() + 2 });
       }
     };
     const handleClusterClick = (e: MapLayerMouseEvent) => {
       handledRef.current = true;
-      void clickCluster(e.features?.[0]);
+      clickCluster(e.features?.[0]);
     };
 
     const clickPoint = (feature: Feature | undefined) => {
       const id = feature?.properties?.id;
-      if (typeof id !== "string") return;
+      // An empty id is a pin whose id is still loading: it takes no click and no preview.
+      if (typeof id !== "string" || id === "") return;
       // The latch must follow the parent's preview clear, or re-hovering the same pin hits the equality no-op.
       hoveredPinIdRef.current = null;
       onPointClick?.(id);
@@ -216,7 +258,7 @@ function ClusterInteractions({
       );
       if (!target) return;
       if (target.properties?.cluster_id !== undefined) {
-        void clickCluster(target);
+        clickCluster(target);
         return;
       }
       clickPoint(target);
@@ -236,7 +278,7 @@ function ClusterInteractions({
       }
       const feature = e.features?.[0];
       const id = feature?.properties?.id;
-      if (typeof id !== "string" || feature?.geometry?.type !== "Point") {
+      if (typeof id !== "string" || id === "" || feature?.geometry?.type !== "Point") {
         clearPinHover();
         return;
       }
@@ -342,8 +384,9 @@ export function EventClusterLayers({
   const selectedStroke = SELECTED_STROKE[brightness];
 
   // The ceiling crossfade dip applies only while a zoom is in flight; a static ramp would dim
-  // layers that come to rest inside the band.
-  const [zoomInFlight, setZoomInFlight] = useState(false);
+  // layers that come to rest inside the band. Holds the `latitudeShift` of that zoom, null at rest.
+  const [fadeShift, setFadeShift] = useState<number | null>(null);
+  const [view, setView] = useState<ClusterView>(() => readClusterView(map?.getMap(), null));
   // From `SITE_POINT_MAX_ZOOM` sites leave the clusters, so the zones stand for them and the
   // clusters count only events.
   const [sitePointsShown, setSitePointsShown] = useState(
@@ -357,57 +400,87 @@ export function EventClusterLayers({
       const z = raw.getZoom?.();
       if (typeof z === "number") setSitePointsShown(z < SITE_POINT_MAX_ZOOM);
     };
-    const onZoomStart = () => setZoomInFlight(true);
+    const syncView = () => setView((previous) => readClusterView(raw, previous));
+    const onZoomStart = () => setFadeShift(latitudeShift(raw.getCenter().lat));
     const onZoomEnd = () => {
-      setZoomInFlight(false);
+      setFadeShift(null);
       syncZoom();
     };
     syncZoom();
+    syncView();
     raw.on("zoomstart", onZoomStart);
     raw.on("zoom", syncZoom);
     raw.on("zoomend", onZoomEnd);
+    raw.on("move", syncView);
     return () => {
       raw.off("zoomstart", onZoomStart);
       raw.off("zoom", syncZoom);
       raw.off("zoomend", onZoomEnd);
+      raw.off("move", syncView);
     };
   }, [map]);
 
-  const geojson = useMemo<FeatureCollection>(() => {
-    const features: Feature[] = points.map((p) => {
+  // The events cluster with the sites below `SITE_POINT_MAX_ZOOM` and without them from it. Each
+  // index is built on first use and kept, so crossing that zoom again builds nothing.
+  const indexes = useMemo(() => {
+    const eventFeatures: Feature<Point>[] = points.map((p) => {
       const { id, lat, lng, draft } = mapPointFields(p);
       return {
         type: "Feature",
-        properties: {
-          id,
-          selected: id === selectedId ? 1 : 0,
-          // 1 for a step already walked past (paint takes it to `DIMMED_OPACITY`). Always written so the
-          // expression reads a property that exists on every feature.
-          dimmed: dimmedIds?.has(id) ? 1 : 0,
-          // 1 for a machine detection: painted amber.
-          draft,
-        },
+        // `draft` is 1 for a machine detection: painted amber.
+        properties: { id, draft },
         geometry: {
           type: "Point",
           coordinates: [lng, lat],
         },
       };
     });
-    if (sitePointsShown) {
-      for (const site of sites ?? []) {
-        features.push({
-          type: "Feature",
-          properties: {
-            id: site.id,
-            kind: "site",
-            selected: site.id === selectedSiteId ? 1 : 0,
-          },
-          geometry: { type: "Point", coordinates: [site.centroid.lng, site.centroid.lat] },
-        });
-      }
-    }
+    const siteFeatures: Feature<Point>[] = (sites ?? []).map((site) => ({
+      type: "Feature",
+      properties: { id: site.id, kind: "site" },
+      geometry: { type: "Point", coordinates: [site.centroid.lng, site.centroid.lat] },
+    }));
+    let events: ClusterIndex | undefined;
+    let withSites: ClusterIndex | undefined;
+    const eventsIndex = () => (events ??= buildClusterIndex(eventFeatures));
+    return {
+      events: eventsIndex,
+      withSites: () =>
+        siteFeatures.length === 0
+          ? eventsIndex()
+          : (withSites ??= buildClusterIndex([...eventFeatures, ...siteFeatures])),
+    };
+  }, [points, sites]);
+  const index = sitePointsShown ? indexes.withSites() : indexes.events();
+
+  const geojson = useMemo<FeatureCollection>(() => {
+    const { level, bounds } = view;
+    const bbox: [number, number, number, number] = bounds
+      ? [bounds.west, bounds.south, bounds.east, bounds.north]
+      : WORLD_BBOX;
+    // The selection and the dimming ride on the few features the map receives, so neither
+    // rebuilds the index. Always written so the paint expressions read properties that exist.
+    const features = index.getClusters(bbox, level).map((feature) => {
+      if ("cluster" in feature.properties) return feature;
+      const properties: Record<string, unknown> = feature.properties;
+      const picked = properties.kind === "site" ? selectedSiteId : selectedId;
+      return {
+        ...feature,
+        properties: {
+          ...properties,
+          selected: properties.id === picked ? 1 : 0,
+          // 1 for a step already walked past (paint takes it to `DIMMED_OPACITY`).
+          dimmed: dimmedIds?.has(properties.id as string) ? 1 : 0,
+        },
+      };
+    });
     return { type: "FeatureCollection", features };
-  }, [points, selectedId, dimmedIds, sites, selectedSiteId, sitePointsShown]);
+  }, [index, view, selectedId, selectedSiteId, dimmedIds]);
+
+  const expansionLevel = useCallback(
+    (clusterId: number) => index.getClusterExpansionZoom(clusterId),
+    [index],
+  );
 
   const [previewEntry, setPreviewEntry] = useState<EventDetail | null>(null);
   const [previewError, setPreviewError] = useState(false);
@@ -418,7 +491,7 @@ export function EventClusterLayers({
 
   const { hover: preview, setHover: hoverPin } = useMapHoverIntent<PreviewTarget>({
     enabled: pinPreview,
-    resetKey: geojson,
+    resetKey: index,
     onTargetChange: (target) => {
       previewIdRef.current = target?.id ?? null;
       setPreviewError(false);
@@ -481,29 +554,35 @@ export function EventClusterLayers({
       ? opacity
       : ["case", ["==", ["get", "dimmed"], 1], DIMMED_OPACITY, opacity];
 
+  // `stops` pairs a clustering zoom with an opacity; the map reads them in its own zoom.
   const crossfade = (
     full: number | ExpressionSpecification,
-    stops: (number | ExpressionSpecification)[],
+    stops: [number, number | ExpressionSpecification][],
   ): number | ExpressionSpecification =>
-    zoomInFlight
-      ? (["interpolate", ["linear"], ["zoom"], ...stops] as unknown as ExpressionSpecification)
-      : full;
-  const fadeOut = (full: number) => crossfade(full, [FADE_OUT_START, full, POINTS_ZOOM, HANDOFF_OPACITY]);
+    fadeShift === null
+      ? full
+      : ([
+          "interpolate",
+          ["linear"],
+          ["zoom"],
+          ...stops.flatMap(([level, opacity]) => [level - fadeShift, opacity]),
+        ] as unknown as ExpressionSpecification);
+  const fadeOut = (full: number) =>
+    crossfade(full, [
+      [FADE_OUT_START, full],
+      [POINTS_LEVEL, HANDOFF_OPACITY],
+    ]);
 
   return (
     <>
       <ClusterInteractions
         onPointClick={handlePinClick}
         onPinHover={hoverPin}
-        resetKey={geojson}
+        expansionLevel={expansionLevel}
+        resetKey={index}
       />
 
-      <Source
-        id={POINTS_SOURCE}
-        type="geojson"
-        data={geojson}
-        {...CLUSTER_SOURCE}
-      >
+      <Source id={POINTS_SOURCE} type="geojson" data={geojson}>
         {/* A lone site: a ring of one size, until its zone takes over at `SITE_POINT_MAX_ZOOM`. */}
         <Layer
           id={SITE_POINT_LAYER}
@@ -565,9 +644,9 @@ export function EventClusterLayers({
             "circle-stroke-color": ["case", ["==", ["get", "draft"], 1], DRAFT, marker.base],
             "circle-stroke-width": 1,
             "circle-opacity": crossfade(withDim(1), [
-              POINTS_ZOOM - 0.01, withDim(1),
-              POINTS_ZOOM, withDim(HANDOFF_OPACITY),
-              FADE_IN_END, withDim(1),
+              [POINTS_LEVEL - 0.01, withDim(1)],
+              [POINTS_LEVEL, withDim(HANDOFF_OPACITY)],
+              [FADE_IN_END, withDim(1)],
             ]),
           }}
         />

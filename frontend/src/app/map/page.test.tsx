@@ -9,8 +9,9 @@ import { eventDetail } from "@/test/eventDetail";
 import { siteListItem, siteRow } from "@/test/site";
 
 // MapLibre touches `window` at module scope. One stub stands for both dynamic imports: the map
-// offers one button per pin and one that reports a viewport, counts the event points and sites it
-// draws, and mounts its children; the sites layer offers one button and the preview of site s1.
+// offers one button per pin and two that report a viewport, counts the event points and sites it
+// draws, lists the pin ids, and mounts its children; the sites layer offers one button and the
+// preview of site s1.
 vi.mock("next/dynamic", () => ({
   default: () =>
     function MapStub({
@@ -22,7 +23,7 @@ vi.mock("next/dynamic", () => ({
       renderPreview,
       children,
     }: {
-      points?: unknown[];
+      points?: unknown[][];
       sites?: unknown[];
       onPointClick?: (id: string) => void;
       onBoundsChange?: (bounds: { south: number; west: number; north: number; east: number }) => void;
@@ -54,7 +55,14 @@ vi.mock("next/dynamic", () => ({
           >
             report viewport
           </button>
+          <button
+            type="button"
+            onClick={() => onBoundsChange?.({ south: 40, west: 0, north: 50, east: 10 })}
+          >
+            report another viewport
+          </button>
           <output aria-label="event points">{points?.length}</output>
+          <output aria-label="pin ids">{points?.map((p) => p[0]).join(",")}</output>
           <output aria-label="sites">{sites?.length}</output>
           {children}
         </>
@@ -257,18 +265,27 @@ describe("map sites layer", () => {
     sources: [],
   });
 
-  // A detection and a geolocation.
-  const POINTS = [
-    ["d1", 10, 30, "2026-09-01", "2026-09-02", 1],
-    ["g1", 10, 30.002, "2026-09-03", "2026-09-04", 0],
-  ];
+  // A detection and a geolocation, both inside the reported viewport.
+  const COLUMNS = {
+    version: "v1",
+    lat: [10, 10],
+    lng: [30, 30.002],
+    occurred_date: ["2026-09-01", "2026-09-03"],
+    added_date: ["2026-09-02", "2026-09-04"],
+    draft: [1, 0],
+  };
+  const IDS = { version: "v1", ids: ["d1", "g1"] };
+
+  const pointReads = (part: "columns" | "ids") =>
+    reads.filter((r) => r.path.startsWith(`/events/points/${part}`));
+  const pinIds = () => screen.getByRole("status", { name: "pin ids" }).textContent;
 
   async function loadMap() {
     renderMap();
     fireEvent.click(screen.getByRole("button", { name: "report viewport" }));
-    const points = reads.find((r) => r.path.startsWith("/events/points?"))!;
-    await act(async () => points.resolve(POINTS));
-    // The list read is debounced on the viewport.
+    await act(async () => pointReads("columns")[0].resolve(COLUMNS));
+    await act(async () => pointReads("ids")[0].resolve(IDS));
+    // The list read is debounced.
     const list = await waitFor(() => {
       const read = reads.find((r) => r.path.startsWith("/sites?"));
       if (!read) throw new Error("no sites read yet");
@@ -313,7 +330,7 @@ describe("map sites layer", () => {
     expect(header()).toHaveAttribute("aria-busy", "true");
     expect(phone()).toHaveAttribute("aria-busy", "true");
 
-    await act(async () => reads.find((r) => r.path.startsWith("/events/points?"))!.resolve(POINTS));
+    await act(async () => pointReads("columns")[0].resolve(COLUMNS));
     expect(header()).toHaveAttribute("aria-busy", "false");
     expect(header()).toHaveAccessibleDescription("2 results");
     const list = await waitFor(() => {
@@ -391,7 +408,66 @@ describe("map sites layer", () => {
     fireEvent.change(eventStart, { target: { value: "2026-09-02" } });
 
     expect(drawn()).toEqual({ events: 1, sites: 1 });
-    expect(reads.filter((r) => r.path.startsWith("/events/points?"))).toHaveLength(1);
+    expect(pointReads("columns")).toHaveLength(1);
+  });
+
+  it("reads every point and every site once, before the map reports a viewport and whatever it shows after", async () => {
+    renderMap();
+    expect(pointReads("columns").map((r) => r.path)).toEqual(["/events/points/columns"]);
+
+    await act(async () => pointReads("columns")[0].resolve(COLUMNS));
+    await act(async () => pointReads("ids")[0].resolve(IDS));
+    expect(drawn().events).toBe(2);
+
+    fireEvent.click(screen.getByRole("button", { name: "report viewport" }));
+    fireEvent.click(screen.getByRole("button", { name: "report another viewport" }));
+    const sitesReads = await waitFor(() => {
+      const found = reads.filter((r) => r.path.startsWith("/sites?"));
+      if (found.length === 0) throw new Error("no sites read yet");
+      return found;
+    });
+
+    expect(sitesReads.map((r) => r.path)).toEqual(["/sites?bbox=-90%2C-180%2C90%2C180"]);
+    expect(pointReads("columns")).toHaveLength(1);
+    expect(pointReads("ids")).toHaveLength(1);
+  });
+
+  it("draws the points from the columns and names the pins once the ids land", async () => {
+    renderMap();
+    await act(async () => pointReads("columns")[0].resolve(COLUMNS));
+    expect(drawn().events).toBe(2);
+    expect(pinIds()).toBe(",");
+
+    await act(async () => pointReads("ids")[0].resolve(IDS));
+    expect(pinIds()).toBe("d1,g1");
+  });
+
+  it("reads both halves again, once, when the ids answer another version than the columns", async () => {
+    renderMap();
+    await act(async () => pointReads("columns")[0].resolve(COLUMNS));
+    await act(async () => pointReads("ids")[0].resolve({ version: "v2", ids: ["d1", "g1", "g2"] }));
+    expect(pinIds()).toBe(",");
+    expect(pointReads("columns")).toHaveLength(2);
+
+    await act(async () => pointReads("columns")[1].resolve(COLUMNS));
+    await act(async () => pointReads("ids")[1].resolve({ version: "v3", ids: [] }));
+    expect(pointReads("columns")).toHaveLength(2);
+    expect(screen.getByRole("alert")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await act(async () => pointReads("columns")[2].resolve(COLUMNS));
+    await act(async () => pointReads("ids")[2].resolve(IDS));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(pinIds()).toBe("d1,g1");
+  });
+
+  it("counts what the viewport holds, while the map keeps every point", async () => {
+    await loadMap();
+    expect(header()).toHaveAccessibleDescription("3 results");
+
+    fireEvent.click(screen.getByRole("button", { name: "report another viewport" }));
+    expect(header()).toHaveAccessibleDescription("0 results");
+    expect(drawn()).toEqual({ events: 2, sites: 1 });
   });
 
   it("shows every event and every site again on Clear all", async () => {
@@ -416,7 +492,7 @@ describe("map sites layer", () => {
     await waitFor(() =>
       expect(downloadEventsOsa).toHaveBeenCalledWith(
         "json",
-        expect.objectContaining({ bbox: expect.any(String) }),
+        expect.objectContaining({ bbox: "9,29,11,31" }),
       ),
     );
   });

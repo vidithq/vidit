@@ -1107,6 +1107,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/events/points/columns": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Point Columns
+         * @description Return every map point as parallel arrays, without the ids.
+         */
+        get: operations["list_point_columns_api_v1_events_points_columns_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/events/points/ids": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Point Ids
+         * @description Return the event id of each index of ``/events/points/columns``.
+         */
+        get: operations["list_point_ids_api_v1_events_points_ids_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/events/possible-duplicates": {
         parameters: {
             query?: never;
@@ -5030,6 +5070,36 @@ export interface components {
             ready_total: number;
             /** Total */
             total: number;
+        };
+        /**
+         * PointColumnsRead
+         * @description Response of ``GET /events/points/columns``: every map point as parallel arrays, one index
+         *     per event. ``GET /events/points/ids`` lists the ids in the same order when it answers the
+         *     same ``version``.
+         */
+        PointColumnsRead: {
+            /** Added Date */
+            added_date: string[];
+            /** Draft */
+            draft: (0 | 1)[];
+            /** Lat */
+            lat: number[];
+            /** Lng */
+            lng: number[];
+            /** Occurred Date */
+            occurred_date: (string | null)[];
+            /** Version */
+            version: string;
+        };
+        /**
+         * PointIdsRead
+         * @description Response of ``GET /events/points/ids``: the event id of each ``PointColumnsRead`` index.
+         */
+        PointIdsRead: {
+            /** Ids */
+            ids: string[];
+            /** Version */
+            version: string;
         };
         /**
          * PossibleDuplicateRead
@@ -8988,6 +9058,96 @@ export interface operations {
                         string,
                         0 | 1
                     ][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_point_columns_api_v1_events_points_columns_get: {
+        parameters: {
+            query?: {
+                conflict?: string[] | null;
+                capture_device?: string[] | null;
+                role?: string[] | null;
+                tag?: string[] | null;
+                occurred_date_from?: string | null;
+                occurred_date_to?: string | null;
+                submitted_from?: string | null;
+                submitted_to?: string | null;
+                /** @description Keep the events credited to this username (exact, case-insensitive); on search, also the sites and cases it owns */
+                author?: string | null;
+                media?: string[] | null;
+                /** @description Keep events approved on their live version */
+                approved?: boolean;
+                /** @description Keep events this analyst approved on their live version (username) */
+                approved_by?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PointColumnsRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_point_ids_api_v1_events_points_ids_get: {
+        parameters: {
+            query?: {
+                conflict?: string[] | null;
+                capture_device?: string[] | null;
+                role?: string[] | null;
+                tag?: string[] | null;
+                occurred_date_from?: string | null;
+                occurred_date_to?: string | null;
+                submitted_from?: string | null;
+                submitted_to?: string | null;
+                /** @description Keep the events credited to this username (exact, case-insensitive); on search, also the sites and cases it owns */
+                author?: string | null;
+                media?: string[] | null;
+                /** @description Keep events approved on their live version */
+                approved?: boolean;
+                /** @description Keep events this analyst approved on their live version (username) */
+                approved_by?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PointIdsRead"];
                 };
             };
             /** @description Validation Error */

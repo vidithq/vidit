@@ -42,6 +42,26 @@ EventListSort = Literal["newest", "oldest", "occurred"]
 MapPointItem = tuple[uuid.UUID, float, float, date | None, date, Literal[0, 1]]
 
 
+class PointColumnsRead(BaseModel):
+    """Response of ``GET /events/points/columns``: every map point as parallel arrays, one index
+    per event. ``GET /events/points/ids`` lists the ids in the same order when it answers the
+    same ``version``."""
+
+    version: str
+    lat: list[float]
+    lng: list[float]
+    occurred_date: list[date | None]
+    added_date: list[date]
+    draft: list[Literal[0, 1]]
+
+
+class PointIdsRead(BaseModel):
+    """Response of ``GET /events/points/ids``: the event id of each ``PointColumnsRead`` index."""
+
+    version: str
+    ids: list[uuid.UUID]
+
+
 class PresignedUploadRead(BaseModel):
     """One browser direct-to-storage upload: POST a multipart form to ``url``
     with every ``fields`` entry ahead of the file part (S3 ignores fields

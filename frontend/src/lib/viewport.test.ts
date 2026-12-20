@@ -4,6 +4,7 @@ import {
   VIEWPORT_PADDING,
   WORLD_BOUNDS,
   boundsContain,
+  boundsTest,
   coordsBounds,
   hasFiniteCoords,
   normalizeBounds,
@@ -108,6 +109,26 @@ describe("boundsContain", () => {
 
   it("rejects a zoom-out, which widens the viewport past what was fetched", () => {
     expect(boundsContain(covered, { south: 40, west: 25, north: 55, east: 45 })).toBe(false);
+  });
+});
+
+describe("boundsTest", () => {
+  it("holds the coordinates inside the viewport, edges included", () => {
+    const holds = boundsTest(UKRAINE);
+    expect(holds(48, 35)).toBe(true);
+    expect(holds(45, 30)).toBe(true);
+    expect(holds(44.9, 35)).toBe(false);
+    expect(holds(48, 40.1)).toBe(false);
+  });
+
+  it("reads an unwrapped viewport in range", () => {
+    const holds = boundsTest({ south: 0, west: 190, north: 10, east: 200 });
+    expect(holds(5, -165)).toBe(true);
+    expect(holds(5, 165)).toBe(false);
+  });
+
+  it("holds every longitude when the globe shows both sides of the antimeridian", () => {
+    expect(boundsTest({ south: -60, west: 100, north: 60, east: -100 })(0, 0)).toBe(true);
   });
 });
 

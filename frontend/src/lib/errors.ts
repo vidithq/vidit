@@ -18,7 +18,7 @@ export const NO_ANSWER: ReadableError = {
   fields: {},
 };
 
-const SERVER_FAULT: ReadableError = {
+export const SERVER_FAULT: ReadableError = {
   title: "Vidit hit a problem",
   message: "Retry in a moment.",
   fields: {},

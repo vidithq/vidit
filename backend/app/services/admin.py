@@ -10,7 +10,7 @@ from sqlalchemy import and_, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
-from app.cache import points_cache
+from app.cache import invalidate_points
 from app.database import integrity_error_constraint
 from app.errors import EventNotFoundError
 from app.models.audit_log import (
@@ -246,7 +246,7 @@ def soft_delete_event(
             target={"event_id": str(geo.id), "title": geo.title},
         )
         db.commit()
-        points_cache.invalidate()
+        invalidate_points()
     return AdminEventDeleteResponse(
         event_id=geo.id, title=geo.title, mode="soft", deleted_at=geo.deleted_at
     )
@@ -287,7 +287,7 @@ def hard_delete_event(
     }
     log_admin_event(db, actor_id=actor_id, action=ACTION_EVENT_HARD_DELETED, target=target)
     db.commit()
-    points_cache.invalidate()
+    invalidate_points()
 
     sweep_unreferenced(db, objects, context=f"event {event_id} hard-delete")
     return result
@@ -374,7 +374,7 @@ def soft_delete_user(
         },
     )
     db.commit()
-    points_cache.invalidate()
+    invalidate_points()
     return AdminUserDeleteResponse(
         user_id=user.id,
         username=user.username,
@@ -408,7 +408,7 @@ def restore_user(
         db, actor_id=actor_id, action=ACTION_USER_RESTORED, target=result.model_dump(mode="json")
     )
     db.commit()
-    points_cache.invalidate()
+    invalidate_points()
     return result
 
 
@@ -457,7 +457,7 @@ def hard_delete_user(
 
     log_admin_event(db, actor_id=actor_id, action=ACTION_USER_HARD_DELETED, target=target)
     db.commit()
-    points_cache.invalidate()
+    invalidate_points()
 
     sweep_unreferenced(db, objects, context=f"user {user_id} hard-delete")
     sweep_keys([avatar_key] if avatar_key else [], context=f"user {user_id} avatar")
@@ -497,7 +497,7 @@ def purge_draft_events(
         target=result.model_dump(mode="json"),
     )
     db.commit()
-    points_cache.invalidate()
+    invalidate_points()
 
     sweep_unreferenced(db, objects, context=f"user {user_id} draft purge")
     return result

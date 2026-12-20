@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import gzip
 import hashlib
 import re
 import uuid
@@ -15,7 +16,7 @@ from geoalchemy2.functions import ST_X, ST_Y
 from sqlalchemy import ColumnElement, cast, func, not_, or_, select, tuple_
 from sqlalchemy.orm import Session, joinedload, selectinload
 
-from app.cache import points_cache
+from app.cache import PointSnapshot, point_snapshots, points_cache
 from app.core.urls import normalised_host
 from app.errors import EventNotFoundError
 from app.models.event import (
@@ -42,6 +43,7 @@ from app.schemas.source import CoordsRead
 from app.services.event_filters import (
     EventFilters,
     bbox_predicate,
+    located_events,
     parse_bbox,
     snap_bbox,
     visible_events,
@@ -272,16 +274,45 @@ def get_event_detail(db: Session, *, event_id: uuid.UUID, current_user: User | N
     return read
 
 
-def _points_cache_key(bbox: tuple[float, float, float, float], filters: EventFilters) -> str:
-    """Hash the snapped box and the filter set into a collision-safe ``points_cache`` key."""
+def _points_cache_key(bbox: tuple[float, float, float, float] | None, filters: EventFilters) -> str:
+    """Hash the snapped box (``None`` for the whole world) and the filter set into a
+    collision-safe cache key."""
     normalised = asdict(filters)
     for name, value in normalised.items():
         if isinstance(value, list):
             normalised[name] = sorted(value) if value else None
         elif name in ("author", "approved_by") and value:
             normalised[name] = value.lower()
-    payload = orjson.dumps([list(bbox), normalised], option=orjson.OPT_SORT_KEYS)
+    payload = orjson.dumps([bbox, normalised], option=orjson.OPT_SORT_KEYS)
     return f"points:{hashlib.sha256(payload).hexdigest()}"
+
+
+def _point_rows(db: Session, filters: EventFilters) -> Any:
+    """The map's events under ``filters``, one row of point fields each."""
+    q = db.query(
+        Event.id,
+        ST_Y(Event.coords).label("lat"),
+        ST_X(Event.coords).label("lng"),
+        Event.occurred_date,
+        Event.created_at,
+        Event.status,
+    )
+    return filters.apply(q, catalog=True).filter(*located_events())
+
+
+def _occurred_date(row: Any) -> str | None:
+    return row.occurred_date.isoformat() if row.occurred_date else None
+
+
+def _added_date(row: Any) -> str:
+    created_at = row.created_at
+    if created_at.tzinfo is not None:
+        created_at = created_at.astimezone(UTC)
+    return created_at.date().isoformat()
+
+
+def _draft_flag(row: Any) -> int:
+    return 1 if row.status == STATUS_DRAFT else 0
 
 
 def get_points(db: Session, *, bbox: str, filters: EventFilters) -> tuple[bytes, str]:
@@ -293,39 +324,45 @@ def get_points(db: Session, *, bbox: str, filters: EventFilters) -> tuple[bytes,
     if cached_bytes is not None:
         return cached_bytes, "HIT"
 
-    q = db.query(
-        Event.id,
-        ST_Y(Event.coords).label("lat"),
-        ST_X(Event.coords).label("lng"),
-        Event.occurred_date,
-        Event.created_at,
-        Event.status,
-    )
-    q = filters.apply(q, catalog=True)
-    q = q.filter(
-        Event.status.in_((STATUS_GEOLOCATED, STATUS_DRAFT)),
-        Event.coords.isnot(None),
-        bbox_predicate(bounds),
-    )
-
-    rows = q.all()
     result = [
-        [
-            str(r.id),
-            float(r.lat),
-            float(r.lng),
-            r.occurred_date.isoformat() if r.occurred_date else None,
-            (r.created_at.astimezone(UTC) if r.created_at.tzinfo is not None else r.created_at)
-            .date()
-            .isoformat(),
-            1 if r.status == STATUS_DRAFT else 0,
-        ]
-        for r in rows
+        [str(r.id), float(r.lat), float(r.lng), _occurred_date(r), _added_date(r), _draft_flag(r)]
+        for r in _point_rows(db, filters).filter(bbox_predicate(bounds))
     ]
 
     json_bytes = orjson.dumps(result)
     points_cache.set(cache_key, json_bytes)
     return json_bytes, "MISS"
+
+
+# Decimal places of a snapshot coordinate: 0.1 m, below what a pin on the map can show.
+_SNAPSHOT_COORD_DECIMALS = 6
+
+
+def _build_point_snapshot(db: Session, filters: EventFilters) -> PointSnapshot:
+    # A total order, so an unchanged catalog builds the same bytes and keeps its version.
+    rows = _point_rows(db, filters).order_by(Event.created_at, Event.id).all()
+    columns = {
+        "lat": [round(float(r.lat), _SNAPSHOT_COORD_DECIMALS) for r in rows],
+        "lng": [round(float(r.lng), _SNAPSHOT_COORD_DECIMALS) for r in rows],
+        "occurred_date": [_occurred_date(r) for r in rows],
+        "added_date": [_added_date(r) for r in rows],
+        "draft": [_draft_flag(r) for r in rows],
+    }
+    ids = [str(r.id) for r in rows]
+    version = hashlib.sha256(orjson.dumps([columns, ids])).hexdigest()[:16]
+
+    def body(content: dict[str, Any]) -> bytes:
+        return gzip.compress(orjson.dumps({"version": version, **content}), mtime=0)
+
+    return PointSnapshot(version=version, columns=body(columns), ids=body({"ids": ids}))
+
+
+def get_point_snapshot(db: Session, *, filters: EventFilters) -> tuple[PointSnapshot, str]:
+    """Return every map point under ``filters`` as one snapshot, and its cache status (``HIT`` /
+    ``STALE`` / ``MISS``)."""
+    return point_snapshots.get_or_build(
+        _points_cache_key(None, filters), lambda: _build_point_snapshot(db, filters)
+    )
 
 
 def list_events(

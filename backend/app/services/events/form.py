@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from geoalchemy2.elements import WKBElement
 from sqlalchemy.orm import Session
 
-from app.cache import points_cache
+from app.cache import invalidate_points
 from app.models.conflict import Conflict
 from app.models.event import Event
 from app.models.tag import Tag
@@ -126,5 +126,5 @@ def commit_form(
         removed=removed,
     )
     if any(eid != event_id for p in prepared.sources for eid in p.spec.publish_event_ids):
-        points_cache.invalidate()
+        invalidate_points()
     return reload_event_detail(db, event_id)
