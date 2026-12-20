@@ -72,16 +72,22 @@ export function AssistStepsLog({
   let progressSteps;
   let activeIndex: number;
   let failed = false;
+  let cancelled = false;
 
   if (hasStructured) {
-    const failedIdx = steps.findIndex((s) => s.status === "failed" || s.status === "cancelled");
+    // A run cancelled or failed without a final provider sync keeps its last step as running.
+    const stoppedIdx = steps.findIndex(
+      (s) =>
+        s.status === "failed" || s.status === "cancelled" || (!active && s.status === "running"),
+    );
     const runningIdx = steps.findIndex((s) => s.status === "running");
     const pendingIdx = steps.findIndex(
       (s) => s.status !== "completed" && s.status !== "skipped",
     );
-    if (failedIdx >= 0) {
-      activeIndex = failedIdx;
-      failed = true;
+    if (stoppedIdx >= 0) {
+      activeIndex = stoppedIdx;
+      cancelled = steps[stoppedIdx].status === "cancelled" || run.status === "cancelled";
+      failed = !cancelled;
     } else if (runningIdx >= 0) {
       activeIndex = runningIdx;
     } else if (pendingIdx >= 0) {
@@ -93,21 +99,21 @@ export function AssistStepsLog({
       const rawDetail =
         step.detail && step.detail !== step.label
           ? step.detail
-          : step.status === "running" && run.stage_detail && run.stage_detail !== step.label
+          : active && step.status === "running" && run.stage_detail && run.stage_detail !== step.label
             ? run.stage_detail
             : null;
       const skipped = step.status === "skipped";
       const durationSec =
         step.duration_s !== null && step.duration_s !== undefined
           ? step.duration_s
-          : step.status === "running"
+          : active && step.status === "running"
             ? liveElapsedSeconds(step.started_at, nowMs)
             : null;
       return {
         label: step.label,
         detail: rawDetail ? formatStepDetail(rawDetail) : undefined,
         keepDetail: true,
-        spinner: step.status === "running",
+        spinner: active && step.status === "running",
         skipped,
         meta: skipped ? "Skipped" : (formatAssistDuration(durationSec) ?? undefined),
       };
@@ -147,7 +153,12 @@ export function AssistStepsLog({
       {visible && (
         <div id={bodyId}>
           <Card dense>
-            <ProgressSteps steps={progressSteps} active={activeIndex} failed={failed} />
+            <ProgressSteps
+              steps={progressSteps}
+              active={activeIndex}
+              failed={failed}
+              cancelled={cancelled}
+            />
           </Card>
         </div>
       )}

@@ -361,19 +361,10 @@ export default function AssistRunPage() {
           stickySide
           main={
             <>
-              {run.status === "failed" ? (
+              {run.status === "failed" && (
                 <ErrorNotice
                   error={run.error_message || "This geolocation assist run failed before completion."}
                 />
-              ) : (
-                <section>
-                  <SectionEyebrow title="Run cancelled" />
-                  <Card dense>
-                    <p className="text-sm text-neutral-400">
-                      This run was cancelled before it finished.
-                    </p>
-                  </Card>
-                </section>
               )}
               <AssistRunSourceCard run={run} wide />
               <AssistStepsLog run={run} collapsible defaultOpen />

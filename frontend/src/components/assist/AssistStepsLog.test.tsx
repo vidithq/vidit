@@ -165,4 +165,51 @@ describe("AssistStepsLog", () => {
     expect(screen.getByText("Skipped (no pinpoint location)")).toBeInTheDocument();
     expect(screen.getByText("Result packaged")).toBeInTheDocument();
   });
+
+  it("settles a step left running by a cancelled run", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-17T12:20:00Z"));
+
+    render(
+      <AssistStepsLog
+        run={makeRun({
+          status: "cancelled",
+          can_cancel: false,
+          steps: [
+            {
+              id: "prepare_media",
+              stage: "prepare",
+              label: "Prepare media",
+              status: "completed",
+              duration_s: 13,
+              detail: "Prepared 1 selected shot(s)",
+              metrics: {},
+            },
+            {
+              id: "geolocate",
+              stage: "verify",
+              label: "Geolocate footage",
+              status: "running",
+              started_at: "2026-12-17T12:00:02Z",
+              detail: "Inspecting video frames",
+              metrics: {},
+            },
+            {
+              id: "package_result",
+              stage: "package",
+              label: "Package result",
+              status: "pending",
+              detail: null,
+              metrics: {},
+            },
+          ],
+        })}
+      />,
+    );
+
+    expect(screen.getByRole("status")).toHaveTextContent("Geolocate footage cancelled");
+    expect(screen.getByText(", cancelled")).toBeInTheDocument();
+    expect(screen.queryByText(", in progress")).not.toBeInTheDocument();
+    expect(screen.queryByText(/19m/)).not.toBeInTheDocument();
+  });
 });

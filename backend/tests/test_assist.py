@@ -1001,6 +1001,16 @@ def test_cancel_run_owner_and_admin_only(
         status="running",
         provider_job_id="prov-cancel-1",
         source_kind="link",
+        steps=[
+            {"id": "prepare_media", "label": "Prepare media", "status": "completed"},
+            {
+                "id": "geolocate",
+                "label": "Geolocate footage",
+                "status": "running",
+                "started_at": "2020-01-01T00:00:00Z",
+            },
+            {"id": "package_result", "label": "Package result", "status": "pending"},
+        ],
     )
     db.add(run)
     db.commit()
@@ -1029,6 +1039,10 @@ def test_cancel_run_owner_and_admin_only(
     assert ok.json()["status"] == "cancelled"
     assert ok.json()["can_cancel"] is False
     assert cancelled_ids == ["prov-cancel-1"]
+    steps = ok.json()["steps"]
+    assert [step["status"] for step in steps] == ["completed", "cancelled", "pending"]
+    assert steps[1]["finished_at"] is not None
+    assert steps[1]["duration_s"] > 0
 
     # Admin can cancel another user's active run
     run2 = AssistRun(

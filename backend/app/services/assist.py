@@ -2100,6 +2100,22 @@ def list_runs(
     return [_to_list_item(row, source_media=media_map.get(row.id)) for row in rows]
 
 
+def _cancel_running_steps(run: AssistRun, *, finished_at: datetime) -> None:
+    # A local cancel stops provider syncs, so the stored snapshot would keep its running step.
+    if not run.steps:
+        return
+    steps: list[dict[str, Any]] = []
+    for step in run.steps:
+        if step.get("status") == "running":
+            step = {**step, "status": "cancelled", "finished_at": format_instant(finished_at)}
+            started_at = step.get("started_at")
+            if step.get("duration_s") is None and isinstance(started_at, str):
+                elapsed = (finished_at - datetime.fromisoformat(started_at)).total_seconds()
+                step["duration_s"] = round(max(0.0, elapsed), 3)
+        steps.append(step)
+    run.steps = steps
+
+
 def cancel_run(db: Session, *, user: User, run_id: uuid.UUID) -> AssistRunRead:
     run = (
         db.query(AssistRun)
@@ -2139,6 +2155,7 @@ def cancel_run(db: Session, *, user: User, run_id: uuid.UUID) -> AssistRunRead:
 
     run.status = "cancelled"
     run.finished_at = datetime.now(UTC)
+    _cancel_running_steps(run, finished_at=run.finished_at)
     db.commit()
     return _to_run_read(db, run, viewer=user)
 
