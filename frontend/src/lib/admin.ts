@@ -180,17 +180,20 @@ interface TakedownReads {
   case: AdminCaseModeration;
   site: components["schemas"]["AdminSiteModerationRead"];
   source: components["schemas"]["AdminSourceModerationRead"];
+  assist_run: components["schemas"]["AdminAssistRunModerationRead"];
 }
 
 export type TakedownKind = keyof TakedownReads;
 
-/** Withhold a case, a site or a source from every read but an admin's, or restore it. */
+/** Withhold a case, a site, a source or an assist run from every read but an admin's, or
+ *  restore it. */
 export function setTakedown<K extends TakedownKind>(
   kind: K,
   id: string,
   hidden: boolean
 ): Promise<TakedownReads[K]> {
-  return apiFetch<TakedownReads[K]>(`/admin/${kind}s/${encodeURIComponent(id)}/moderation`, {
+  const path = `/admin/${kind.replace("_", "-")}s/${encodeURIComponent(id)}/moderation`;
+  return apiFetch<TakedownReads[K]>(path, {
     method: "PATCH",
     body: JSON.stringify({ hidden }),
   });

@@ -288,3 +288,5 @@ class AssistRunRead(AssistRunListItem):
     can_cancel: bool = False
     error_message: str | None = None
     started_at: datetime | None = None
+    # Set while an admin withholds the run; only an admin reads a withheld run.
+    hidden_at: datetime | None = None

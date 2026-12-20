@@ -6,6 +6,7 @@ import { Eye } from "lucide-react";
 import { useAdmin } from "@/contexts/AuthContext";
 import { useMutation } from "@/hooks/useMutation";
 import { setTakedown, type TakedownKind } from "@/lib/admin";
+import { kindNoun } from "@/lib/reports";
 import { Button } from "@/components/ui/Button";
 import { ConfirmButton } from "@/components/ui/ConfirmButton";
 
@@ -36,7 +37,7 @@ export function useTakedown({
     <Button
       icon
       variant="ghost"
-      aria-label={`Restore the ${kind}`}
+      aria-label={`Restore the ${kindNoun(kind)}`}
       disabled={moderate.loading}
       onClick={() => void moderate.run(false)}
     >
@@ -46,7 +47,7 @@ export function useTakedown({
     <ConfirmButton
       icon
       action="hide"
-      label={`Withhold the ${kind}`}
+      label={`Withhold the ${kindNoun(kind)}`}
       disabled={moderate.loading}
       onConfirm={() => moderate.run(true)}
     />

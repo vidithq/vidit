@@ -24,6 +24,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/assist-runs/{run_id}/moderation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Set Assist Run Moderation
+         * @description Withhold an assist run from every read but an admin's, or restore it.
+         */
+        patch: operations["set_assist_run_moderation_api_v1_admin_assist_runs__run_id__moderation_patch"];
+        trace?: never;
+    };
     "/api/v1/admin/assist-stats": {
         parameters: {
             query?: never;
@@ -2536,6 +2556,20 @@ export interface components {
             period: string;
         };
         /**
+         * AdminAssistRunModerationRead
+         * @description Response for ``PATCH /admin/assist-runs/{id}/moderation``: the stamp the run now carries
+         *     (``None`` once restored).
+         */
+        AdminAssistRunModerationRead: {
+            /**
+             * Assist Run Id
+             * Format: uuid
+             */
+            assist_run_id: string;
+            /** Hidden At */
+            hidden_at: string | null;
+        };
+        /**
          * AdminAssistRunSummaryRead
          * @description One recent geolocation assist run in the admin monitoring panel (includes spend).
          */
@@ -3556,6 +3590,8 @@ export interface components {
              * @default false
              */
             has_osa_archive: boolean;
+            /** Hidden At */
+            hidden_at?: string | null;
             /**
              * Id
              * Format: uuid
@@ -4042,7 +4078,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "event" | "case" | "site" | "source";
+            kind: "event" | "case" | "site" | "source" | "assist_run";
             /**
              * Reason
              * @enum {string}
@@ -4072,9 +4108,11 @@ export interface components {
         /**
          * ContentReportRead
          * @description One report as the admin queue reads it. A row names one target: ``event`` (with its
-         *     ``event_id``), ``case``, ``site`` or ``source``, all NULL once the target is destroyed.
+         *     ``event_id``), ``case``, ``site``, ``source`` or ``assist_run``, all NULL once the target is
+         *     destroyed.
          */
         ContentReportRead: {
+            assist_run?: components["schemas"]["ReportedAssistRun"] | null;
             case?: components["schemas"]["ReportedCase"] | null;
             /**
              * Created At
@@ -5167,6 +5205,27 @@ export interface components {
              * @constant
              */
             status: "pending_confirmation";
+        };
+        /**
+         * ReportedAssistRun
+         * @description The reported assist run as the admin queue names it, read live.
+         */
+        ReportedAssistRun: {
+            author: components["schemas"]["AuthorRef"];
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "geolocate" | "prove";
+            /** Source Url */
+            source_url: string | null;
+            /** Title */
+            title: string | null;
         };
         /**
          * ReportedCase
@@ -6915,6 +6974,43 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_assist_run_moderation_api_v1_admin_assist_runs__run_id__moderation_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: {
+                vidit_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminTakedownUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminAssistRunModerationRead"];
+                };
             };
             /** @description Validation Error */
             422: {

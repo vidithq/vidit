@@ -1,8 +1,8 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { signedInAs, signedOut } from "@/test/auth";
-import { resetAuthStub, useAuth } from "@/test/authStub";
+import { authState, resetAuthStub, useAuth } from "@/test/authStub";
 import { navState } from "@/test/navigationStub";
 import { useApiResource } from "@/test/apiResourceStub";
 
@@ -13,6 +13,12 @@ vi.mock("@/contexts/AssistConfigContext", () => ({
   useAssistConfig: () => ({ refresh: vi.fn() }),
 }));
 
+vi.mock("@/lib/admin", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/admin")>()),
+  setTakedown: vi.fn(),
+}));
+
+import { setTakedown } from "@/lib/admin";
 import type { AssistRunRead } from "@/lib/assist";
 import AssistRunPage from "./page";
 
@@ -56,8 +62,10 @@ function run(overrides: Partial<AssistRunRead> = {}): AssistRunRead {
 }
 
 function renderRun(overrides: Partial<AssistRunRead> = {}) {
-  useApiResource.mockReturnValue({ data: run(overrides), error: null, refetch: vi.fn() });
+  const refetch = vi.fn();
+  useApiResource.mockReturnValue({ data: run(overrides), error: null, refetch });
   render(<AssistRunPage />);
+  return refetch;
 }
 
 const draftLink = () => screen.queryByRole("link", { name: "Review draft" });
@@ -125,5 +133,61 @@ describe("AssistRunPage actions", () => {
     renderRun({ ...overrides, has_osa_archive: false });
 
     expect(retryLink()).toBeNull();
+  });
+});
+
+describe("AssistRunPage report and takedown", () => {
+  it.each([
+    ["another analyst", () => signedInAs("reader")],
+    ["a visitor", signedOut],
+  ] as const)("offers %s Copy link then Report", (_label, auth) => {
+    useAuth.mockReturnValue(auth());
+    renderRun({ status: "succeeded", outcome: "none", has_osa_archive: false });
+
+    const actions = screen.getByRole("complementary", { name: "Actions" });
+    expect(
+      [...actions.querySelectorAll("a, button")].map((el) => el.getAttribute("aria-label")),
+    ).toEqual(["Copy link", "Report"]);
+
+    fireEvent.click(screen.getByRole("button", { name: "Report" }));
+    expect(screen.getByRole("dialog", { name: "Report this assist run" })).toBeInTheDocument();
+  });
+
+  it("offers the author no Report and no takedown", () => {
+    useAuth.mockReturnValue(signedInAs(AUTHOR));
+    renderRun();
+
+    expect(screen.getByRole("button", { name: "Copy link" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Report" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Withhold the assist run" })).toBeNull();
+  });
+
+  it("lets an admin withhold the run on the second click", async () => {
+    authState.isAdmin = true;
+    useAuth.mockReturnValue(signedInAs("mod", { is_admin: true }));
+    vi.mocked(setTakedown).mockResolvedValue({
+      assist_run_id: "run-1",
+      hidden_at: "2026-12-20T00:00:00Z",
+    });
+    const refetch = renderRun();
+
+    fireEvent.click(screen.getByRole("button", { name: "Withhold the assist run" }));
+    expect(setTakedown).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Confirm withhold the assist run" }));
+    await waitFor(() => expect(setTakedown).toHaveBeenCalledWith("assist_run", "run-1", true));
+    await waitFor(() => expect(refetch).toHaveBeenCalled());
+  });
+
+  it("shows an admin the withheld banner and Restore", async () => {
+    authState.isAdmin = true;
+    useAuth.mockReturnValue(signedInAs("mod", { is_admin: true }));
+    vi.mocked(setTakedown).mockResolvedValue({ assist_run_id: "run-1", hidden_at: null });
+    renderRun({ hidden_at: "2026-12-20T00:00:00Z" });
+
+    expect(
+      screen.getByText(/Only admins read this assist run until it is restored/),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Restore the assist run" }));
+    await waitFor(() => expect(setTakedown).toHaveBeenCalledWith("assist_run", "run-1", false));
   });
 });

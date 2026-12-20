@@ -2,8 +2,9 @@ import uuid
 from datetime import datetime
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
+from app.models.assist_run import AssistMode
 from app.models.content_report import ContentReportReason, ContentReportResolution
 from app.schemas.user import AuthorRef
 
@@ -12,7 +13,7 @@ from app.schemas.user import AuthorRef
 DETAILS_MAX_LENGTH = 2000
 
 
-ReportKind = Literal["event", "case", "site", "source"]
+ReportKind = Literal["event", "case", "site", "source", "assist_run"]
 
 
 class ContentReportCreate(BaseModel):
@@ -77,9 +78,22 @@ class ReportedSource(BaseModel):
     owner: AuthorRef | None = None
 
 
+class ReportedAssistRun(BaseModel):
+    """The reported assist run as the admin queue names it, read live."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    title: str | None
+    mode: AssistMode
+    source_url: str | None
+    author: AuthorRef = Field(validation_alias="user")
+
+
 class ContentReportRead(BaseModel):
     """One report as the admin queue reads it. A row names one target: ``event`` (with its
-    ``event_id``), ``case``, ``site`` or ``source``, all NULL once the target is destroyed."""
+    ``event_id``), ``case``, ``site``, ``source`` or ``assist_run``, all NULL once the target is
+    destroyed."""
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -94,6 +108,8 @@ class ContentReportRead(BaseModel):
     site: ReportedSite | None = None
     # NULL for any other report, and once the source is gone.
     source: ReportedSource | None = None
+    # NULL for any other report, and once the assist run is gone.
+    assist_run: ReportedAssistRun | None = None
     reason: ContentReportReason
     details: str | None
     # NULL for an anonymous report and after the reporter's erasure.

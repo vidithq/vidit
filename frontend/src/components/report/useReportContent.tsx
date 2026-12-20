@@ -6,6 +6,7 @@ import { Flag } from "lucide-react";
 import {
   REPORT_DETAILS_MAX_LEN,
   REPORT_REASON_LABELS,
+  kindNoun,
   reportContent,
   type ContentReportReason,
   type ReportTargetKind,
@@ -56,6 +57,7 @@ export function useReportContent(
   const [reason, setReason] = useState<ContentReportReason>("illegal_content");
   const [details, setDetails] = useState("");
   const [sent, setSent] = useState(false);
+  const noun = kindNoun(kind);
 
   // The hook outlives the row it reports on (the map panel and client navigation swap `targetId`
   // under a mounted component). Reset, or an open form, typed reason, details or the "report
@@ -96,7 +98,7 @@ export function useReportContent(
       panel: (
         <div className={FORM_SUCCESS_BANNER} role="status">
           Report received. An admin reviews it and decides what happens to the{" "}
-          {kind}.
+          {noun}.
         </div>
       ),
     };
@@ -124,7 +126,7 @@ export function useReportContent(
     trigger,
     panel: (
       <ConfirmDialog
-        title={`Report this ${kind}`}
+        title={`Report this ${noun}`}
         confirmLabel="Send report"
         confirmAction="report"
         busyLabel="Sending…"
@@ -135,7 +137,7 @@ export function useReportContent(
       >
         <p>
           No account needed. Say what is wrong with it and an admin reviews the{" "}
-          {kind}.
+          {noun}.
         </p>
 
         <div className="space-y-1.5 pt-1">
