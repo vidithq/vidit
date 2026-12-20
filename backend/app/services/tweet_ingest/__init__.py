@@ -13,7 +13,7 @@ from .acquire import (
     record_by_id,
 )
 from .archive import archive_media_fetcher, download_cdn_media, fetch_cdn_media, read_tweets
-from .chase import chase_post, chase_thread
+from .chase import POST_TEXT_MAX, chase_post, chase_thread, named_post_texts
 from .errors import (
     InvalidTweetUrl,
     MediaTooLarge,
@@ -64,6 +64,7 @@ __all__ = [
     "COORDS_MISSING",
     "DUPLICATE_MEDIA",
     "DUPLICATE_SOURCE",
+    "POST_TEXT_MAX",
     "POST_UNREADABLE",
     "REFUSAL_MESSAGES",
     "SEVERAL_COORDINATES",
@@ -100,6 +101,7 @@ __all__ = [
     "is_bluesky_post_url",
     "is_importable_link",
     "is_trusted_media_url",
+    "named_post_texts",
     "normalise_tweet_url",
     "parse_at_uri",
     "read_pasted_bluesky_post",

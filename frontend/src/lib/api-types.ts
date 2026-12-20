@@ -6701,6 +6701,11 @@ export interface components {
              * @default 0
              */
             index: number;
+            /**
+             * Named Posts
+             * @default false
+             */
+            named_posts: boolean;
             /** Url */
             url: string;
         };

@@ -206,6 +206,8 @@ class UploadFromLink(BaseModel):
     url: SourceUrl
     # Which of the post's files, in post order.
     index: int = Field(default=0, ge=0)
+    # Also read the posts the post quotes and links, and append their text to ``post_text``.
+    named_posts: bool = False
 
 
 class UploadFromProof(BaseModel):
@@ -225,7 +227,7 @@ class LinkUploadRead(UploadRead):
     post_media: list[MediaKind]
     # UTC publication timestamp read from the post, when available.
     posted_at: datetime | None
-    # Text body read from the post, when available.
+    # Text read from the post, then from the posts it names when the request asks for them.
     post_text: str | None = None
 
 

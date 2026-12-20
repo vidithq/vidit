@@ -124,11 +124,13 @@ Live entries share [`acquire.py`](../backend/app/services/tweet_ingest/acquire.p
 |---|---|---|
 | X status | [`x_post.py`](../backend/app/services/tweet_ingest/x_post.py) | Author, post date, media |
 | Bluesky post (`bsky.app/profile/<actor>/post/<rkey>`) | [`chase/bluesky.py`](../backend/app/services/tweet_ingest/chase/bluesky.py) | Author, post date, images (`cdn.bsky.app`) and allowlisted PDS video blobs |
-| Public `t.me/<channel>/<id>` | [`chase/telegram.py`](../backend/app/services/tweet_ingest/chase/telegram.py) | Post date and media (sensitive posts return date only) |
+| Public `t.me/<channel>/<id>` | [`chase/telegram.py`](../backend/app/services/tweet_ingest/chase/telegram.py) | Post date, text and media (sensitive posts return no media) |
 | TikTok post (`/video/<id>`, `/photo/<id>`) or short link (`vm.tiktok.com`, `vt.tiktok.com`, `tiktok.com/t/`) | [`chase/tiktok.py`](../backend/app/services/tweet_ingest/chase/tiktok.py) (reads redirect without following non-post targets) | Post date plus video or photo images (never audio) |
 | Other hosts | None | `source_url` (link-only) |
 
 `POST /uploads/from-link` ([OpenAPI contract](api.md#openapi-contract)) shares this dispatcher. Chases are fail-soft (`chased`, `not_accessible`, `transient_failure`, `no_target`); only `transient_failure` yields `source_fetch_failed`. [`retry.py`](../backend/app/services/tweet_ingest/retry.py) retries throttled/unreachable fetches up to 3 attempts (1 s then 3 s backoff, 6 s total cap, honoring `Retry-After` within budget).
+
+**Named posts:** With `named_posts`, `POST /uploads/from-link` appends to `post_text` the text of the posts that the pasted post names. `chase.named_post_texts` reads the post it quotes, then its first two links that a chaser reads. It reads one hop only, cuts each text at 1,000 characters (`POST_TEXT_MAX`), and skips a post that cannot be read or holds no text. Each named X post costs one billed read. The assist form sends `named_posts` to fill its context field, and the [assist commands](#assist-commands) call the same function.
 
 ### Mirrors and context links
 
@@ -338,14 +340,14 @@ An assist command starts a geolocation assist run from X. It needs `GEOLOCATION_
 | `@ViditBot prove <coordinate> [note]` | `prove` | A target coordinate, then an optional note. The first coordinate is the target. |
 | Bare `@ViditBot` in a reply to another author's post | `geolocate` | None. |
 
-The keyword is case-insensitive and can end with `:`, `,` or `;`. Text after the keyword goes into the run context as the analyst note. `bot_assist._compose_context` writes the footage post's text first, then the note, and cuts the result at `ASSIST_CONTEXT_MAX_LENGTH` (1,000 characters), so a long post text can crowd out the note.
+The keyword is case-insensitive and can end with `:`, `,` or `;`. Text after the keyword goes into the run context as the analyst note. `bot_assist._compose_context` writes the footage post's text first (cut at 1,000 characters), then the note, then the text of the [named posts](#the-chase). It cuts the result at `ASSIST_CONTEXT_MAX_LENGTH` (3,000 characters).
 
 **Bare tag:** A reply that holds only mentions, with no media and no quote, under a post by another author reads as `geolocate`. The detection engine never reads another author's parent, so this tag can import nothing. The rule reads `Mention.in_reply_to_user_id`: a reply to the author's own post keeps the [bare-tag climb](#what-acquisition-reads), and a reply to the bot is excluded. Any text beyond mentions keeps the tag in the detection engine, so a typed sentence never spends a run. The rule is off while assist is not configured. A bare tag that X carried over from a parent that mentions the bot stays `inherited`.
 
 - **Footage post:** `bot_assist._resolve_source_post` reads the first of these posts that carries a photo or video: the post the mention quotes, the post the mention replies to (any author) or the post that parent quotes, then the mention itself. A video outranks a photo.
 - **Checks before any media fetch:** `assist.check_can_start_run` verifies the configuration, the account's access, the daily quotas and the monthly budget.
-- **Single shot:** `uploads.stage_source_bytes` stages the media as a private upload, and `assist.create_run` starts the run with the footage post as `source_url`, its first line as the title, and its text plus the analyst note as context. No public source exists before the analyst reviews the run.
-- **Several shots:** When the provider cuts the video into more than one shot (`assist_client.detect_shots`), no run starts. The reply links `/assist` with `mode`, `source_url`, and for `prove` `lat` and `lng`, so the analyst picks the shots on the assist form. The link does not carry the analyst note: the form fills its context field from the footage post's text, and the analyst types the note again. A shot detection failure counts as a single shot.
+- **Single shot:** `uploads.stage_source_bytes` stages the media as a private upload, and `assist.create_run` starts the run with the footage post as `source_url`, its first line as the title, and its text, the analyst note and the named post texts as context. No public source exists before the analyst reviews the run.
+- **Several shots:** When the provider cuts the video into more than one shot (`assist_client.detect_shots`), no run starts. The reply links `/assist` with `mode`, `source_url`, and for `prove` `lat` and `lng`, so the analyst picks the shots on the assist form. The link does not carry the analyst note: the form fills its context field from the text of the footage post and of the posts it names, and the analyst types the note again. A shot detection failure counts as a single shot.
 - **Refusals:** The reply names the reason: assist is not enabled, the account has no assist access, `prove` has no coordinate, a run is already active, a quota or budget is reached, the post is unreadable, the post carries no photo or video, or the media fetch fails.
 
 ## The Bluesky bot

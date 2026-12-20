@@ -35,7 +35,7 @@ export type AssistOutcome = NonNullable<AssistRunRead["outcome"]>;
 
 type AssistBadgeTone = "accent" | "secondary" | "neutral" | "danger" | "warning";
 
-export const ASSIST_CONTEXT_MAX_LEN = 1000;
+export const ASSIST_CONTEXT_MAX_LEN = 3000;
 export const ASSIST_RADIUS_MIN_M = 250;
 export const ASSIST_RADIUS_MAX_M = 25_000;
 export const ASSIST_RADIUS_DEFAULT_M = 2_500;

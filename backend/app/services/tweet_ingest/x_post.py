@@ -231,5 +231,6 @@ def source_post(post: XPost) -> SourcePost | None:
         text=post.text,
         posted_at=post.created_at or None,
         media=post.parsed_media("quote"),
+        quoted_status_id=post.quoted_id,
         external_sources=list(post.links),
     )

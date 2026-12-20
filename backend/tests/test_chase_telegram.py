@@ -328,3 +328,29 @@ def test_transport_error_yields_none(retry_sleeps) -> None:
         client.close()
     assert result.post is None
     assert result.outcome == "transient_failure"
+
+
+# ── Post text ─────────────────────────────────────────────────────────────
+
+_TEXT_HTML = (
+    '<div class="tgme_widget_message">'
+    '<div class="tgme_widget_message_metatext js-message_reply_text">Earlier post</div>'
+    '<div class="tgme_widget_message_text js-message_text" dir="auto">'
+    'Fire north of <b>Smallville</b><br/>near the <a href="https://example.com">bridge</a> &amp; '
+    "the depot</div>"
+    f'<time datetime="{_DATE}"></time>'
+    "</div>"
+)
+
+
+def test_the_post_text_is_read_as_plain_text() -> None:
+    """Line breaks stay, markup and the reply preview go, entities are decoded."""
+    post = _fetch(_TEXT_HTML)
+    assert post is not None
+    assert post.text == "Fire north of Smallville\nnear the bridge & the depot"
+
+
+def test_a_post_without_text_reads_as_empty() -> None:
+    post = _fetch(_VIDEO_HTML)
+    assert post is not None
+    assert post.text == ""

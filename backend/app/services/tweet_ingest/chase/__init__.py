@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import dataclasses
 import logging
+from collections.abc import Iterable
 
 import httpx
 
@@ -11,16 +12,28 @@ from app.services.storage import scrub_log
 
 from ..errors import TweetImportError
 from ..http import USER_AGENT, http_get
-from ..records import ChaseResult, ParsedMedia, SourcePost, TweetRecord
+from ..records import (
+    ChaseResult,
+    ParsedMedia,
+    SourceLink,
+    SourcePost,
+    TweetRecord,
+    expand_shortlinks,
+)
 from ..resolve import sole_candidate, source_candidates
 from ..retry import is_transient, retrying
-from ..urls import x_status_id
+from ..urls import is_importable_link, x_status_id
 from ..x_post import fetch_post, source_post
 from . import bluesky, telegram, tiktok
 
 logger = logging.getLogger(__name__)
 
-__all__ = ["chase_post", "chase_thread"]
+__all__ = ["POST_TEXT_MAX", "chase_post", "chase_thread", "named_post_texts"]
+
+# The most characters kept of one post's text.
+POST_TEXT_MAX = 1000
+# Each X post read is billed (:mod:`x_post`), so only a post's first links are read.
+_NAMED_LINKS_MAX = 2
 
 
 def get_page(url: str, *, client: httpx.Client | None) -> httpx.Response:
@@ -39,7 +52,9 @@ def read_page(url: str, *, client: httpx.Client | None) -> str | None:
     return resp.text if resp.status_code == 200 else None
 
 
-def embed_result(target: str, posted_at: str | None, media: list[ParsedMedia]) -> ChaseResult:
+def embed_result(
+    target: str, posted_at: str | None, media: list[ParsedMedia], text: str = ""
+) -> ChaseResult:
     """``chased`` with at least a date or media, else ``not_accessible``.
 
     ``url`` is the target as written: the resolution matches it back to the declared link.
@@ -47,7 +62,8 @@ def embed_result(target: str, posted_at: str | None, media: list[ParsedMedia]) -
     if posted_at is None and not media:
         return ChaseResult(outcome="not_accessible")
     return ChaseResult(
-        outcome="chased", post=SourcePost(url=target, posted_at=posted_at, media=media)
+        outcome="chased",
+        post=SourcePost(url=target, posted_at=posted_at, media=media, text=text),
     )
 
 
@@ -99,6 +115,33 @@ def chase_post(target: str, *, client: httpx.Client | None = None) -> ChaseResul
         if chased.outcome != "no_target":
             return chased
     return ChaseResult(outcome="no_target")
+
+
+def named_post_texts(
+    *, quoted_id: str | None, links: Iterable[SourceLink], client: httpx.Client | None = None
+) -> list[str]:
+    """The labelled text of the posts a post names: the one it quotes, then its first links
+    a chaser reads (:func:`urls.is_importable_link`).
+
+    One hop: a named post's own quote and links are not read. A post that cannot be read,
+    or that holds no text, is skipped. Each text is cut at ``POST_TEXT_MAX``.
+    """
+    seen = {quoted_id}
+    linked: list[str] = []
+    for link in links:
+        key = x_status_id(link.url) or link.url
+        if is_importable_link(link.url) and key not in seen:
+            seen.add(key)
+            linked.append(link.url)
+    targets = [("Quoted post", quoted_id)] if quoted_id is not None else []
+    targets += [("Linked post", url) for url in linked[:_NAMED_LINKS_MAX]]
+    texts: list[str] = []
+    for label, target in targets:
+        named = chase_post(target, client=client).post
+        text = expand_shortlinks(named.text, named.external_sources).strip() if named else ""
+        if text:
+            texts.append(f"{label}: {text[:POST_TEXT_MAX]}")
+    return texts
 
 
 def _with_upstream(chased: SourcePost, *, client: httpx.Client | None) -> SourcePost:

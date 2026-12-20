@@ -18,10 +18,12 @@ from app.services import assist as assist_service
 from app.services import assist_client
 from app.services import uploads as uploads_service
 from app.services.tweet_ingest import (
+    POST_TEXT_MAX,
     ParsedMedia,
     TweetNotAccessible,
     TweetRecord,
     fetch_cdn_media,
+    named_post_texts,
     record_by_id,
 )
 from app.services.tweet_ingest.extract import is_mentions_only, scan_coords
@@ -64,6 +66,7 @@ class _SourcePostCandidate:
     text: str
     media: tuple[ParsedMedia, ...]
     external_sources: tuple[SourceLink, ...] = ()
+    quoted_status_id: str | None = None
 
 
 def parse_assist_command(text: str, bot_handle: str) -> AssistBotCommand | None:
@@ -129,6 +132,7 @@ def _candidate_from_record(rec: TweetRecord) -> _SourcePostCandidate:
         text=rec.text,
         media=tuple(rec.media),
         external_sources=tuple(rec.external_sources),
+        quoted_status_id=rec.quoted_status_id,
     )
 
 
@@ -139,6 +143,7 @@ def _candidate_from_source_post(post: SourcePost) -> _SourcePostCandidate:
         text=post.text,
         media=tuple(post.media),
         external_sources=tuple(post.external_sources),
+        quoted_status_id=post.quoted_status_id,
     )
 
 
@@ -209,14 +214,20 @@ def _source_title(post: _SourcePostCandidate) -> str:
     return cut or first_line[:_TITLE_MAX]
 
 
-def _compose_context(post: _SourcePostCandidate, note: str) -> str | None:
+def _compose_context(
+    post: _SourcePostCandidate, note: str, *, client: httpx.Client | None
+) -> str | None:
+    """The footage post's text, the analyst note, then the text of the posts the post names."""
     parts: list[str] = []
     expanded = expand_shortlinks(post.text, list(post.external_sources)).strip()
     if expanded:
         prefix = f"Source post (@{post.handle})" if post.handle else "Source post"
-        parts.append(f"{prefix}: {expanded}")
+        parts.append(f"{prefix}: {expanded[:POST_TEXT_MAX]}")
     if note.strip():
         parts.append(f"Analyst note: {note.strip()}")
+    parts += named_post_texts(
+        quoted_id=post.quoted_status_id, links=post.external_sources, client=client
+    )
     combined = "\n\n".join(parts).strip()
     return combined[:ASSIST_CONTEXT_MAX_LENGTH] if combined else None
 
@@ -298,7 +309,7 @@ def handle_assist_mention(
         source_url=source_url,
         source_posted_at=posted_at,
         title=title,
-        context=_compose_context(post, command.note),
+        context=_compose_context(post, command.note, client=ingest_client),
         target=command.target,
     )
     try:

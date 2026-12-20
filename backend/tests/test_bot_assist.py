@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Any
 
+import httpx
 import pytest
 
 from app.config import settings
@@ -15,7 +16,13 @@ from app.models.upload import Upload
 from app.services import assist_client, bot, bot_assist
 from app.services.tweet_ingest.records import ParsedMedia, TweetRecord
 from app.services.x_api import Mention
-from tests._fixtures import TINY_JPEG, TINY_MP4, clear_bot_state
+from tests._fixtures import (
+    TINY_JPEG,
+    TINY_MP4,
+    clear_bot_state,
+    mock_http_client,
+    x_post_response,
+)
 
 _TEST_MENTION_IDS = (
     "1867867999123456789",
@@ -559,3 +566,31 @@ def test_an_assist_refusal_reply_names_the_reason_and_links_the_guide():
     assert first == "❌ Assist run not started"
     assert warning == f"⚠ {reason}"
     assert footer == f"{settings.frontend_url.rstrip('/')}/bot (m56789)"
+
+
+def test_the_bot_context_orders_the_post_the_note_then_the_posts_it_names():
+    quoted_id = "1780000000000000001"
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.params["ids"] == quoted_id
+        return httpx.Response(
+            200, json=x_post_response(quoted_id, "origin", "Blast at the plant in Smallville.")
+        )
+
+    post = bot_assist._SourcePostCandidate(
+        source_url="https://x.com/osint_feed/status/1790000000000000000",
+        handle="osint_feed",
+        text="Explosions overnight.",
+        media=(),
+        quoted_status_id=quoted_id,
+    )
+    client = mock_http_client(handler)
+    try:
+        context = bot_assist._compose_context(post, "seen from the east", client=client)
+    finally:
+        client.close()
+    assert context == (
+        "Source post (@osint_feed): Explosions overnight.\n\n"
+        "Analyst note: seen from the east\n\n"
+        "Quoted post: Blast at the plant in Smallville."
+    )

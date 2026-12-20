@@ -135,6 +135,8 @@ class SourcePost:
     author: str | None = None
     author_did: str | None = None
     text: str = ""
+    # The post an X post quotes, read for its text by ``chase.named_post_texts``.
+    quoted_status_id: str | None = None
     # Read only by the request branch's coordinate scan (raw text holds opaque
     # ``t.co`` wrappers). Never a source candidate (:func:`resolve.thread_candidates`).
     external_sources: list[SourceLink] = field(default_factory=list)

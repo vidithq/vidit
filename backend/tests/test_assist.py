@@ -22,6 +22,7 @@ from app.models.assist_run import AssistRun
 from app.models.media import Media
 from app.models.source import Source, SourceLink
 from app.models.upload import Upload
+from app.schemas.assist import ASSIST_CONTEXT_MAX_LENGTH
 from app.services import assist_client
 from app.services.osa import read_osa_zip_bytes
 from app.services.osa.export import OSA_DOCUMENT_SCHEMA, PRODUCER_TOOL, PRODUCER_VERSION
@@ -1490,7 +1491,7 @@ def test_assist_sanitizes_context_neutralizes_filename_and_strips_step_telemetry
 
     monkeypatch.setattr(assist_client, "submit_job", fake_submit)
 
-    # Over-limit context (>1000 chars) is rejected at schema validation.
+    # Over-limit context is rejected at schema validation.
     too_long = client.post(
         "/api/v1/assist/runs",
         json={
@@ -1498,7 +1499,7 @@ def test_assist_sanitizes_context_neutralizes_filename_and_strips_step_telemetry
             "source_kind": "link",
             "upload_id": upload_id,
             "source_url": "https://example.com/post/1",
-            "context": "x" * 1001,
+            "context": "x" * (ASSIST_CONTEXT_MAX_LENGTH + 1),
         },
         headers=headers,
     )

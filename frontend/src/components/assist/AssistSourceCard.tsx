@@ -220,7 +220,7 @@ export function AssistSourceCard({
 
   const stageLinkMutation = useMutation(
     async (url: string) => {
-      const first = await importSourceFile(url, 0);
+      const first = await importSourceFile(url, 0, true);
       const indices = postMediaIndices(first.post_media);
       const media: AssistStagedMedia[] = [];
       for (const index of indices) {

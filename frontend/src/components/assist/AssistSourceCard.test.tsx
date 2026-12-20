@@ -317,6 +317,12 @@ describe("AssistSourceCard shot selection", () => {
     fireEvent.click(screen.getByRole("button", { name: "Fetch media" }));
 
     await waitFor(() => expect(apiMocks.importSourceFile).toHaveBeenCalledTimes(2));
+    // The first file's import also asks for the text of the posts the post names.
+    expect(apiMocks.importSourceFile).toHaveBeenLastCalledWith(
+      "https://x.com/user/status/888",
+      0,
+      true,
+    );
     expect(apiMocks.detectAssistShots).not.toHaveBeenCalled();
   });
 

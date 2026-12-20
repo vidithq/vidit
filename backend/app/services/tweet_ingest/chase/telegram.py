@@ -1,9 +1,9 @@
-"""Chase a Telegram post: its public embed, for the date and any served media.
+"""Chase a Telegram post: its public embed, for the date, the text and any served media.
 
 The auth-less embed (``https://t.me/<channel>/<id>?embed=1&mode=tme``) almost
-always carries the post date and only sometimes the footage (a sensitive post
-serves the date alone). The result is a link with a date, stored by the
-resolution as off-platform footage.
+always carries the post date and text, and only sometimes the footage (a
+sensitive post serves no media). The result is a link with a date, stored by
+the resolution as off-platform footage.
 
 Unexpected HTML yields a footage-less :class:`ChaseResult` naming the failure.
 A date without media is a valid result.
@@ -30,6 +30,11 @@ _MESSAGE_RE = re.compile(r"tgme_widget_message\b")
 
 # The post date: ISO 8601 ``datetime`` attribute on ``<time>``.
 _TIME_RE = re.compile(r'<time[^>]+datetime="([^"]+)"')
+
+# The post's own text. A reply preview and the channel name use other classes.
+_TEXT_RE = re.compile(r'<div class="tgme_widget_message_text\b[^"]*"[^>]*>(.*?)</div>', re.DOTALL)
+_BREAK_RE = re.compile(r"<br\s*/?>")
+_TAG_RE = re.compile(r"<[^>]+>")
 
 # Footage: an inlined mp4 or a photo painted as the wrapper's ``background-image``.
 _VIDEO_RE = re.compile(r'<video[^>]+src="([^"]+)"')
@@ -76,11 +81,19 @@ def _extract_media(embed_html: str) -> list[ParsedMedia]:
     ]
 
 
+def _extract_text(embed_html: str) -> str:
+    """The post's text as plain text: line breaks kept, markup dropped."""
+    match = _TEXT_RE.search(embed_html)
+    if match is None:
+        return ""
+    return html.unescape(_TAG_RE.sub("", _BREAK_RE.sub("\n", match.group(1)))).strip()
+
+
 def chase(
     target: str,
     *,
     read_page: Callable[[str], str | None],
-    embed_result: Callable[[str, str | None, list[ParsedMedia]], ChaseResult],
+    embed_result: Callable[[str, str | None, list[ParsedMedia], str], ChaseResult],
 ) -> ChaseResult:
     """The Telegram post ``target`` names, read through its public embed.
 
@@ -96,4 +109,4 @@ def chase(
         return ChaseResult(outcome="not_accessible")
     time_match = _TIME_RE.search(embed_html)
     posted_at = html.unescape(time_match.group(1)) if time_match is not None else None
-    return embed_result(target, posted_at, _extract_media(embed_html))
+    return embed_result(target, posted_at, _extract_media(embed_html), _extract_text(embed_html))
