@@ -952,13 +952,8 @@ def _finite_float(value: Any) -> float | None:
 
 
 def _parse_iso_optional(value: Any) -> str | None:
-    if not isinstance(value, str) or not value.strip():
-        return None
-    try:
-        dt = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
-    except ValueError:
-        return None
-    return format_instant(_normalize_utc(dt) or dt)
+    dt = assist_client.parse_datetime(value)
+    return format_instant(dt) if dt else None
 
 
 def _sanitize_step_metric_value(value: Any) -> Any:
@@ -1195,13 +1190,13 @@ def retry_proof(db: Session, *, user: User, run_id: uuid.UUID) -> AssistRunRead:
     prev = db.query(AssistRun).filter(AssistRun.id == run_id, *visible_runs(user)).first()
     if prev is None or prev.user_id != user.id:
         raise AssistInvalidInputError("Previous assist run not found.")
-    until = _parse_iso_optional((prev.result_summary or {}).get("proof_retry_until"))
+    until = assist_client.parse_datetime((prev.result_summary or {}).get("proof_retry_until"))
     if (
         prev.status != "succeeded"
         or prev.outcome != "none"
         or not prev.provider_job_id
         or not until
-        or datetime.fromisoformat(until) <= datetime.now(UTC)
+        or until <= datetime.now(UTC)
     ):
         raise AssistInvalidInputError("Proof retry is unavailable or has expired.")
     payload = AssistRunCreate.model_validate(
@@ -1667,7 +1662,7 @@ def _parse_json_result(body: Mapping[str, Any]) -> AssistResultSummary:
         else None,
         area=area,
         candidates=_parse_candidates(body.get("candidates")),
-        proof_retry_until=_parse_iso_optional(body.get("proof_retry_until")),
+        proof_retry_until=assist_client.parse_datetime(body.get("proof_retry_until")),
         landmarks=[
             AssistPointRead(lat=point.lat, lng=point.lng, label=point.label)
             for point in _parse_candidates(body.get("landmarks"))

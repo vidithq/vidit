@@ -103,7 +103,7 @@ def _base_url_and_headers() -> tuple[str, dict[str, str]]:
     return base_url, {"Authorization": f"Bearer {secret}"}
 
 
-def _parse_datetime(value: Any) -> datetime | None:
+def parse_datetime(value: Any) -> datetime | None:
     if not isinstance(value, str) or not value.strip():
         return None
     try:
@@ -217,7 +217,7 @@ def submit_job(
         job_id=job_id,
         mode=mode,
         status=status,
-        created_at=_parse_datetime(data.get("created_at")),
+        created_at=parse_datetime(data.get("created_at")),
     )
 
 
@@ -330,9 +330,9 @@ def get_job(job_id: str) -> ProviderJobStatus:
         stage_detail=_parse_optional_str(data.get("stage_detail")),
         progress=_parse_optional_float(data.get("progress")),
         outcome=_parse_optional_str(data.get("outcome")),
-        created_at=_parse_datetime(data.get("created_at")),
-        started_at=_parse_datetime(data.get("started_at")),
-        finished_at=_parse_datetime(data.get("finished_at")),
+        created_at=parse_datetime(data.get("created_at")),
+        started_at=parse_datetime(data.get("started_at")),
+        finished_at=parse_datetime(data.get("finished_at")),
         duration_s=_parse_optional_float(data.get("duration_s")),
         error=_parse_optional_str(data.get("error")),
         steps=steps,
