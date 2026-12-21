@@ -514,6 +514,7 @@ def _prepare_retry_input(
     *,
     user: User,
     payload: AssistRunCreate,
+    reuse_archive: bool = False,
 ) -> _PreparedAssistInput:
     if payload.retry_from_run_id is None:
         raise AssistInvalidInputError("retry_from_run_id is required.")
@@ -525,7 +526,13 @@ def _prepare_retry_input(
     if prev is None or prev.user_id != user.id:
         raise AssistInvalidInputError("Previous assist run not found.")
 
-    if prev.source_id is not None:
+    if prev.source_id is not None and reuse_archive:
+        source = db.get(Source, prev.source_id)
+        if source is None or not cases_service.source_visible_to(
+            db, source, user, allow_removed_for_owner=True
+        ):
+            raise AssistInvalidInputError("Source not found or not accessible.")
+    if prev.source_id is not None and not reuse_archive:
         return _prepare_source_input(
             db,
             user=user,
@@ -585,7 +592,7 @@ def _prepare_retry_input(
         osa_zip_bytes=osa_zip_bytes,
         source_url=source_url,
         source_posted_at=source_posted_at,
-        source_id=None,
+        source_id=prev.source_id,
         title=title,
         thumbnail_bytes=thumb_bytes,
         is_video=is_video,
@@ -1184,6 +1191,34 @@ def _to_run_read(db: Session, run: AssistRun, *, viewer: User | None) -> AssistR
     )
 
 
+def retry_proof(db: Session, *, user: User, run_id: uuid.UUID) -> AssistRunRead:
+    prev = db.query(AssistRun).filter(AssistRun.id == run_id, *visible_runs(user)).first()
+    if prev is None or prev.user_id != user.id:
+        raise AssistInvalidInputError("Previous assist run not found.")
+    until = _parse_iso_optional((prev.result_summary or {}).get("proof_retry_until"))
+    if (
+        prev.status != "succeeded"
+        or prev.outcome != "none"
+        or not prev.provider_job_id
+        or not until
+        or datetime.fromisoformat(until) <= datetime.now(UTC)
+    ):
+        raise AssistInvalidInputError("Proof retry is unavailable or has expired.")
+    payload = AssistRunCreate.model_validate(
+        {
+            "retry_from_run_id": prev.id,
+            "mode": prev.mode,
+            "source_kind": prev.source_kind,
+            "context": prev.context,
+            "search_area": prev.search_area,
+            "target": {"lat": prev.target_lat, "lng": prev.target_lng}
+            if prev.mode == "prove"
+            else None,
+        }
+    )
+    return create_run(db, user=user, payload=payload, proof_retry_of=prev.provider_job_id)
+
+
 def create_run(
     db: Session,
     *,
@@ -1192,6 +1227,7 @@ def create_run(
     osa_raw_bytes: bytes | None = None,
     osa_filename: str | None = None,
     osa_content_type: str | None = None,
+    proof_retry_of: str | None = None,
 ) -> AssistRunRead:
     if not is_configured():
         raise AssistNotConfiguredError("Geolocation assist is not configured on this instance.")
@@ -1211,7 +1247,9 @@ def create_run(
         and payload.upload_id is None
         and payload.source_id is None
     ):
-        prepared = _prepare_retry_input(db, user=user, payload=payload)
+        prepared = _prepare_retry_input(
+            db, user=user, payload=payload, reuse_archive=bool(proof_retry_of)
+        )
     elif payload.source_kind in ("link", "upload"):
         prepared = _prepare_upload_input(db, user=user, payload=payload, now=now)
     elif payload.source_kind == "osa":
@@ -1301,6 +1339,8 @@ def create_run(
         raise
 
     provider_request: dict[str, Any] = {"mode": payload.mode}
+    if proof_retry_of:
+        provider_request["proof_retry_of"] = proof_retry_of
     if cleaned_context is not None:
         provider_request["context"] = cleaned_context
     if payload.search_area is not None:
@@ -1627,6 +1667,11 @@ def _parse_json_result(body: Mapping[str, Any]) -> AssistResultSummary:
         else None,
         area=area,
         candidates=_parse_candidates(body.get("candidates")),
+        proof_retry_until=_parse_iso_optional(body.get("proof_retry_until")),
+        landmarks=[
+            AssistPointRead(lat=point.lat, lng=point.lng, label=point.label)
+            for point in _parse_candidates(body.get("landmarks"))
+        ],
     )
 
 

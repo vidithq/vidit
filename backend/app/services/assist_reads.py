@@ -128,6 +128,9 @@ def _to_list_item(
         mode=run.mode,
         status=run.status,
         outcome=run_outcome(run),
+        has_unverified_location=bool(
+            run.outcome == "none" and (run.result_summary or {}).get("proof_retry_until")
+        ),
         title=run.title,
         source_kind=run.source_kind,
         source_url=run.source_url,

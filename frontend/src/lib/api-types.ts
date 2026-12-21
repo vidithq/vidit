@@ -520,6 +520,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/assist/runs/{run_id}/retry-proof": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Retry Assist Proof
+         * @description Retry visual proof for an unverified candidate using the original input and analysis.
+         */
+        post: operations["retry_assist_proof_api_v1_assist_runs__run_id__retry_proof_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/assist/shots": {
         parameters: {
             query?: never;
@@ -3436,6 +3456,8 @@ export interface components {
             location?: components["schemas"]["AssistLocationRead"] | null;
             /** Next Check */
             next_check?: string | null;
+            /** Proof Retry Until */
+            proof_retry_until?: string | null;
             /** Proof Text */
             proof_text?: string | null;
             /** Text */
@@ -3526,6 +3548,11 @@ export interface components {
             /** Finished At */
             finished_at?: string | null;
             /**
+             * Has Unverified Location
+             * @default false
+             */
+            has_unverified_location: boolean;
+            /**
              * Id
              * Format: uuid
              */
@@ -3598,6 +3625,11 @@ export interface components {
              * @default false
              */
             has_osa_archive: boolean;
+            /**
+             * Has Unverified Location
+             * @default false
+             */
+            has_unverified_location: boolean;
             /** Hidden At */
             hidden_at?: string | null;
             /**
@@ -4756,6 +4788,11 @@ export interface components {
             /** Finished At */
             finished_at?: string | null;
             /**
+             * Has Unverified Location
+             * @default false
+             */
+            has_unverified_location: boolean;
+            /**
              * Id
              * Format: uuid
              */
@@ -5392,6 +5429,11 @@ export interface components {
             duration_s?: number | null;
             /** Finished At */
             finished_at?: string | null;
+            /**
+             * Has Unverified Location
+             * @default false
+             */
+            has_unverified_location: boolean;
             /**
              * Id
              * Format: uuid
@@ -8074,6 +8116,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    retry_assist_proof_api_v1_assist_runs__run_id__retry_proof_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: {
+                vidit_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssistRunRead"];
                 };
             };
             /** @description Validation Error */

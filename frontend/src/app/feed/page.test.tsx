@@ -99,6 +99,7 @@ const RUN: components["schemas"]["FeedAssistRead"] = {
   author: BOB,
   title: "Verify the bridge",
   mode: "prove",
+  has_unverified_location: false,
   status: "succeeded",
   outcome: "place",
   source_kind: "upload",

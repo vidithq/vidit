@@ -8,6 +8,7 @@ function makeRun(overrides: Partial<AssistRunRead>): AssistRunRead {
   return {
     id: "run-1",
     mode: "geolocate",
+    has_unverified_location: false,
     status: "running",
     outcome: null,
     title: null,

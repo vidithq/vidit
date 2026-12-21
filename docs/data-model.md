@@ -702,6 +702,8 @@ Only a verified `place` produces an archive and an event draft. A `geolocate` ru
 
 The run stores search notes, an optional next check and candidates in `assist_runs.result_summary`. A candidate needs an explicit `rejection_reason` to count as ruled out. The run can carry these exclusions alongside a verified place without adding them to the proof or the draft.
 
+When visual proof fails, a provider can return `none` with an unverified candidate, proposed landmarks and a `proof_retry_until` deadline. Until then, only the author can start a new run that reuses the original archive and provider analysis. This run counts toward the same mode and instance quotas. The candidate and notes stay available after the deadline.
+
 ### OSA 0.5.0 lossless extensions
 
 `events`, `cases`, `sources`, and `case_sources` include `osa_extensions` JSONB columns (and `events`, `cases`, and `sources` include nullable `osa_id` UUIDs). Passive OSA 0.5.0 fields that Vidit does not query or edit (`location.confidence`, `location.radius_m`, `location.footprint`, `time` statements, `proof.points`, `authors`, `topics`, `license`, `origin`, `publisher`, file `credit`/`license`) and unknown `prefix:key` extensions persist in `osa_extensions` so imported records round-trip losslessly on OSA export without bloating relational tables.
