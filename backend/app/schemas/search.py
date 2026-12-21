@@ -1,6 +1,6 @@
 """Pydantic shapes for ``GET /search`` and ``GET /search/sections``.
 
-One ranked list of hits of five types, told apart by ``type``, or one section per type. Hits carry
+One ranked list of hits, told apart by ``type``, or one section per type. Hits carry
 ``*_highlight`` fields with sentinel-delimited match fragments
 (``services.search.HIGHLIGHT_START`` / ``HIGHLIGHT_STOP``) that the frontend
 turns into ``<mark>`` tags, so no raw HTML crosses the wire.
@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field
 
 from app.models.event import EventStatus
 from app.models.site import SiteKind
+from app.schemas.assist import AssistRunListItem
 from app.schemas.case import CaseRead
 from app.schemas.media import MediaRead
 from app.schemas.site import SiteLastSourceRead
@@ -23,7 +24,7 @@ from app.schemas.source_api import SourceListItem
 from app.schemas.tag import TagRead
 from app.schemas.user import AuthorRef
 
-SearchType = Literal["event", "site", "case", "source", "user"]
+SearchType = Literal["event", "site", "case", "source", "assist", "user"]
 
 
 class SearchEventHit(BaseModel):
@@ -79,6 +80,12 @@ class SearchSourceHit(SourceListItem):
     title_highlight: str
 
 
+class SearchAssistHit(AssistRunListItem):
+    type: Literal["assist"] = "assist"
+    title_highlight: str | None
+    is_graphic: bool
+
+
 class SearchUserHit(BaseModel):
     type: Literal["user"] = "user"
     id: uuid.UUID
@@ -93,7 +100,12 @@ class SearchUserHit(BaseModel):
 
 
 SearchHit = Annotated[
-    SearchEventHit | SearchSiteHit | SearchCaseHit | SearchSourceHit | SearchUserHit,
+    SearchEventHit
+    | SearchSiteHit
+    | SearchCaseHit
+    | SearchSourceHit
+    | SearchAssistHit
+    | SearchUserHit,
     Field(discriminator="type"),
 ]
 

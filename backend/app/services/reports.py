@@ -20,7 +20,7 @@ from app.models.source import Source
 from app.models.user import User
 from app.schemas.report import ContentReportCreate
 from app.services import email
-from app.services.assist import visible_runs
+from app.services.assist_reads import visible_runs
 from app.services.case_reads import visible_cases
 from app.services.cases import CaseNotFoundError
 from app.services.event_filters import visible_events

@@ -1,4 +1,4 @@
-"""Full-text search: one ranked list of events, sites, cases, sources and analysts,
+"""Full-text search: one ranked list of events, sites, cases, sources, assist runs and analysts,
 or the top of that list for each type.
 
 Postgres FTS: ``websearch_to_tsquery`` parses user input (quoted phrases, ``OR``
@@ -21,9 +21,10 @@ and the ``_USER_TSVECTOR`` constant.
 from __future__ import annotations
 
 import uuid
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
+from functools import partial
 from typing import Any, get_args
 
 from sqlalchemy import (
@@ -51,6 +52,7 @@ from sqlalchemy.orm import Session, joinedload
 from sqlalchemy.sql.elements import ColumnClause
 from sqlalchemy.sql.selectable import Subquery
 
+from app.models.assist_run import AssistRun
 from app.models.case import Case
 from app.models.event import (
     STATUS_DRAFT,
@@ -63,6 +65,16 @@ from app.models.source import EventSource, Source, SourceLink
 from app.models.tag import Tag
 from app.models.user import User
 from app.schemas.search import SearchResponse, SearchSection, SearchType
+from app.services.assist_reads import (
+    RUN_FILTERS,
+    build_run_list,
+    public_run_criteria,
+    public_runs,
+    run_is_graphic,
+    viewer_can_read_runs,
+    visible_runs,
+    with_run_dates,
+)
 from app.services.case_reads import (
     build_case_reads,
     has_showable_item,
@@ -222,8 +234,8 @@ class _Handle:
 
 
 @dataclass(frozen=True)
-class _EventTerms:
-    """A query split for the event groups: ``handles`` holds each word naming a live analyst,
+class _SearchTerms:
+    """A query split for events and assist runs. ``handles`` holds each word naming a live analyst,
     ``text`` the other words. ``parsed`` is the parse of ``text``, ``query_parsed`` the parse of
     the whole query, which the highlight reads."""
 
@@ -232,13 +244,18 @@ class _EventTerms:
     query_parsed: _Query = _Query("", "")
     handles: tuple[_Handle, ...] = ()
 
+    def title_rank(self, vector: Any) -> ColumnElement[float]:
+        if not self.text and not self.handles:
+            return _NO_RANK
+        return _rank(vector, self.parsed if self.text else self.query_parsed)
 
-def _event_terms(db: Session, query: str) -> _EventTerms:
+
+def _search_terms(db: Session, query: str) -> _SearchTerms:
     """Split ``query`` (already stripped) into the words that are a live analyst's exact handle
     (case-insensitive, optional ``@``) and the rest. A handle holding a space names the analyst
     only as the whole query."""
     if not query:
-        return _EventTerms(text="")
+        return _SearchTerms(text="")
     candidates = _handle_candidates(query)
     ids = dict(
         db.query(func.lower(User.username), User.id)
@@ -262,7 +279,7 @@ def _event_terms(db: Session, query: str) -> _EventTerms:
     query_parsed, parsed, *handles_parsed = _parse(
         db, query, text, *(handle for handle, _ in named)
     )
-    return _EventTerms(
+    return _SearchTerms(
         text=text,
         parsed=parsed,
         query_parsed=query_parsed,
@@ -274,7 +291,7 @@ def _event_terms(db: Session, query: str) -> _EventTerms:
 
 
 def _matching(
-    stmt: SAQuery, *criteria, terms: _EventTerms, catalog: bool, filters: EventFilters
+    stmt: SAQuery, *criteria, terms: _SearchTerms, catalog: bool, filters: EventFilters
 ) -> SAQuery:
     """Narrow ``stmt`` to the events search matches: ``filters``, the caller's
     ``criteria``, and :func:`_event_match` on the words of ``terms``. A word naming an analyst
@@ -318,6 +335,7 @@ _TYPE_FILTERS: dict[str, tuple[str, ...]] = {
     "site": ("status", "author"),
     "case": ("status", "author", "tag"),
     "source": ("status", "source_status", "author", "tag", "capture_device", "media"),
+    "assist": RUN_FILTERS,
     "user": ("status",),
 }
 
@@ -342,35 +360,67 @@ def _candidate(type_: str, id_col: Any, rank: ColumnElement[Any], created_at: An
     ]
 
 
-def _event_candidates(db: Session, terms: _EventTerms, filters: EventFilters) -> Select[Any]:
+def _event_candidates(db: Session, terms: _SearchTerms, filters: EventFilters) -> Select[Any]:
     """The events :func:`_searchable_events` names that ``filters`` and the words of ``terms``
     match (:func:`_matching`), ranked on the title by the words that are not a handle."""
-    rank: ColumnElement[Any] = _NO_RANK
-    if terms.text or terms.handles:
-        rank = _rank(_geo_tsvector(), terms.parsed if terms.text else terms.query_parsed)
+    rank = terms.title_rank(_geo_tsvector())
     stmt = db.query(*_candidate("event", Event.id, rank, Event.created_at))
     matched = _matching(stmt, _searchable_events(), terms=terms, catalog=False, filters=filters)
     return select(matched.subquery())
 
 
+def _assist_tsvector():
+    return func.to_tsvector(_TS_CONFIG, func.coalesce(AssistRun.title, literal_column("''")))
+
+
+def _assist_match(q: str, parsed: str) -> ColumnElement[bool]:
+    match = _assist_tsvector().op("@@")(_tsquery(parsed))
+    needle = _url_needle(q)
+    if needle is None:
+        return match
+    return or_(match, AssistRun.source_url.icontains(needle, autoescape=True))
+
+
+def _matching_runs(
+    db: Session, terms: _SearchTerms, filters: EventFilters, viewer: User | None
+) -> SAQuery | None:
+    runs = public_runs(db, viewer=viewer, filters=filters)
+    if runs is None:
+        return None
+    if terms.text:
+        runs = runs.filter(_assist_match(terms.text, terms.parsed.typed))
+    for named in terms.handles:
+        runs = runs.filter(
+            or_(AssistRun.user_id == named.user_id, _assist_match(named.handle, named.parsed))
+        )
+    return runs
+
+
 def search_dates(
-    db: Session, *, query: str, types: frozenset[str], filters: EventFilters
+    db: Session,
+    *,
+    query: str,
+    types: frozenset[str],
+    filters: EventFilters,
+    viewer: User | None = None,
 ) -> dict[str, Any]:
-    """Unlike :func:`search`, an empty ``query`` with no active filter counts every searchable
-    event."""
-    if "event" not in types or filters.source_status:
+    """With no query or filters, count every searchable event and assist run."""
+    if not types.intersection({"event", "assist"}) or filters.source_status:
         return {"occurred_date": [], "submitted": [], "total": 0}
-    terms = _event_terms(db, query.strip())
-    return date_histogram(
-        lambda window: _matching(
-            db.query(Event.occurred_date, Event.created_at),
-            _searchable_events(),
-            terms=terms,
-            catalog=False,
-            filters=window,
-        ),
-        filters,
-    )
+    terms = _search_terms(db, query.strip())
+
+    def rows(window: EventFilters) -> SAQuery:
+        events = db.query(Event)
+        if "event" in types:
+            events = _matching(
+                events, _searchable_events(), terms=terms, catalog=False, filters=window
+            )
+        else:
+            events = events.filter(false())
+        runs = _matching_runs(db, terms, window, viewer) if "assist" in types else None
+        return with_run_dates(events, runs)
+
+    return date_histogram(rows, filters)
 
 
 def _site_name_tsvector():
@@ -468,15 +518,6 @@ def _source_candidates(parsed: _Query | None, query: str, filters: EventFilters)
     return select(*_candidate("source", Source.id, rank, Source.created_at)).where(*criteria)
 
 
-def _browse_sources(types: frozenset[str], filters: EventFilters) -> bool:
-    """Explicitly selecting ``type=source`` browses sources even with an empty query."""
-    return (
-        "source" in types
-        and types != frozenset(SEARCH_TYPES)
-        and not filters.active_beyond(*_TYPE_FILTERS["source"])
-    )
-
-
 def _user_candidates(parsed: _Query, query: str) -> Select[Any]:
     """Live analysts matching on their username and bio, or whose username a word of the query
     names exactly (:func:`_handle_candidates`), which ranks first."""
@@ -489,10 +530,10 @@ def _user_candidates(parsed: _Query, query: str) -> Select[Any]:
 
 
 def _candidates(
-    db: Session, *, query: str, types: frozenset[str], filters: EventFilters
+    db: Session, *, query: str, types: frozenset[str], filters: EventFilters, viewer: User | None
 ) -> tuple[list[Select[Any]], _Query | None]:
     """One select per type that may match plus the parsed whole query for highlights."""
-    terms = _event_terms(db, query)
+    terms = _search_terms(db, query)
     parsed = terms.query_parsed if query else None
     selects: list[Select[Any]] = []
     if "event" in types and not filters.source_status and (query or filters.active):
@@ -501,26 +542,33 @@ def _candidates(
     def offered(type_: str) -> bool:
         kept = _TYPE_FILTERS[type_]
         own = any(filters.is_set(name) for name in kept if name != "status")
-        return type_ in types and not filters.active_beyond(*kept) and (bool(query) or own)
+        browse = type_ in {"source", "assist"} and types != frozenset(SEARCH_TYPES)
+        return (
+            type_ in types and not filters.active_beyond(*kept) and (bool(query) or own or browse)
+        )
 
     if offered("site"):
         selects.append(_site_candidates(parsed, filters))
     if offered("case"):
         selects.append(_case_candidates(parsed, filters))
-    if offered("source") or _browse_sources(types, filters):
+    if offered("source"):
         selects.append(_source_candidates(parsed, query, filters))
+    if offered("assist"):
+        runs = _matching_runs(db, terms, filters, viewer)
+        if runs is not None:
+            rank = terms.title_rank(_assist_tsvector())
+            columns = _candidate("assist", AssistRun.id, rank, AssistRun.created_at)
+            selects.append(select(runs.with_entities(*columns).subquery()))
     if parsed is not None and offered("user"):
         selects.append(_user_candidates(parsed, query))
     return selects, parsed
 
 
 def _union(
-    db: Session, *, query: str, types: frozenset[str], filters: EventFilters
+    db: Session, *, query: str, types: frozenset[str], filters: EventFilters, viewer: User | None
 ) -> tuple[Subquery | None, _Query | None]:
     """Every candidate of ``types`` as one ``(type, id, rank, created_at)`` relation and parsed query."""
-    if not query and not filters.active and not _browse_sources(types, filters):
-        return None, None
-    selects, parsed = _candidates(db, query=query, types=types, filters=filters)
+    selects, parsed = _candidates(db, query=query, types=types, filters=filters, viewer=viewer)
     if not selects:
         return None, parsed
     return union_all(*selects).subquery("candidates"), parsed
@@ -544,6 +592,7 @@ def search(
     query: str,
     types: frozenset[str],
     limit: int,
+    viewer: User | None = None,
     filters: EventFilters | None = None,
     after: tuple[float, datetime, uuid.UUID] | None = None,
 ) -> SearchResponse:
@@ -551,7 +600,7 @@ def search(
     filters = filters or EventFilters()
     q = query.strip()
     empty = SearchResponse(hits=[], total=0, cursor=None, query=query)
-    union, parsed = _union(db, query=q, types=types, filters=filters)
+    union, parsed = _union(db, query=q, types=types, filters=filters, viewer=viewer)
     if union is None:
         return empty
     counted = select(union, func.count().over().label("total_count")).subquery("counted")
@@ -563,7 +612,9 @@ def search(
         return empty
     return SearchResponse.model_validate(
         {
-            "hits": _hydrate(db, [(row.type, row.id) for row in rows[:limit]], parsed=parsed),
+            "hits": _hydrate(
+                db, [(row.type, row.id) for row in rows[:limit]], parsed=parsed, viewer=viewer
+            ),
             "total": int(rows[0].total_count),
             "cursor": _next_cursor(rows, limit),
             "query": query,
@@ -577,12 +628,13 @@ def search_sections(
     query: str,
     types: frozenset[str],
     limit: int,
+    viewer: User | None = None,
     filters: EventFilters | None = None,
 ) -> list[SearchSection]:
     """The top ``limit`` hits of each type of ``types`` that has one."""
     filters = filters or EventFilters()
     q = query.strip()
-    union, parsed = _union(db, query=q, types=types, filters=filters)
+    union, parsed = _union(db, query=q, types=types, filters=filters, viewer=viewer)
     if union is None:
         return []
     ranked = select(
@@ -602,7 +654,7 @@ def search_sections(
         by_type.setdefault(row.type, []).append(row)
     present = [type_ for type_ in SEARCH_TYPES if type_ in by_type]
     served = [(row.type, row.id) for type_ in present for row in by_type[type_][:limit]]
-    hits = _hydrate(db, served, parsed=parsed)
+    hits = _hydrate(db, served, parsed=parsed, viewer=viewer)
     sections = [
         SearchSection.model_validate(
             {
@@ -630,18 +682,19 @@ def _bio_highlight(raw: str | None) -> str | None:
 
 
 def _hydrate(
-    db: Session, page: list[tuple[str, uuid.UUID]], *, parsed: _Query | None
+    db: Session, page: list[tuple[str, uuid.UUID]], *, parsed: _Query | None, viewer: User | None
 ) -> list[dict]:
     """The hits of ``page``, in its order. A row deleted between the two reads drops out."""
     ids: dict[str, list[uuid.UUID]] = {}
     for type_, id_ in page:
         ids.setdefault(type_, []).append(id_)
     found: dict[tuple[str, uuid.UUID], dict] = {}
-    readers = {
+    readers: dict[str, Callable[[Session, list[uuid.UUID], _Query | None], list[dict]]] = {
         "event": _event_hits,
         "site": _site_hits,
         "case": _case_hits,
         "source": _source_hits,
+        "assist": partial(_assist_hits, viewer=viewer),
         "user": _user_hits,
     }
     for type_, type_ids in ids.items():
@@ -734,6 +787,22 @@ def _source_hits(db: Session, ids: list[uuid.UUID], parsed: _Query | None) -> li
     ]
 
 
+def _assist_hits(
+    db: Session, ids: list[uuid.UUID], parsed: _Query | None, *, viewer: User | None
+) -> list[dict]:
+    rows = (
+        db.query(AssistRun, _headline(AssistRun.title, parsed), run_is_graphic())
+        .options(joinedload(AssistRun.user))
+        .filter(AssistRun.id.in_(ids), *public_run_criteria())
+        .all()
+    )
+    cards = build_run_list(db, [run for run, _, _ in rows], viewer=viewer)
+    return [
+        {"type": "assist", **card.model_dump(), "title_highlight": highlight, "is_graphic": graphic}
+        for card, (_, highlight, graphic) in zip(cards, rows, strict=True)
+    ]
+
+
 def _user_hits(db: Session, ids: list[uuid.UUID], parsed: _Query | None) -> list[dict]:
     rows = (
         db.query(
@@ -771,7 +840,7 @@ def matching_events(
     stmt = _matching(
         db.query(*(columns or (Event.id,))),
         *criteria,
-        terms=_event_terms(db, q),
+        terms=_search_terms(db, q),
         catalog=catalog,
         filters=filters,
     )
@@ -850,7 +919,12 @@ def _respelled(db: Session, query: str) -> str | None:
 
 
 def spelling_suggestion(
-    db: Session, *, query: str, types: frozenset[str], filters: EventFilters | None = None
+    db: Session,
+    *,
+    query: str,
+    types: frozenset[str],
+    filters: EventFilters | None = None,
+    viewer: User | None = None,
 ) -> str | None:
     """A respelling of ``query`` that finds results in ``types`` and ``filters``."""
     if (filters is not None and filters.active_beyond("status")) or not query.strip():
@@ -858,26 +932,35 @@ def spelling_suggestion(
     candidate = _respelled(db, query.strip())
     if candidate is None:
         return None
-    union, _ = _union(db, query=candidate, types=types, filters=filters or EventFilters())
+    union, _ = _union(
+        db, query=candidate, types=types, filters=filters or EventFilters(), viewer=viewer
+    )
     if union is None:
         return None
     has_hit = db.execute(select(1).select_from(union).limit(1)).scalar_one_or_none()
     return candidate if has_hit is not None else None
 
 
-def suggest_authors(db: Session, *, query: str, limit: int = 8) -> list[str]:
-    """Scoped to live users credited on at least one live event: all the filter can match, and
-    it keeps this anonymous endpoint from enumerating accounts."""
+def suggest_authors(
+    db: Session, *, query: str, limit: int = 8, viewer: User | None = None
+) -> list[str]:
+    """Only live analysts with visible work can appear in the author filter."""
     q = query.strip()
     if not q:
         return []
-    has_live_event = db.query(Event.id).filter(credited_to([User.id]), *visible_events()).exists()
+    work = [db.query(Event.id).filter(credited_to([User.id]), *visible_events()).exists()]
+    if viewer_can_read_runs(viewer):
+        work.append(
+            db.query(AssistRun.id)
+            .filter(AssistRun.user_id == User.id, *visible_runs(None))
+            .exists()
+        )
     rows = (
         db.query(User.username)
         .filter(
             User.deleted_at.is_(None),
             User.username.icontains(q, autoescape=True),
-            has_live_event,
+            or_(*work),
         )
         .order_by(User.username.istartswith(q, autoescape=True).desc(), User.username)
         .limit(limit)

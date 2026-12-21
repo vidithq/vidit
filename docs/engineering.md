@@ -120,6 +120,7 @@ Every remaining frontend mirror of backend behavior is listed below. Update both
 | `components/profile/RecentSubmissions.tsx` link `status=geolocated` | `event_filters.published_events()` | *See all* expands a different set than the preview |
 | `components/cases/CasesSection.tsx` link `type=case` | `search._TYPE_FILTERS`, where `author` narrows cases | *See all* lands on an empty list |
 | `components/sources/SourcesSection.tsx` link `type=source` | `search._TYPE_FILTERS`, where `author` narrows sources | *See all* lands on an empty list |
+| `components/profile/AssistRuns.tsx` link `type=assist` | `search._TYPE_FILTERS`, where `author` narrows assist runs | The profile and *See all* omit the analyst’s runs |
 | `lib/filters.ts::KIND_DIMENSIONS` | `search._TYPE_FILTERS` | search panel offers a filter that leaves the picked kind out, or hides one that narrows it |
 | `lib/filters.ts::DIMENSIONS` surfaces (`media`, date windows on feed) | `routers/_filters.event_filters` on `GET /feed`, `GET /events`, `GET /events/points`, `GET /events/points/columns`, `GET /events/points/ids`, `GET /search` | panel offers a filter the API ignores |
 | `lib/archive.ts` keep-allowlist, root discovery | `tweet_ingest/archive_zip.py` | client trims files the server needs, or uploads an export it refuses |

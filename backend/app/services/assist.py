@@ -20,7 +20,7 @@ from urllib.parse import urlparse
 
 import osa
 from botocore.exceptions import ClientError
-from sqlalchemy import ColumnElement, func
+from sqlalchemy import func
 from sqlalchemy.orm import Session, joinedload
 
 from app.config import settings
@@ -38,13 +38,12 @@ from app.errors import (
 )
 from app.models.assist_run import (
     AssistMode,
-    AssistOutcome,
     AssistRun,
     AssistSourceMediaKind,
     AssistStatus,
 )
 from app.models.event import LAT_MAX, LAT_MIN, LNG_MAX, LNG_MIN, ORIGIN_ASSIST, Event
-from app.models.source import EventSource, Source, event_source_order
+from app.models.source import Source
 from app.models.upload import Upload
 from app.models.user import User
 from app.schemas.admin import AdminAssistRunSummaryRead, AdminAssistStatsRead
@@ -62,10 +61,8 @@ from app.schemas.assist import (
     AssistPolygonArea,
     AssistQuotaRead,
     AssistResultSummary,
-    AssistRunAuthorRead,
     AssistRunCreate,
     AssistRunListItem,
-    AssistRunMediaRead,
     AssistRunRead,
     AssistSearchArea,
     AssistShotRead,
@@ -77,7 +74,15 @@ from app.schemas.osa import OSA_MIME_PATTERN, OSA_SHA256_PATTERN, OSA_URL_PATTER
 from app.services import assist_client
 from app.services import cases as cases_service
 from app.services import osa as osa_service
-from app.services.case_reads import visible_source_predicate
+from app.services.assist_reads import (
+    build_run_list,
+    is_configured,
+    run_outcome,
+    stored_source_media,
+    user_can_use_assist,
+    viewer_can_read_runs,
+    visible_runs,
+)
 from app.services.event_filters import owner_username_matches
 from app.services.evidence_processing import (
     DERIVATIVE_CONTENT_TYPE,
@@ -166,34 +171,6 @@ class _PreparedAssistInput:
     source_media: tuple[_PreparedMedia, ...] = ()
 
 
-def is_configured() -> bool:
-    return bool(
-        settings.geolocation_assist_url.strip() and settings.geolocation_assist_secret.strip()
-    )
-
-
-def _user_can_use_assist(user: User | None) -> bool:
-    if not is_configured():
-        return False
-    allowlist = settings.geolocation_assist_allowlist
-    if not allowlist:
-        return True
-    if user is None:
-        return False
-    return bool(user.is_admin or user.username.lower() in allowlist)
-
-
-def viewer_can_read_runs(viewer: User | None) -> bool:
-    return not settings.geolocation_assist_allowlist or _user_can_use_assist(viewer)
-
-
-def visible_runs(viewer: User | None) -> tuple[ColumnElement[bool], ...]:
-    """The runs ``viewer`` reads: a withheld run stays readable for an admin only."""
-    if viewer is not None and viewer.is_admin:
-        return ()
-    return (AssistRun.hidden_at.is_(None),)
-
-
 def _utc_day_window(now: datetime) -> tuple[datetime, datetime]:
     day_start = now.astimezone(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
     return day_start, day_start + timedelta(days=1)
@@ -260,7 +237,7 @@ def _user_quota(db: Session, user: User, now: datetime) -> AssistQuotaRead:
 
 
 def get_config(db: Session, user: User | None) -> AssistConfigRead:
-    if not _user_can_use_assist(user):
+    if not user_can_use_assist(user):
         return AssistConfigRead(enabled=False, modes=[], quota=None)
     quota = _user_quota(db, user, datetime.now(UTC)) if user is not None else None
     return AssistConfigRead(enabled=True, modes=list(_ENABLED_MODES), quota=quota)
@@ -310,7 +287,7 @@ def check_can_start_run(db: Session, *, user: User, mode: AssistMode) -> None:
     """Validate configuration, access, active-run guard, and daily/monthly caps before staging media."""
     if not is_configured():
         raise AssistNotConfiguredError("Geolocation assist is not configured on this instance.")
-    if not _user_can_use_assist(user):
+    if not user_can_use_assist(user):
         raise AssistAccessDeniedError("Geolocation assist is restricted on this instance.")
     _enforce_quotas(db, user=user, mode=mode, now=datetime.now(UTC))
 
@@ -594,7 +571,7 @@ def _prepare_retry_input(
             storage_key=entry["key"],
             source_index=entry.get("source_index", index),
         )
-        for index, entry in enumerate(_stored_source_media(prev))
+        for index, entry in enumerate(stored_source_media(prev))
     )
     try:
         parsed_prev = osa_service.read_osa_zip_bytes(osa_zip_bytes)
@@ -725,16 +702,6 @@ def _check_media_limits(kinds: list[str]) -> None:
         raise AssistInvalidInputError(f"A run takes at most {ASSIST_MAX_MEDIA} media files.")
     if kinds.count("video") > 1:
         raise AssistInvalidInputError("A run takes one video at most.")
-
-
-def _stored_source_media(run: AssistRun) -> list[dict[str, Any]]:
-    return [
-        entry
-        for entry in run.source_media or ()
-        if isinstance(entry, Mapping)
-        and isinstance(entry.get("key"), str)
-        and entry.get("kind") in ("image", "video")
-    ]
 
 
 def _extract_osa_source_media(
@@ -1172,116 +1139,6 @@ def _extract_event_trace_extension(event: Mapping[str, Any]) -> Mapping[str, Any
     return None
 
 
-def _author_read(user: User) -> AssistRunAuthorRead:
-    return AssistRunAuthorRead(username=user.username, avatar_url=user.avatar_url)
-
-
-def _run_outcome(run: AssistRun) -> AssistOutcome | None:
-    # Earlier providers could return a search circle during target verification.
-    return "none" if run.mode == "prove" and run.outcome == "area" else run.outcome
-
-
-def _to_list_item(
-    run: AssistRun,
-    *,
-    source_media: list[AssistRunMediaRead] | None = None,
-) -> AssistRunListItem:
-    storage = get_storage()
-    return AssistRunListItem(
-        id=run.id,
-        mode=run.mode,
-        status=run.status,
-        outcome=_run_outcome(run),
-        title=run.title,
-        source_kind=run.source_kind,
-        source_url=run.source_url,
-        thumbnail_url=(
-            storage.public_url(run.thumbnail_key)
-            if run.thumbnail_key and (run.source_kind != "source" or source_media)
-            else None
-        ),
-        proof_image_url=storage.public_url(run.proof_image_key) if run.proof_image_key else None,
-        source_media=source_media or [],
-        author=_author_read(run.user),
-        published_event_id=run.published_event_id,
-        duration_s=run.duration_s,
-        created_at=run.created_at,
-        finished_at=run.finished_at,
-    )
-
-
-def _resolve_runs_source_media_map(
-    db: Session, runs: list[AssistRun], *, viewer: User | None
-) -> dict[uuid.UUID, list[AssistRunMediaRead]]:
-    """Batch-resolve the source media URLs and kinds of assist runs."""
-    if not runs:
-        return {}
-
-    storage = get_storage()
-    resolved: dict[uuid.UUID, list[AssistRunMediaRead]] = {}
-    unresolved: list[AssistRun] = []
-    for run in runs:
-        stored = _stored_source_media(run)
-        if stored:
-            resolved[run.id] = [
-                AssistRunMediaRead(
-                    url=storage.public_url(entry["key"]),
-                    kind=entry["kind"],
-                    source_index=entry.get("source_index", index),
-                )
-                for index, entry in enumerate(stored)
-            ]
-        else:
-            unresolved.append(run)
-
-    if not unresolved:
-        return resolved
-
-    source_ids = {r.source_id for r in unresolved if r.source_id is not None}
-    sources_by_id: dict[uuid.UUID, Source] = {}
-    if source_ids:
-        sources_by_id = {
-            source.id: source
-            for source in db.query(Source)
-            .options(joinedload(Source.media))
-            .filter(
-                Source.id.in_(source_ids),
-                visible_source_predicate(viewer, allow_removed_for_owner=True),
-            )
-        }
-
-    event_ids = {
-        r.published_event_id
-        for r in unresolved
-        if r.published_event_id is not None and r.source_id not in sources_by_id
-    }
-    sources_by_event: dict[uuid.UUID, Source] = {}
-    if event_ids:
-        is_admin = bool(viewer is not None and viewer.is_admin)
-        for link in (
-            db.query(EventSource)
-            .options(joinedload(EventSource.source).joinedload(Source.media))
-            .filter(EventSource.event_id.in_(event_ids))
-            .order_by(EventSource.event_id, *event_source_order())
-            .all()
-        ):
-            if link.event_id in sources_by_event or link.source is None:
-                continue
-            cand = link.source
-            if is_admin or (cand.deleted_at is None and cand.hidden_at is None):
-                sources_by_event[link.event_id] = cand
-
-    for run in unresolved:
-        src = sources_by_id.get(run.source_id) if run.source_id is not None else None
-        if src is None and run.published_event_id is not None:
-            src = sources_by_event.get(run.published_event_id)
-        if src is not None and src.media is not None and src.media.kind in ("image", "video"):
-            resolved[run.id] = [AssistRunMediaRead(url=src.media.storage_url, kind=src.media.kind)]
-        else:
-            resolved[run.id] = []
-    return resolved
-
-
 def _to_run_read(db: Session, run: AssistRun, *, viewer: User | None) -> AssistRunRead:
     search_area: AssistSearchArea | None = None
     if run.search_area is not None:
@@ -1304,9 +1161,9 @@ def _to_run_read(db: Session, run: AssistRun, *, viewer: User | None) -> AssistR
     can_cancel = bool(
         viewer is not None and run.status in _ACTIVE_STATUSES and viewer.id == run.user_id
     )
-    source_media = _resolve_runs_source_media_map(db, [run], viewer=viewer).get(run.id)
+    [item] = build_run_list(db, [run], viewer=viewer)
     return AssistRunRead(
-        **_to_list_item(run, source_media=source_media).model_dump(),
+        **item.model_dump(),
         stage=run.stage,
         stage_detail=run.stage_detail,
         progress=run.progress,
@@ -1338,7 +1195,7 @@ def create_run(
 ) -> AssistRunRead:
     if not is_configured():
         raise AssistNotConfiguredError("Geolocation assist is not configured on this instance.")
-    if not _user_can_use_assist(user):
+    if not user_can_use_assist(user):
         raise AssistAccessDeniedError("Geolocation assist is restricted on this instance.")
     _validate_mode_inputs(payload)
     if payload.additional_upload_ids and (
@@ -1487,7 +1344,7 @@ def detect_shots(
     """Detect shots in a staged video upload or Vidit source via the assist provider."""
     if not is_configured():
         raise AssistNotConfiguredError("Geolocation assist is not configured on this instance.")
-    if not _user_can_use_assist(user):
+    if not user_can_use_assist(user):
         raise AssistAccessDeniedError("Geolocation assist is restricted on this instance.")
 
     now = datetime.now(UTC)
@@ -2161,13 +2018,6 @@ def list_runs(
     return build_run_list(db, rows, viewer=viewer)
 
 
-def build_run_list(
-    db: Session, rows: list[AssistRun], *, viewer: User | None
-) -> list[AssistRunListItem]:
-    media_map = _resolve_runs_source_media_map(db, rows, viewer=viewer)
-    return [_to_list_item(row, source_media=media_map.get(row.id)) for row in rows]
-
-
 def _cancel_running_steps(run: AssistRun, *, finished_at: datetime) -> None:
     # A local cancel stops provider syncs, so the stored snapshot would keep its running step.
     if not run.steps:
@@ -2332,7 +2182,7 @@ def admin_assist_stats(db: Session) -> AdminAssistStatsRead:
             id=row.id,
             mode=row.mode,
             status=row.status,
-            outcome=_run_outcome(row),
+            outcome=run_outcome(row),
             title=row.title,
             author_username=row.user.username if row.user is not None else "unknown",
             cost_usd=round(float(row.cost_usd), 4) if row.cost_usd is not None else None,

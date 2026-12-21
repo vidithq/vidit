@@ -49,8 +49,8 @@ export function searchSections(opts: SearchOptions): Promise<SearchSections> {
   return apiFetch<SearchSections>(`/search/sections?${searchQuery(opts, {})}`);
 }
 
-/** The path of `GET /search/dates`: the events `search` would list for the same options, counted
- *  per day on each date axis, each axis ignoring its own window. */
+/** The path of `GET /search/dates` for the matching events and assist runs.
+ *  Each date axis counts results per day, ignoring its own window. */
 export function searchDatesPath(opts: SearchOptions): string {
   return `/search/dates?${searchQuery(opts, {})}`;
 }

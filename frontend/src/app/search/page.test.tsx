@@ -123,6 +123,21 @@ const siteHit = (): SearchSiteHit => ({
   media: [],
 });
 
+const assistHit: SearchHit = {
+  type: "assist",
+  id: "run1",
+  author: { username: "ana", avatar_url: null },
+  title: "Kakhovka bridge",
+  title_highlight: "\u0002Kakhovka\u0003 bridge",
+  mode: "prove",
+  status: "succeeded",
+  outcome: "place",
+  source_kind: "link",
+  proof_image_url: "/proof.jpg",
+  is_graphic: false,
+  created_at: "2026-06-02T10:00:00Z",
+};
+
 const userHit = (): SearchUserHit => ({
   type: "user",
   id: "u2",
@@ -225,6 +240,21 @@ describe("the search page with no kind picked", () => {
     // The one count is the Filters controls', in the rail and on the phone bar.
     expect(screen.getAllByText(/result/)).toHaveLength(2);
     expect(screen.queryByRole("button", { name: "Show more" })).not.toBeInTheDocument();
+  });
+
+  it("links a matching assist to its run and its section to the full results", async () => {
+    searchSections.mockResolvedValue(sections([assistHit], { more: ["assist"] }));
+    render(<SearchPage />);
+
+    const runs = await screen.findByRole("region", { name: "Assist runs" });
+    expect(within(runs).getByRole("link", { name: "See all" })).toHaveAttribute(
+      "href",
+      "/search?q=kakhovka&type=assist",
+    );
+    expect(rowOf("/assist/run1").querySelector("mark")).toHaveTextContent("Kakhovka");
+    expect(within(runs).getByRole("link", { name: "ana" })).toHaveAttribute("href", "/profile/ana");
+    expect(runs).toHaveTextContent("Verified");
+    expect(runs.querySelector("img")).toHaveAttribute("src", "/proof.jpg");
   });
 
   it("leads each kind that holds more to its own list through See all", async () => {
@@ -336,6 +366,29 @@ describe("the search page's URL", () => {
 });
 
 describe("the Show field", () => {
+  it("browses the profile’s assist runs and keeps browsing when the author is cleared", async () => {
+    navState.search = "type=assist&author=ana";
+    search.mockResolvedValue(response({ hits: [assistHit], query: "" }));
+    render(<SearchPage />);
+
+    await waitFor(() => expect(linkTo("/assist/run1")).toBeInTheDocument());
+    expect(search).toHaveBeenLastCalledWith(
+      expect.objectContaining({ q: "", types: ["assist"], author: "ana" }),
+    );
+    expect(reads.paths).toContain("/search/dates?q=&type=assist&author=ana");
+    expect(line("Media")).toBeInTheDocument();
+    expect(line("Tags")).not.toBeInTheDocument();
+    expect(within(rail()).getByRole("button", { name: "Remove Assist runs" })).toBeVisible();
+
+    fireEvent.click(within(rail()).getByRole("button", { name: "Remove ana" }));
+    await waitFor(() =>
+      expect(search).toHaveBeenLastCalledWith(
+        expect.objectContaining({ q: "", types: ["assist"], author: "" }),
+      ),
+    );
+  });
+
+
   it("offers every kind, without counts", async () => {
     searchSections.mockResolvedValue(sections([eventHit()]));
     render(<SearchPage />);
@@ -348,6 +401,7 @@ describe("the Show field", () => {
       "Sites",
       "Cases",
       "Sources",
+      "Assist runs",
       "Analysts",
     ]);
   });

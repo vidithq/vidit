@@ -560,7 +560,7 @@ The feed shows activity from all analysts by default and interleaves geolocation
 
 ### Public profile
 
-[`/profile/{username}`](../frontend/src/app/profile/[username]/page.tsx) presents the analyst portfolio without a right rail (`Avatar` + handle H1, `LinkedAccounts` icons below the metadata line, optional owner drafts queue, coverage map, insights, cases, sources, recent submissions). Header actions follow the unified record order: `Follow` (visitors), `Edit` (owner), `<ShareControl>`, and `Sign out` (owner). Follower and following counts open one shared dialog with `<SegmentedControl>`. Insights (`SourceHostBar`, `ActivityHeatmap`, `StatTile` in `components/profile/`) count only live `geolocated` and `draft` work by month. Edit mode edits only bio, header, and linked accounts with **Save** pinned top right.
+[`/profile/{username}`](../frontend/src/app/profile/[username]/page.tsx) presents the analyst portfolio without a right rail (`Avatar` + handle H1, `LinkedAccounts` icons below the metadata line, optional owner drafts queue, coverage map, insights, cases, sources, recent submissions, assist runs). The profile shows the first five public assist runs the viewer can read. **See all** opens the same search by author, newest first. Header actions follow the unified record order: `Follow` (visitors), `Edit` (owner), `<ShareControl>`, and `Sign out` (owner). Follower and following counts open one shared dialog with `<SegmentedControl>`. Insights (`SourceHostBar`, `ActivityHeatmap`, `StatTile` in `components/profile/`) count only live `geolocated` and `draft` work by month. Edit mode edits only bio, header, and linked accounts with **Save** pinned top right.
 
 ### Cases
 
@@ -576,7 +576,7 @@ A case groups one analyst's `geolocated` and `draft` events ordered by date alon
 
 ### Search
 
-[`/search`](../frontend/src/app/search/page.tsx) replaces the page title with the query input, syncs `q`, `type`, `status`, `source_status`, and other filters in URL params, fetches `GET /search/sections` (top 5 per kind in fixed order without section counts) when multiple kinds or none are active, `GET /search` for single-kind cursor paging, and `GET /search/dates` for timeline histograms. Exact handle matches rank first, deselected event filters clear automatically, and the **Source status** filter (`draft` or `published`, included by default with both when unset) appears in the `Source` group whenever sources are in scope.
+[`/search`](../frontend/src/app/search/page.tsx) replaces the page title with the query input, syncs `q`, `type`, `status`, `source_status`, and other filters in URL params, fetches `GET /search/sections` (top 5 per kind in fixed order without section counts) when multiple kinds or none are active, `GET /search` for single-kind cursor paging, and `GET /search/dates` for timeline histograms. Search matches public assist runs by title, source URL or author handle. **Show** lets readers browse **Assist runs** without a query and filter them by **Author**, **Media** and **Added**. Exact handle matches rank first, deselected event filters clear automatically, and the **Source status** filter (`draft` or `published`, included by default with both when unset) appears in the `Source` group whenever sources are in scope.
 
 ### Share cards
 

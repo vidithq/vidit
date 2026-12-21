@@ -2,10 +2,8 @@
 
 import { useState } from "react";
 import { useParams } from "next/navigation";
-import { useAssistConfig } from "@/contexts/AssistConfigContext";
 import { useAuth } from "@/contexts/AuthContext";
 import { useApiResource } from "@/hooks/useApiResource";
-import { assistRunsPath, type AssistRunListItem } from "@/lib/assist";
 import { eventListPath } from "@/lib/eventMeta";
 import { profileHref } from "@/lib/routes";
 import { userPath, type PublicProfile } from "@/lib/users";
@@ -35,7 +33,6 @@ import { useDraftsCount } from "@/contexts/DraftsContext";
 export default function ProfilePage() {
   const params = useParams();
   const { user: currentUser, loading: authLoading, refresh } = useAuth();
-  const { enabled: assistEnabled } = useAssistConfig();
 
   // Public read surface (`GET /users/{username}` is anonymous); only owner affordances gate on `currentUser`.
   const username = typeof params.username === "string" ? params.username : "";
@@ -51,10 +48,6 @@ export default function ProfilePage() {
       : null
   );
   const submissions = submissionsData ?? [];
-  // The analyst's geolocation assist runs; skipped unless assist is enabled for the viewer; error deliberately unread.
-  const { data: assistRuns } = useApiResource<AssistRunListItem[]>(
-    assistEnabled && username ? assistRunsPath({ author: username, limit: 5 }) : null,
-  );
   // Shared with the sidebar dot; owner-scoped server-side, so it is the signed-in user's count (gated to the own-profile render).
   const { count: draftCount } = useDraftsCount();
 
@@ -91,8 +84,8 @@ export default function ProfilePage() {
 
   // Portfolio order: identity block (`ProfileIdentity`, linked-account icons included) and header
   // actions (`ProfileActions`, with Follow for visitors, Edit for the owner, Share for everyone,
-  // and Sign out for the owner), then the coverage map, Insights, cases, sources, and recent
-  // submissions.
+  // and Sign out for the owner), then the coverage map, Insights, cases, sources, recent
+  // submissions and assist runs.
   // The detections entry is the exception: pending work, so it stays above the fold on the owner's profile.
   // Editing collapses the page to the form alone, with Cancel and Save pinned in the sticky actions.
   // `wide` without a rail: the map, the charts and the lists fill the column the rail pages take.
@@ -148,9 +141,7 @@ export default function ProfilePage() {
             isOwn={isOwn}
           />
 
-          {assistEnabled && assistRuns && assistRuns.length > 0 && (
-            <AssistRuns profile={profile} runs={assistRuns} />
-          )}
+          <AssistRuns username={profile.username} />
         </>
       )}
     </PageShell>

@@ -93,10 +93,9 @@ function pageHref(q: string, filters: FilterState): string {
   return query ? `/search?${query}` : "/search";
 }
 
-/** Whether the filters alone make a search: `source` browses cleanly even with an empty query,
- *  and any active filter or event status triggers a browse. */
+/** Sources and assist runs can be browsed with just their Show option selected. */
 const filtersSearch = (filters: FilterState): boolean =>
-  splitShow(filters.show).kinds.includes("source") ||
+  filters.show.some((kind) => kind === "source" || kind === "assist") ||
   anyActive("search", { ...filters, show: splitShow(filters.show).statuses });
 
 /** The hits with the profile the query names exactly moved to the front, so it leads its kind. */
@@ -177,7 +176,11 @@ function SearchPageBody() {
 
   const { timelines } = useTimelines(
     offeredDates("search", committed.filters.show).length
-      ? searchDatesPath({ q: committedQuery, types: ["event"], ...committed.filters })
+      ? searchDatesPath({
+          q: committedQuery,
+          types: searchTypes(committed.filters.show).filter((t) => t === "event" || t === "assist"),
+          ...committed.filters,
+        })
       : null,
   );
   const panel: FilterPanelProps = { ...filterPanel, timelines };
