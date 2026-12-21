@@ -40,7 +40,7 @@ import {
   EMPTY_FILTERS,
   FILTER_STATUSES,
   anyActive,
-  datesOffered,
+  offeredDates,
   scopeState,
   splitShow,
   type FilterState,
@@ -176,7 +176,7 @@ function SearchPageBody() {
   const activeError = searchKey !== null && settledKey === searchKey ? error : null;
 
   const { timelines } = useTimelines(
-    datesOffered("search", committed.filters.show)
+    offeredDates("search", committed.filters.show).length
       ? searchDatesPath({ q: committedQuery, types: ["event"], ...committed.filters })
       : null,
   );

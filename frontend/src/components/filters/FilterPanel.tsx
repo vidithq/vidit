@@ -24,11 +24,10 @@ import { TimelineScrubber } from "./TimelineScrubber";
 import { useOpenGroups, usePanelOpen } from "@/hooks/useFilterPanelState";
 import {
   DATE_DIMENSIONS,
-  DATE_KEYS,
   DIMENSIONS,
   FILTER_GROUPS,
   anyActive,
-  datesOffered,
+  offeredDates,
   offeredDimensions,
   type DateKey,
   type DimensionKey,
@@ -191,7 +190,7 @@ function Group({
       {open ? (
         <div id={bodyId}>
           {group.dates &&
-            DATE_KEYS.map((key) => (
+            offeredDates(surface, state.show).map((key) => (
               <Timeline
                 key={key}
                 dateKey={key}
@@ -233,11 +232,11 @@ export function FilterPanel(props: FilterPanelProps) {
   const { surface, state, onClear } = props;
   const [openGroups, toggleGroup] = useOpenGroups();
   const offered = offeredDimensions(surface, state.show);
-  const dates = datesOffered(surface, state.show);
+  const dates = offeredDates(surface, state.show);
   const groups = FILTER_GROUPS.map((g) => ({
     ...g,
     dimensions: g.dimensions.filter((d) => offered.includes(d)),
-  })).filter((g) => g.dimensions.length > 0 || (g.dates && dates));
+  })).filter((g) => g.dimensions.length > 0 || (g.dates && dates.length > 0));
   return (
     <div className="space-y-4">
       {groups.map((group) => (

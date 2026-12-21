@@ -204,35 +204,24 @@ export function analystItem(analyst: AnalystRef): ItemData {
 /** A public geolocation assist run: thumbnail, mode, date, duration, and status pill. */
 export function assistRunItem(
   run: AssistRunListItem,
-  options?: { showAuthor?: boolean },
+  options?: { showAuthor?: boolean; isGraphic?: boolean },
 ): ItemData {
   const badge = assistStatusBadge(run.status, run.outcome, run.mode);
   const duration = formatAssistDuration(run.duration_s);
   const extra: string[] = [ASSIST_MODE_LABELS[run.mode]];
   if (duration) extra.push(duration);
-  const lead = run.source_media?.[0] ?? null;
-  const mediaFile =
-    lead?.kind === "video"
-      ? { storage_url: lead.url, kind: "video" as const, role: "source" as const }
-      : run.thumbnail_url
-        ? {
-            storage_url: run.thumbnail_url,
-            kind: "image" as const,
-            role: "source" as const,
-            hasDerivatives: false,
-          }
-        : lead
-          ? {
-              storage_url: lead.url,
-              kind: lead.kind,
-              role: "source" as const,
-              hasDerivatives: false,
-            }
-          : null;
+  const image = run.thumbnail_url ?? run.source_media?.find((m) => m.kind === "image")?.url;
+  const still = image ?? run.proof_image_url;
+  const clip = run.source_media?.find((m) => m.kind === "video");
+  const mediaFile: DisplayMedia | null = still
+    ? { storage_url: still, kind: "image", role: image ? "source" : "proof", hasDerivatives: false }
+    : clip
+      ? { storage_url: clip.url, kind: "video", role: "source" }
+      : null;
   return {
     kind: "assist",
     title: assistRunDisplayTitle(run),
-    media: mediaFile ? { file: mediaFile } : undefined,
+    media: mediaFile ? { file: mediaFile, isGraphic: options?.isGraphic } : undefined,
     date: formatDate(run.created_at),
     analyst: options?.showAuthor ? { author: run.author } : null,
     extra,

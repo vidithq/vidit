@@ -1,8 +1,7 @@
 """The card-thumbnail pick, in one home.
 
-Each event card shows the file of its first source that has one and is not withheld (in source
-order), else the first proof image (archive-imported and bot-created detections often carry only a proof
-image).
+Event cards use the first visible source file by default. Feed cards and case mosaics prefer
+a source image, then a proof image, then the first visible clip.
 
 Both halves live here so a surface cannot load one set of rows and pick from another:
 :func:`thumbnail_loads` is the eager-load option set, :func:`pick_thumbnail` the pick. The
@@ -18,6 +17,7 @@ from app.models.event import Event
 from app.models.media import Media
 from app.models.source import EventSource, Source
 from app.schemas.media import MediaRead
+from app.services.sanitize import extract_image_srcs
 
 
 def thumbnail_loads() -> tuple[_AbstractLoad, ...]:
@@ -38,24 +38,25 @@ def has_thumbnail() -> ColumnElement[bool]:
     )
 
 
-def thumbnail_candidates(geo: Event) -> list[Media]:
-    """The files a card may show, best first: the files of the sources that are not withheld in
-    source order, then proof images."""
-    files = [
-        es.source.media
-        for es in geo.event_sources
-        if es.source.media is not None and es.source.hidden_at is None
-    ]
-    return files + [m for m in geo.media if m.kind == "image"]
+def pick_thumbnail(geo: Event, *, prefer_image: bool = False) -> Media | None:
+    """Feed cards and case mosaics prefer a still image to a clip they never play."""
+    video = None
+    for link in geo.event_sources:
+        source = link.source
+        if source.hidden_at is not None or source.media is None:
+            continue
+        if not prefer_image or source.media.kind == "image":
+            return source.media
+        if video is None:
+            video = source.media
+    images = {m.storage_url: m for m in geo.media if m.kind == "image"}
+    if images and geo.proof:
+        # Past versions keep their files on the same event. Follow the live proof in order.
+        return next((images[src] for src in extract_image_srcs(geo.proof) if src in images), video)
+    return next(iter(images.values()), video)
 
 
-def pick_thumbnail(geo: Event) -> Media | None:
-    """First source file, else first proof image, else None."""
-    candidates = thumbnail_candidates(geo)
-    return candidates[0] if candidates else None
-
-
-def thumbnail_media(geo: Event) -> MediaRead | None:
+def thumbnail_media(geo: Event, *, prefer_image: bool = False) -> MediaRead | None:
     """The card thumbnail as its wire shape, or None."""
-    row = pick_thumbnail(geo)
+    row = pick_thumbnail(geo, prefer_image=prefer_image)
     return MediaRead.model_validate(row) if row is not None else None

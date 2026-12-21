@@ -2,11 +2,12 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { components } from "@/lib/api-types";
+import type { FeedItem } from "@/lib/feed";
 import type { ReadableError } from "@/lib/errors";
 import { navState, replace } from "@/test/navigationStub";
 import { stubIntersectionObserver } from "@/test/observersStub";
 
-type FeedItem = components["schemas"]["FeedItemRead"];
+type FeedEvent = components["schemas"]["FeedItemRead"];
 
 vi.mock("next/navigation", () => import("@/test/navigationStub"));
 
@@ -72,8 +73,9 @@ import { histogram, seedOpenFilterGroups, sheetButton } from "@/test/filters";
 const ANA = { id: "u1", username: "ana", avatar_url: null };
 const BOB = { id: "u2", username: "bob", avatar_url: null };
 
-function item(extra: Partial<FeedItem>): FeedItem {
+function item(extra: Partial<FeedEvent>): FeedEvent {
   return {
+    type: "event",
     id: "e1",
     title: "Strike on a depot",
     coords: null,
@@ -89,6 +91,22 @@ function item(extra: Partial<FeedItem>): FeedItem {
     ...extra,
   };
 }
+
+const RUN: components["schemas"]["FeedAssistRead"] = {
+  type: "assist",
+  is_graphic: false,
+  id: "run1",
+  author: BOB,
+  title: "Verify the bridge",
+  mode: "prove",
+  status: "succeeded",
+  outcome: "place",
+  source_kind: "upload",
+  source_media: [{ kind: "video", url: "/clip.mp4" }],
+  proof_image_url: "/proof.jpg",
+  created_at: "2026-06-02T10:00:00Z",
+  feed_at: "2026-06-02T10:00:00Z",
+};
 
 const lastPath = () => walk.paths[walk.paths.length - 1];
 
@@ -148,21 +166,81 @@ describe("FeedPage", () => {
     expect(screen.getByRole("link", { name: "bob" })).toHaveAttribute("href", "/profile/bob");
   });
 
-  it("starts on Following and walks everyone's activity once the switch is off", () => {
+  it("links an assist to the run with its author, mode and result, and previews its proof", () => {
+    walk.items = [RUN, item({})];
+    render(<FeedPage />);
+
+    const [run] = screen.getAllByRole("article");
+    expect(within(run).getByRole("link", { name: RUN.title! })).toHaveAttribute("href", "/assist/run1");
+    expect(within(run).getByRole("link", { name: "bob" })).toHaveAttribute("href", "/profile/bob");
+    expect(run).toHaveTextContent("Verified");
+    expect(run).toHaveTextContent("Build proof");
+    expect(run).toHaveTextContent("2 Jun 2026");
+    expect(run.querySelector("img")).toHaveAttribute("src", "/proof.jpg");
+    expect(run.querySelector("img")).toHaveClass("object-contain");
+    expect(run.querySelector("video")).toBeNull();
+  });
+
+  it("keeps a graphic assist preview behind the same gate as an event", () => {
+    walk.items = [{ ...RUN, is_graphic: true }];
+    render(<FeedPage />);
+    expect(screen.getByRole("button", { name: /Show graphic content/ })).toBeInTheDocument();
+  });
+
+  it("prefers a source still and seeks a frame when a clip is the only preview", () => {
+    walk.items = [
+      { ...RUN, thumbnail_url: "/thumb.jpg" },
+      { ...RUN, id: "run2", proof_image_url: null },
+    ];
+    render(<FeedPage />);
+    const [still, clip] = screen.getAllByRole("article");
+    expect(still.querySelector("img")).toHaveAttribute("src", "/thumb.jpg");
+    const video = clip.querySelector("video")!;
+    expect(video).toHaveAttribute("src", "/clip.mp4#t=0.1");
+    Object.defineProperty(video, "duration", { value: 0.6 });
+    fireEvent.loadedMetadata(video);
+    expect(video.currentTime).toBeCloseTo(0.3);
+    expect(video.paused).toBe(true);
+  });
+
+  it("restores assist-only filters, drops event fields and supports a mixed pick", () => {
+    navState.search = "scope=all&type=assist&submitted_from=2026-05-01&tag=airstrike";
+    walk.items = [RUN];
+    render(<FeedPage />);
+    expect(lastPath()).toBe("/feed?scope=all&type=assist&submitted_from=2026-05-01");
+    expect(screen.queryByRole("button", { name: "Export" })).toBeNull();
+    expect(within(rail()).queryByText("Event date")).toBeNull();
+    expect(within(rail()).getByText("Added")).toBeInTheDocument();
+
+    pick("Show", "Draft");
+    expect(lastPath()).toBe(
+      "/feed?scope=all&type=event&type=assist&status=draft&submitted_from=2026-05-01",
+    );
+    expect(screen.getByRole("button", { name: "Export" })).toBeInTheDocument();
+    fireEvent.click(within(rail()).getByRole("button", { name: "Remove Assist runs" }));
+    expect(lastPath()).toBe("/feed?scope=all&status=draft&submitted_from=2026-05-01");
+  });
+
+  it("starts with all activity and keeps Following in the URL only when selected", () => {
     walk.items = [item({})];
     render(<FeedPage />);
-    expect(lastPath()).toBe("/feed?scope=following");
     const following = within(rail()).getByRole("switch", { name: "Following" });
-    expect(following).toBeChecked();
-
-    fireEvent.click(following);
-
     expect(lastPath()).toBe("/feed?scope=all");
     expect(following).not.toBeChecked();
-    expect(replace).toHaveBeenLastCalledWith("/feed?scope=all", { scroll: false });
+
+    fireEvent.click(following);
+    expect(lastPath()).toBe("/feed?scope=following");
+    expect(following).toBeChecked();
+    expect(replace).toHaveBeenLastCalledWith("/feed?scope=following", { scroll: false });
+
+    fireEvent.click(following);
+    expect(lastPath()).toBe("/feed?scope=all");
+    expect(following).not.toBeChecked();
+    expect(replace).toHaveBeenLastCalledWith("/feed", { scroll: false });
   });
 
   it("offers All to an analyst who follows nobody", () => {
+    navState.search = "scope=following";
     render(<FeedPage />);
 
     expect(screen.getByText("You follow no analysts yet")).toBeInTheDocument();
@@ -171,6 +249,7 @@ describe("FeedPage", () => {
   });
 
   it("says nothing matched when the analysts followed have posted nothing", () => {
+    navState.search = "scope=following";
     profile.following_count = 3;
     render(<FeedPage />);
 
@@ -272,17 +351,17 @@ describe("FeedPage", () => {
   it("lists every kind with no Show pick, and narrows to the chosen statuses, Draft included", () => {
     walk.items = [item({})];
     render(<FeedPage />);
-    expect(lastPath()).toBe("/feed?scope=following");
+    expect(lastPath()).toBe("/feed?scope=all");
 
     pick("Show", "Draft");
-    expect(lastPath()).toBe("/feed?scope=following&status=draft");
+    expect(lastPath()).toBe("/feed?scope=all&status=draft");
     expect(within(rail()).getByRole("button", { name: "Remove Draft" })).toBeInTheDocument();
 
     pick("Show", "Geolocated");
-    expect(lastPath()).toBe("/feed?scope=following&status=draft&status=geolocated");
+    expect(lastPath()).toBe("/feed?scope=all&status=draft&status=geolocated");
 
     fireEvent.click(within(rail()).getByRole("button", { name: "Remove Draft" }));
-    expect(lastPath()).toBe("/feed?scope=following&status=geolocated");
+    expect(lastPath()).toBe("/feed?scope=all&status=geolocated");
   });
 
   it("narrows the walk from the rail with every dimension the feed serves", () => {
@@ -294,7 +373,7 @@ describe("FeedPage", () => {
     pick("Tags", "airstrike");
     pick("Media", "Video");
     expect(lastPath()).toBe(
-      "/feed?scope=following&status=geolocated&conflict=Russo-Ukrainian+war&tag=airstrike&media=video",
+      "/feed?scope=all&status=geolocated&conflict=Russo-Ukrainian+war&tag=airstrike&media=video",
     );
     expect(replace).toHaveBeenLastCalledWith(
       "/feed?status=geolocated&conflict=Russo-Ukrainian+war&tag=airstrike&media=video",
@@ -314,6 +393,7 @@ describe("FeedPage", () => {
   });
 
   it("counts the rows the filters match beside the Filters header and the phone button", () => {
+    navState.search = "scope=following";
     const header = () => within(rail()).getByRole("button", { name: "Filters" });
     walk.items = [item({})];
     dates.total = (path) => (path.includes("scope=all") ? 284 : 1);
@@ -341,9 +421,9 @@ describe("FeedPage", () => {
     fireEvent.click(sheetButton());
     const sheet = screen.getByRole("dialog", { name: "Filters" });
     fireEvent.click(within(sheet).getByRole("switch", { name: "Following" }));
-    expect(lastPath()).toBe("/feed?scope=all");
+    expect(lastPath()).toBe("/feed?scope=following");
     fireEvent.click(within(sheet).getByRole("switch", { name: "Approved only" }));
-    expect(lastPath()).toBe("/feed?scope=all&approved=true");
+    expect(lastPath()).toBe("/feed?scope=following&approved=true");
 
     fireEvent.click(within(sheet).getByRole("button", { name: "Clear all" }));
     expect(lastPath()).toBe("/feed?scope=all");
@@ -367,6 +447,7 @@ describe("FeedPage", () => {
   });
 
   it("says nothing matched the filters instead of the follow prompts", () => {
+    navState.search = "scope=following";
     profile.following_count = 0;
     render(<FeedPage />);
     pick("Show", "Geolocated");

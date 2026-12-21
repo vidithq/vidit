@@ -363,7 +363,11 @@ def search_dates(
     terms = _event_terms(db, query.strip())
     return date_histogram(
         lambda window: _matching(
-            db.query(Event.id), _searchable_events(), terms=terms, catalog=False, filters=window
+            db.query(Event.occurred_date, Event.created_at),
+            _searchable_events(),
+            terms=terms,
+            catalog=False,
+            filters=window,
         ),
         filters,
     )

@@ -15,8 +15,10 @@ import pytest
 from sqlalchemy import event, text
 from sqlalchemy.exc import IntegrityError
 
+from app.config import settings
 from app.core.constants import MAX_PAGE_SIZE
 from app.database import engine
+from app.models.assist_run import AssistRun
 from app.models.event import (
     STATUS_CLOSED,
     STATUS_DRAFT,
@@ -179,10 +181,10 @@ def test_feed_requires_auth():
     assert response.status_code == 401
 
 
-def test_feed_empty_when_no_follows(db, make_user):
+def test_following_feed_empty_when_no_follows(db, make_user):
     me = make_user("me")
 
-    response = client.get("/api/v1/feed", headers=login_as(client, me))
+    response = client.get("/api/v1/feed?scope=following", headers=login_as(client, me))
     assert response.status_code == 200
     assert response.json() == []
     assert "Link" not in response.headers
@@ -216,7 +218,7 @@ def test_feed_following_carries_events_and_detections_credited(db, make_user):
     db.add(Follow(follower_id=viewer.id, followed_id=analyst.id))
     db.commit()
 
-    response = client.get("/api/v1/feed", headers=login_as(client, viewer))
+    response = client.get("/api/v1/feed?scope=following", headers=login_as(client, viewer))
     assert response.status_code == 200
     items = response.json()
     assert [item["title"] for item in items] == ["Det", "Geo"]
@@ -233,7 +235,7 @@ def test_feed_following_carries_events_and_detections_credited(db, make_user):
     assert by_title["Geo"]["media"]["storage_url"].endswith("thumb.jpg")
 
 
-def test_feed_all_scope_carries_rows_of_analysts_not_followed(db, make_user):
+def test_feed_includes_unfollowed_analysts_by_default(db, make_user):
     viewer = make_user("viewer")
     stranger = make_user("stranger")
 
@@ -250,8 +252,8 @@ def test_feed_all_scope_carries_rows_of_analysts_not_followed(db, make_user):
     db.commit()
 
     headers = login_as(client, viewer)
-    assert client.get("/api/v1/feed", headers=headers).json() == []
-    response = client.get("/api/v1/feed?scope=all&limit=100", headers=headers)
+    assert client.get("/api/v1/feed?scope=following", headers=headers).json() == []
+    response = client.get("/api/v1/feed", headers=headers)
     assert response.status_code == 200
     ids = [item["id"] for item in response.json()]
     assert str(det.id) in ids and str(geo.id) in ids
@@ -304,7 +306,7 @@ def test_feed_excludes_unpublished_closed_deleted_and_hidden_rows(db, make_user)
     db.commit()
 
     headers = login_as(client, viewer)
-    following = client.get("/api/v1/feed", headers=headers).json()
+    following = client.get("/api/v1/feed?scope=following", headers=headers).json()
     assert {item["title"] for item in following} == {"Published", "Detection"}
 
     above_band = encode_cursor(datetime(2998, 1, 1, 0, 1, tzinfo=UTC), uuid.UUID(int=2**128 - 1))
@@ -336,7 +338,7 @@ def test_feed_cursor_walks_mixed_kinds_without_gaps_or_repeats(db, make_user):
     db.add(Follow(follower_id=viewer.id, followed_id=author.id))
     db.commit()
 
-    walked = _walk(login_as(client, viewer), "/api/v1/feed?limit=2")
+    walked = _walk(login_as(client, viewer), "/api/v1/feed?scope=following&limit=2")
     ids = [item["id"] for item in walked]
     assert len(ids) == len(set(ids)), "a row was served twice"
     assert set(ids) == {str(row.id) for row in rows}
@@ -370,14 +372,17 @@ def test_feed_carries_detections_by_default_and_status_narrows_them(db, make_use
     headers = login_as(client, viewer)
 
     def titles(query: str) -> set[str]:
-        return {item["title"] for item in _walk(headers, f"/api/v1/feed?limit=2&{query}")}
+        return {
+            item["title"]
+            for item in _walk(headers, f"/api/v1/feed?scope=following&limit=2&{query}")
+        }
 
     assert titles("") == {"Geo", "Detection"}
     assert titles("status=draft") == {"Detection"}
     assert titles("status=geolocated") == {"Geo"}
     assert titles("status=geolocated&status=draft") == {"Geo", "Detection"}
 
-    first = client.get("/api/v1/feed?status=draft", headers=headers).json()
+    first = client.get("/api/v1/feed?scope=following&status=draft", headers=headers).json()
     assert first[0]["status"] == STATUS_DRAFT
     assert first[0]["owner"]["username"] == analyst.username
     assert first[0]["feed_at"].startswith("2997-01-01T00:00:01")
@@ -391,7 +396,7 @@ def test_feed_carries_detections_by_default_and_status_narrows_them(db, make_use
 
 @pytest.mark.parametrize("scope", ["following", "all"])
 @pytest.mark.parametrize("paged", [False, True], ids=["first page", "cursor page"])
-def test_feed_page_query_reads_its_index(db, scope, paged):
+def test_feed_page_query_reads_its_index(db, scope, paged, make_user):
     """The page query's ORDER BY matches ``ix_events_timeline_at_id`` exactly. Sorting is
     priced out, so a drifted expression shows as a plan without the index."""
     captured: list[str] = []
@@ -405,7 +410,7 @@ def test_feed_page_query_reads_its_index(db, scope, paged):
     try:
         social_service.get_feed(
             db,
-            user_id=uuid.uuid4(),
+            viewer=make_user("reader"),
             scope=scope,
             size=10,
             filters=EventFilters(),
@@ -431,11 +436,11 @@ def test_feed_caps_limit_and_rejects_garbage(db, make_user):
     db.commit()
     headers = login_as(client, viewer)
 
-    default = client.get("/api/v1/feed", headers=headers)
+    default = client.get("/api/v1/feed?scope=following", headers=headers)
     assert len(default.json()) == 10
     assert "Link" in default.headers
 
-    capped = client.get("/api/v1/feed?limit=500", headers=headers)
+    capped = client.get("/api/v1/feed?scope=following&limit=500", headers=headers)
     assert capped.status_code == 200
     assert len(capped.json()) == MAX_PAGE_SIZE
     assert "Link" in capped.headers
@@ -482,7 +487,10 @@ def test_feed_filters_by_status_conflict_capture_device_role_and_tag(db, conflic
     headers = login_as(client, viewer)
 
     def titles(query: str) -> set[str]:
-        return {item["title"] for item in _walk(headers, f"/api/v1/feed?limit=1&{query}")}
+        return {
+            item["title"]
+            for item in _walk(headers, f"/api/v1/feed?scope=following&limit=1&{query}")
+        }
 
     assert titles("status=geolocated") == {"Tagged geo", "Plain geo"}
     assert titles("status=draft") == {"Tagged det", "Plain det"}
@@ -545,7 +553,10 @@ def test_feed_takes_the_filter_set_of_get_events(db, make_user):
 
     def titles(**params: str) -> set[str]:
         query = "&".join(f"{key}={value}" for key, value in params.items())
-        return {item["title"] for item in _walk(headers, f"/api/v1/feed?limit=2&{query}")}
+        return {
+            item["title"]
+            for item in _walk(headers, f"/api/v1/feed?scope=following&limit=2&{query}")
+        }
 
     every = {"Old geo", "New geo", "Shared geo"}
     assert titles() == every
@@ -592,38 +603,166 @@ def test_feed_dates_count_the_walked_rows_per_day(db, make_user):
     db.commit()
     headers = login_as(client, viewer)
 
-    everything = _feed_dates(headers)
+    everything = _feed_dates(headers, scope="following")
     assert everything == {
         "occurred_date": days(("2024-01-10", 2), ("2024-03-05", 1)),
         "submitted": days(("2024-01-11", 1), ("2024-02-01", 2), ("2024-03-06", 1)),
         "total": 4,
     }
 
-    by_occurrence = _feed_dates(headers, occurred_date_from="2024-03-01")
+    by_occurrence = _feed_dates(headers, scope="following", occurred_date_from="2024-03-01")
     assert by_occurrence["occurred_date"] == everything["occurred_date"]
     assert by_occurrence["submitted"] == days(("2024-03-06", 1))
     assert by_occurrence["total"] == 1
 
-    by_submission = _feed_dates(headers, submitted_from="2024-02-01")
+    by_submission = _feed_dates(headers, scope="following", submitted_from="2024-02-01")
     assert by_submission["submitted"] == everything["submitted"]
     assert by_submission["occurred_date"] == days(("2024-01-10", 1), ("2024-03-05", 1))
     assert by_submission["total"] == 3
 
-    assert _feed_dates(headers, capture_device="drone") == {
+    assert _feed_dates(headers, scope="following", capture_device="drone") == {
         "occurred_date": days(("2024-01-10", 1)),
         "submitted": days(("2024-01-11", 1)),
         "total": 1,
     }
-    assert _feed_dates(headers, status="draft") == {
+    assert _feed_dates(headers, scope="following", status="draft") == {
         "occurred_date": days(("2024-03-05", 1)),
         "submitted": days(("2024-03-06", 1)),
         "total": 1,
     }
-    assert _feed_dates(headers, scope="all", author=stranger.username) == {
+    assert _feed_dates(headers, author=stranger.username) == {
         "occurred_date": days(("2024-01-10", 1)),
         "submitted": days(("2024-01-11", 1)),
         "total": 1,
     }
+
+
+def test_feed_walks_assists_and_events_with_one_cursor_and_tally(db, make_user, monkeypatch):
+    viewer, author, other = (make_user(name) for name in ("viewer", "author", "other"))
+    at = datetime(2026, 6, 3, 23, 45, tzinfo=UTC)
+    event = make_event(db, author=author, at=at, occurred_date=date(2026, 5, 1))
+    event.created_at = at
+    run = AssistRun(
+        user_id=author.id,
+        mode="geolocate",
+        status="succeeded",
+        outcome="place",
+        source_kind="upload",
+        source_media=[{"key": "assist/clip.mp4", "kind": "video"}],
+        proof_image_key="assist/proof.jpg",
+        created_at=at,
+        context="Detailed notes",
+    )
+    pending = AssistRun(
+        user_id=author.id,
+        mode="prove",
+        status="running",
+        source_kind="upload",
+        created_at=datetime(2026, 6, 4, tzinfo=UTC),
+    )
+    db.add_all(
+        [
+            Follow(follower_id=viewer.id, followed_id=author.id),
+            run,
+            pending,
+            AssistRun(user_id=author.id, mode="prove", source_kind="link", hidden_at=at),
+            AssistRun(user_id=other.id, mode="prove", source_kind="link"),
+        ]
+    )
+    db.commit()
+    headers = login_as(client, viewer)
+
+    def walk(query=""):
+        return _walk(headers, f"/api/v1/feed?scope=following&limit=1&{query}")
+
+    items = walk()
+    assert [row["id"] for row in items] == [
+        str(pending.id),
+        *sorted([str(event.id), str(run.id)], reverse=True),
+    ]
+    assert items[0]["type"] == "assist"
+    assert items[0]["author"]["username"] == author.username
+    assert items[0]["feed_at"] == items[0]["created_at"]
+    assert _feed_dates(headers, scope="following") == {
+        "occurred_date": days(("2026-05-01", 1)),
+        "submitted": days(("2026-06-03", 2), ("2026-06-04", 1)),
+        "total": 3,
+    }
+    assert len(walk("type=assist")) == 2
+    assert len(walk("type=event&type=assist&status=draft")) == 2
+    assert len(walk("status=geolocated")) == 1
+    assert len(walk("occurred_date_from=2026-05-01")) == 1
+    assert len(_walk(headers, f"/api/v1/feed?author={other.username.upper()}")) == 1
+    assert walk("type=assist&approved=true") == []
+    assert walk("submitted_from=2026-06-04") == [items[0]]
+    assert _feed_dates(headers, scope="following", type="assist", submitted_to="2026-06-03") == {
+        "occurred_date": [],
+        "submitted": days(("2026-06-03", 1), ("2026-06-04", 1)),
+        "total": 1,
+    }
+    [video] = walk("media=video")
+    assert video["source_media"][0]["kind"] == "video"
+    assert video["proof_image_url"].endswith("/assist/proof.jpg")
+    assert "context" not in video
+    assert walk("media=image") == [video]
+    monkeypatch.setattr(settings, "geolocation_assist_allowed_usernames", other.username)
+    assert walk("type=assist") == []
+    assert _feed_dates(headers, scope="following")["total"] == 1
+
+
+def test_feed_assist_respects_the_linked_source_visibility_and_graphic_flag(db, make_user):
+    viewer, author = make_user("viewer"), make_user("author")
+    linked = make_event(db, author=author, with_media=True, is_graphic=True)
+    source = linked.sources[0]
+    db.add_all(
+        [
+            Follow(follower_id=viewer.id, followed_id=author.id),
+            AssistRun(
+                user_id=author.id,
+                mode="prove",
+                source_kind="source",
+                source_id=source.id,
+                thumbnail_key="assist/thumb.jpg",
+            ),
+        ]
+    )
+    db.commit()
+    headers = login_as(client, viewer)
+    [card] = _walk(headers, "/api/v1/feed?scope=following&type=assist&media=image")
+    assert card["is_graphic"] is True
+    assert card["thumbnail_url"].endswith("/assist/thumb.jpg")
+    source.hidden_at = datetime.now(UTC)
+    db.commit()
+    [card] = _walk(headers, "/api/v1/feed?scope=following&type=assist")
+    assert card["source_media"] == []
+    assert card["thumbnail_url"] is None
+    assert _feed_dates(headers, scope="following", type="assist", media="image")["total"] == 0
+
+
+def test_feed_prefers_source_image_then_proof_then_video(db, make_user):
+    viewer, author = make_user("viewer"), make_user("author")
+    still = make_event(db, author=author, with_media=True, proof_images=1)
+    clip = make_event(db, author=author, with_media=True, proof_images=1, is_graphic=True)
+    clip.proof = '<img src="https://example.org/live.jpg">'
+    clip.media.append(
+        Media(sha256=fake_sha256(), kind="image", storage_url="https://example.org/live.jpg")
+    )
+    only_clip = make_event(db, author=author, with_media=True)
+    for row in (clip, only_clip):
+        row.sources[0].media.kind = "video"
+    fileless = make_event(db, author=author, source_url=None, proof_images=1)
+    hidden = make_event(db, author=author, with_media=True, proof_images=1)
+    hidden.sources[0].hidden_at = datetime.now(UTC)
+    db.add(Follow(follower_id=viewer.id, followed_id=author.id))
+    db.commit()
+    rows = {r["id"]: r for r in _walk(login_as(client, viewer), "/api/v1/feed?scope=following")}
+    assert rows[str(still.id)]["media"]["role"] == "source"
+    assert rows[str(only_clip.id)]["media"]["kind"] == "video"
+    assert rows[str(clip.id)]["is_graphic"]
+    assert rows[str(clip.id)]["media"]["storage_url"] == "https://example.org/live.jpg"
+    for row in (fileless, hidden):
+        assert rows[str(row.id)]["media"]["id"] == str(row.media[0].id)
+        assert rows[str(row.id)]["media"]["role"] == "proof"
 
 
 def test_feed_dates_requires_auth():
