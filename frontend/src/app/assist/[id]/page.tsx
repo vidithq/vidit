@@ -9,11 +9,11 @@ import { useTakedown } from "@/components/admin/useTakedown";
 import { AssistProofViewer } from "@/components/assist/AssistProofViewer";
 import { AssistStepsLog } from "@/components/assist/AssistStepsLog";
 import {
+  AssistRunCandidates,
   AssistRunConstraintCard,
   AssistRunDetailsCard,
   AssistRunSourceCard,
 } from "@/components/assist/AssistSubmittedInputCard";
-import { CoordinateValue } from "@/components/records/CoordinateActions";
 import { LocationCard } from "@/components/records/LocationCard";
 import { DraftPill, RecordSubtitle } from "@/components/records/RecordBadges";
 import { useReportContent } from "@/components/report/useReportContent";
@@ -22,7 +22,7 @@ import { AuthorByline } from "@/components/ui/AuthorByline";
 import { ActionIcon, Button, buttonClasses } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { ConfirmButton } from "@/components/ui/ConfirmButton";
-import { DetailCard, DetailRow } from "@/components/ui/DetailRow";
+import { DetailRow } from "@/components/ui/DetailRow";
 import { ErrorNotice, FieldError } from "@/components/ui/ErrorNotice";
 import { MediaLightbox } from "@/components/ui/MediaLightbox";
 import { PageColumns, PageError, PageLoading, PageShell } from "@/components/ui/PageShell";
@@ -168,8 +168,7 @@ export default function AssistRunPage() {
   const durationLabel = formatAssistDuration(run.duration_s ?? liveElapsedS);
 
   const summary = run.result_summary ?? null;
-  const area = summary?.area ?? null;
-  const candidates = summary?.candidates ?? [];
+  const area = run.mode === "geolocate" && run.outcome === "area" ? summary?.area : null;
   const isAuthor = user !== null && user.username === run.author.username;
 
   const retryHref = assistHref({ fromRun: run.id });
@@ -237,7 +236,11 @@ export default function AssistRunPage() {
       {isAuthor && run.status === "succeeded" && (run.outcome === "area" || run.outcome === "none") && (
         <Link href={retryHref} className={buttonClasses("primary")}>
           <ActionIcon action="retry" />
-          {run.mode === "prove" ? "Retry with adjusted target" : "Retry with narrower area"}
+          {run.mode === "prove"
+            ? "Retry with adjusted target"
+            : area
+              ? "Retry with this area"
+              : "Try again"}
         </Link>
       )}
 
@@ -314,14 +317,21 @@ export default function AssistRunPage() {
                 <Card dense>
                   <p className="whitespace-pre-wrap text-sm leading-relaxed text-neutral-300 [overflow-wrap:anywhere]">
                     {summary?.text ||
-                      (run.outcome === "area"
-                        ? "Analysis narrowed the footage to a candidate area without confirming a single point."
+                      (area
+                        ? "This area is a starting point for the search. The exact location remains unverified."
                         : run.mode === "prove"
                           ? "Could not confirm a visual match at the target location."
-                          : "Analysis could not confirm a match in the searched area.")}
+                          : "The available evidence could not narrow the search.")}
                   </p>
+                  {summary?.next_check && (
+                    <p className="text-sm leading-relaxed text-neutral-300 [overflow-wrap:anywhere]">
+                      <span className="font-medium text-neutral-100">Next check</span> · {summary.next_check}
+                    </p>
+                  )}
                 </Card>
               </section>
+
+              <AssistRunCandidates run={run} />
 
               <AssistRunSourceCard run={run} wide />
 
@@ -332,9 +342,9 @@ export default function AssistRunPage() {
             <>
               {area && (
                 <section>
-                  <SectionEyebrow title="Narrowed area" />
+                  <SectionEyebrow title="Suggested search area" />
                   <LocationCard
-                    label="Narrowed area"
+                    label="Suggested search area"
                     map={
                       <PointMap
                         point={{ lat: area.lat, lng: area.lng }}
@@ -342,26 +352,10 @@ export default function AssistRunPage() {
                         pinPreview={false}
                       />
                     }
-                    coords={{ lat: area.lat, lng: area.lng }}
-                    rows={<DetailRow label="Radius" value={formatDistance(area.radius_m)} />}
+                    rows={
+                      <DetailRow label="Estimated radius" value={formatDistance(area.radius_m)} />
+                    }
                   />
-                </section>
-              )}
-              {candidates.length > 0 && (
-                <section>
-                  <SectionEyebrow title="Candidates considered" />
-                  <DetailCard label="Candidates considered">
-                    {candidates.map((candidate, index) => (
-                      <DetailRow
-                        key={`${candidate.lat}-${candidate.lng}-${index}`}
-                        label={candidate.label || `Candidate ${index + 1}`}
-                        align="center"
-                        wrapLabel
-                      >
-                        <CoordinateValue lat={candidate.lat} lng={candidate.lng} compact />
-                      </DetailRow>
-                    ))}
-                  </DetailCard>
                 </section>
               )}
               {!area && <AssistRunConstraintCard run={run} />}

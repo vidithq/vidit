@@ -57,8 +57,8 @@ import {
 
 const PREFILL_ZOOM = 12;
 
-function clampRadius(raw: string | number | null | undefined): number {
-  const n = typeof raw === "number" ? raw : raw ? cleanNumber(raw) : null;
+function clampRadius(raw: string | null): number {
+  const n = raw ? cleanNumber(raw) : null;
   if (n === null || !Number.isFinite(n)) return ASSIST_RADIUS_DEFAULT_M;
   const clamped = Math.min(ASSIST_RADIUS_MAX_M, Math.max(ASSIST_RADIUS_MIN_M, n));
   return Math.round(clamped / 250) * 250;
@@ -106,6 +106,7 @@ function AssistWorkspace() {
   const [lat, setLat] = useState(prefillPair?.lat ?? "");
   const [lng, setLng] = useState(prefillPair?.lng ?? "");
   const [radiusM, setRadiusM] = useState(() => clampRadius(searchParams.get("radius_m")));
+  const [retryRadiusM, setRetryRadiusM] = useState(ASSIST_RADIUS_DEFAULT_M);
   const mode = assistModeOf(shape);
   const drawHistory = useDrawHistory(EMPTY_DRAW);
   const drawChangeRef = useRef(drawHistory.change);
@@ -143,7 +144,7 @@ function AssistWorkspace() {
           });
         }
 
-        const leadArea = prev.result_summary?.area ?? null;
+        const leadArea = prev.outcome === "area" ? prev.result_summary?.area : null;
         const circle =
           prev.mode === "prove"
             ? null
@@ -160,7 +161,9 @@ function AssistWorkspace() {
           setShape("circle");
           setLat(pair.lat);
           setLng(pair.lng);
-          setRadiusM(clampRadius(circle.radius_m));
+          // A provider can return an off-step radius or one outside the new search slider.
+          setRetryRadiusM(circle.radius_m);
+          setRadiusM(circle.radius_m);
         } else if (prev.search_area?.kind === "polygon") {
           const rings = prev.search_area.coordinates.map((ring) =>
             ring
@@ -363,6 +366,7 @@ function AssistWorkspace() {
         setLat={setLat}
         lng={lng}
         setLng={setLng}
+        retryRadiusM={retryRadiusM}
         radiusM={radiusM}
         setRadiusM={setRadiusM}
         drawHistory={drawHistory}

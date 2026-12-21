@@ -307,7 +307,7 @@ export function ZoneEditor({
                     type="range"
                     min={circle.minM}
                     max={circle.maxM}
-                    step={250}
+                    step={(circle.radiusM - circle.minM) % 250 === 0 ? 250 : "any"}
                     value={circle.radiusM}
                     onChange={(e) => circle.setRadiusM(Number(e.target.value))}
                     className="w-full cursor-pointer accent-orange-500"

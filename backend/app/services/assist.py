@@ -36,8 +36,14 @@ from app.errors import (
     AssistRunNotFoundError,
     NotAuthorizedError,
 )
-from app.models.assist_run import AssistMode, AssistRun, AssistSourceMediaKind, AssistStatus
-from app.models.event import ORIGIN_ASSIST, Event
+from app.models.assist_run import (
+    AssistMode,
+    AssistOutcome,
+    AssistRun,
+    AssistSourceMediaKind,
+    AssistStatus,
+)
+from app.models.event import LAT_MAX, LAT_MIN, LNG_MAX, LNG_MIN, ORIGIN_ASSIST, Event
 from app.models.source import EventSource, Source
 from app.models.upload import Upload
 from app.models.user import User
@@ -1165,6 +1171,11 @@ def _author_read(user: User) -> AssistRunAuthorRead:
     return AssistRunAuthorRead(username=user.username, avatar_url=user.avatar_url)
 
 
+def _run_outcome(run: AssistRun) -> AssistOutcome | None:
+    # Earlier providers could return a search circle during target verification.
+    return "none" if run.mode == "prove" and run.outcome == "area" else run.outcome
+
+
 def _to_list_item(
     run: AssistRun,
     *,
@@ -1175,7 +1186,7 @@ def _to_list_item(
         id=run.id,
         mode=run.mode,
         status=run.status,
-        outcome=run.outcome,
+        outcome=_run_outcome(run),
         title=run.title,
         source_kind=run.source_kind,
         source_url=run.source_url,
@@ -1270,6 +1281,8 @@ def _to_run_read(db: Session, run: AssistRun, *, viewer: User | None) -> AssistR
         if run.result_summary is not None
         else None
     )
+    if summary and run.mode == "prove":
+        summary.area = None
     steps = [AssistStepRead.model_validate(s) for s in (run.steps or []) if isinstance(s, Mapping)]
     metrics = (
         AssistMetricsRead.model_validate(run.metrics) if isinstance(run.metrics, Mapping) else None
@@ -1687,6 +1700,45 @@ def _parse_place_result(
     return summary, event_title, osa_key, proof_image_key, stored_keys, event_trace
 
 
+def _parse_candidates(raw: Any) -> list[AssistCandidateRead]:
+    candidates: list[AssistCandidateRead] = []
+    if not isinstance(raw, list):
+        return candidates
+    seen = set()
+    for cand in raw:
+        if not isinstance(cand, Mapping):
+            continue
+        lat = _finite_float(cand.get("lat"))
+        lng = _finite_float(cand.get("lng"))
+        if (
+            lat is None
+            or lng is None
+            or not (LAT_MIN <= lat <= LAT_MAX and LNG_MIN <= lng <= LNG_MAX)
+        ):
+            continue
+        if (lat, lng) in seen:
+            continue
+        raw_label = cand.get("label")
+        label = (
+            _clean_provider_output_text(raw_label, max_len=160)
+            if isinstance(raw_label, str)
+            else None
+        )
+        reason = cand.get("rejection_reason")
+        candidates.append(
+            AssistCandidateRead(
+                lat=lat,
+                lng=lng,
+                label=label,
+                rejection_reason=_clean_provider_output_text(reason, max_len=400)
+                if isinstance(reason, str)
+                else None,
+            )
+        )
+        seen.add((lat, lng))
+    return candidates
+
+
 def _parse_json_result(body: Mapping[str, Any]) -> AssistResultSummary:
     raw_text = body.get("text")
     text = (
@@ -1700,26 +1752,25 @@ def _parse_json_result(body: Mapping[str, Any]) -> AssistResultSummary:
         lat = _finite_float(area_raw.get("lat"))
         lng = _finite_float(area_raw.get("lng"))
         radius_m = _finite_float(area_raw.get("radius_m"))
-        if lat is not None and lng is not None and radius_m is not None and radius_m > 0:
+        if (
+            lat is not None
+            and LAT_MIN <= lat <= LAT_MAX
+            and lng is not None
+            and LNG_MIN <= lng <= LNG_MAX
+            and radius_m is not None
+            and radius_m > 0
+        ):
             area = AssistAreaRead(lat=lat, lng=lng, radius_m=radius_m)
 
-    candidates: list[AssistCandidateRead] = []
-    for cand in body.get("candidates") or ():
-        if not isinstance(cand, Mapping):
-            continue
-        lat = _finite_float(cand.get("lat"))
-        lng = _finite_float(cand.get("lng"))
-        if lat is None or lng is None:
-            continue
-        raw_label = cand.get("label")
-        label = (
-            _clean_provider_output_text(raw_label, max_len=160)
-            if isinstance(raw_label, str)
-            else None
-        )
-        candidates.append(AssistCandidateRead(lat=lat, lng=lng, label=label))
-
-    return AssistResultSummary(text=text, area=area, candidates=candidates)
+    next_check = body.get("next_check")
+    return AssistResultSummary(
+        text=text,
+        next_check=_clean_provider_output_text(next_check, max_len=400)
+        if isinstance(next_check, str)
+        else None,
+        area=area,
+        candidates=_parse_candidates(body.get("candidates")),
+    )
 
 
 def _strip_trace_extensions_for_draft(document: dict[str, Any], run: AssistRun) -> dict[str, Any]:
@@ -1923,6 +1974,10 @@ def _sync_active_run(db: Session, run: AssistRun) -> bool:
             )
             fallback_trace = event_trace
             stored_keys = keys
+            trace = provider_status.trace or event_trace or {}
+            summary.candidates.extend(
+                c for c in _parse_candidates(trace.get("candidates")) if c.rejection_reason
+            )
             run.outcome = "place"
             run.result_summary = summary.model_dump(mode="json")
             run.result_osa_key = osa_key
@@ -1936,7 +1991,9 @@ def _sync_active_run(db: Session, run: AssistRun) -> bool:
             summary = _parse_json_result(result.json_body)
             if isinstance(result.json_body.get("trace"), Mapping):
                 fallback_trace = result.json_body["trace"]
-            run.outcome = result.outcome  # type: ignore[assignment]
+            if result.outcome != "area" or run.mode == "prove":
+                summary.area = None
+            run.outcome = "area" if summary.area else "none"
             run.result_summary = summary.model_dump(mode="json")
         else:
             run.status = "failed"
@@ -2246,7 +2303,7 @@ def admin_assist_stats(db: Session) -> AdminAssistStatsRead:
         if status_val == "succeeded":
             if outcome == "place":
                 month_place += n
-            elif outcome == "area":
+            elif mode == "geolocate" and outcome == "area":
                 month_area += n
             else:
                 month_none += n
@@ -2269,7 +2326,7 @@ def admin_assist_stats(db: Session) -> AdminAssistStatsRead:
             id=row.id,
             mode=row.mode,
             status=row.status,
-            outcome=row.outcome,
+            outcome=_run_outcome(row),
             title=row.title,
             author_username=row.user.username if row.user is not None else "unknown",
             cost_usd=round(float(row.cost_usd), 4) if row.cost_usd is not None else None,

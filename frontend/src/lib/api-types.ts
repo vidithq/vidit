@@ -3315,6 +3315,8 @@ export interface components {
             lat: number;
             /** Lng */
             lng: number;
+            /** Rejection Reason */
+            rejection_reason?: string | null;
         };
         /** AssistCircleArea */
         AssistCircleArea: {
@@ -3432,6 +3434,8 @@ export interface components {
             /** Landmarks */
             landmarks?: components["schemas"]["AssistPointRead"][];
             location?: components["schemas"]["AssistLocationRead"] | null;
+            /** Next Check */
+            next_check?: string | null;
             /** Proof Text */
             proof_text?: string | null;
             /** Text */

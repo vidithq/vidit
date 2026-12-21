@@ -32,6 +32,7 @@ export function AssistLocationCard({
   lng,
   setLng,
   radiusM,
+  retryRadiusM,
   setRadiusM,
   drawHistory,
   center,
@@ -43,6 +44,7 @@ export function AssistLocationCard({
   lng: string;
   setLng: (v: string) => void;
   radiusM: number;
+  retryRadiusM: number;
   setRadiusM: (v: number) => void;
   drawHistory: ReturnType<typeof useDrawHistory>;
   /** Opens the map on coordinates the page was prefilled with. */
@@ -64,8 +66,8 @@ export function AssistLocationCard({
             setLng,
             radiusM,
             setRadiusM,
-            minM: ASSIST_RADIUS_MIN_M,
-            maxM: ASSIST_RADIUS_MAX_M,
+            minM: Math.min(ASSIST_RADIUS_MIN_M, retryRadiusM),
+            maxM: Math.max(ASSIST_RADIUS_MAX_M, retryRadiusM),
             presets: ASSIST_RADIUS_PRESETS,
           }}
           center={center}

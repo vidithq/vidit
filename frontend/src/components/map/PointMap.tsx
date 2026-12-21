@@ -144,7 +144,7 @@ function RadiusCircleLayer({ ring }: { ring: [number, number][] | null }) {
  * The small map of one point, with its pin: the event page's Location block, and the event
  * forms' under the coordinates. With `onPick`, a click on the map moves the pin there and the pin
  * drags; the pin is then no stored event, so a hover opens no card. With `radiusM`, draws a
- * geodesic circle around the point and frames the camera to fit it. No `point` shows the map
+ * geodesic circle and frames it. A read-only circle has no center pin. No `point` shows the map
  * without a pin. The camera opens on the point and follows `goTo`.
  */
 export default function PointMap({
@@ -173,17 +173,20 @@ export default function PointMap({
 }) {
   const lat = point?.lat ?? null;
   const lng = point?.lng ?? null;
-  // Form pickers render a lightweight single-pin layer directly without mounting clusters or previews.
-  const points = useMemo<MapPoint[]>(
-    () => (onPick || lat === null || lng === null ? [] : [[id, lat, lng, "", "", draft ? 1 : 0]]),
-    [onPick, id, lat, lng, draft],
-  );
   const circleRing = useMemo(
     () =>
       lat !== null && lng !== null && radiusM && radiusM > 0
         ? circlePolygonRing({ lat, lng }, radiusM)
         : null,
     [lat, lng, radiusM],
+  );
+  // Form pickers render a lightweight single-pin layer directly without mounting clusters or previews.
+  const points = useMemo<MapPoint[]>(
+    () =>
+      onPick || circleRing || lat === null || lng === null
+        ? []
+        : [[id, lat, lng, "", "", draft ? 1 : 0]],
+    [onPick, circleRing, id, lat, lng, draft],
   );
   const circleBounds = useMemo<MapBounds | undefined>(() => {
     if (!circleRing || circleRing.length === 0) return undefined;

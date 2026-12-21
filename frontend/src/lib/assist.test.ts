@@ -97,7 +97,7 @@ describe("assist display and parsing helpers", () => {
       tone: "accent",
     });
     expect(assistStatusBadge("succeeded", "area")).toEqual({
-      label: "Area only",
+      label: "Search lead",
       tone: "neutral",
     });
     expect(assistStatusBadge("succeeded", "none")).toEqual({
@@ -108,6 +108,7 @@ describe("assist display and parsing helpers", () => {
       label: "Verified",
       tone: "accent",
     });
+    expect(assistStatusBadge("succeeded", "area", "prove").label).toBe("Unverified");
     expect(assistStatusBadge("succeeded", "none", "prove")).toEqual({
       label: "Unverified",
       tone: "neutral",
