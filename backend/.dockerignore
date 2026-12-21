@@ -1,4 +1,4 @@
-# Keeps local state out of the image built by `COPY . .` in the Dockerfile.
+# Keeps local state and test files out of the Docker build context.
 
 # Secrets and local configuration
 .env
@@ -22,6 +22,7 @@ __pycache__/
 .ruff_cache/
 
 # Test artefacts
+tests/
 .pytest_cache/
 .coverage
 .coverage.*
