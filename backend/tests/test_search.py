@@ -14,6 +14,8 @@ import pytest
 from geoalchemy2.shape import from_shape
 from shapely.geometry import Polygon
 
+from app.config import settings
+from app.models.assist_run import AssistRun
 from app.models.case import Case, CaseEvent, CaseSource
 from app.models.event import STATUS_DRAFT, STATUS_GEOLOCATED, Event
 from app.models.media import Media
@@ -1087,6 +1089,112 @@ def _sections(**params) -> dict:
     response = client.get("/api/v1/search/sections", params=params)
     assert response.status_code == 200, response.text
     return response.json()
+
+
+def test_assist_runs_match_public_titles_urls_and_handles(db, caller):
+    token, link, private = _unique_token(), _unique_token(), _unique_token()
+    event = make_event(db, author=caller, is_graphic=True)
+    run = AssistRun(
+        user_id=caller.id,
+        mode="geolocate",
+        source_kind="upload",
+        title=f"Bridge {token}",
+        source_url=f"https://example.org/{link}",
+        context=private,
+        source_media=[{"key": "assist/clip.mp4", "kind": "video"}],
+        proof_image_key="assist/proof.jpg",
+        published_event_id=event.id,
+    )
+    db.add(run)
+    db.commit()
+
+    [section] = _sections(q=token)["sections"]
+    assert section["type"] == "assist"
+    [card] = section["hits"]
+    assert card["title_highlight"] == f"Bridge {HIGHLIGHT_START}{token}{HIGHLIGHT_STOP}"
+    assert card["author"]["username"] == caller.username
+    assert card["is_graphic"] is True
+    assert card["source_media"][0]["url"].endswith("/assist/clip.mp4")
+    assert card["proof_image_url"].endswith("/assist/proof.jpg")
+    assert "context" not in card
+    for q in (link.upper(), run.source_url, f"@{caller.username} bri"):
+        [hit] = client.get("/api/v1/search", params={"type": "assist", "q": q}).json()["hits"]
+        assert hit["id"] == str(run.id)
+    assert _sections(q=private)["sections"] == []
+    assert _sections(q=token, tag="dam")["sections"] == []
+    assert _dates(q=token, media="video")["total"] == 1
+
+
+def test_browse_assist_runs_by_author_pages_newest_first_and_filters_dates(
+    db, caller, other_author
+):
+    def run(user, day):
+        return AssistRun(
+            user_id=user.id,
+            mode="prove",
+            source_kind="link",
+            created_at=datetime(2026, 6, day, tzinfo=UTC),
+        )
+
+    first, last = run(caller, 1), run(caller, 2)
+    last.proof_image_key = "assist/proof.jpg"
+    db.add_all([first, last, run(other_author, 3)])
+    db.commit()
+    params = {"type": "assist", "author": caller.username.upper()}
+    page = client.get("/api/v1/search", params={**params, "limit": 1}).json()
+    assert page["total"] == 2
+    assert page["hits"][0]["id"] == str(last.id)
+    assert page["hits"][0]["title_highlight"] is None
+    tail = client.get("/api/v1/search", params={**params, "cursor": page["cursor"]}).json()
+    assert [row["id"] for row in tail["hits"]] == [str(first.id)]
+    assert tail["cursor"] is None
+    assert _sections(**params, media="image")["sections"][0]["hits"] == page["hits"]
+    assert _sections(**params, submitted_to="2026-06-01")["sections"][0]["hits"] == tail["hits"]
+    assert _dates(**params, submitted_from="2026-06-02") == {
+        "occurred_date": [],
+        "submitted": days(("2026-06-01", 1), ("2026-06-02", 1)),
+        "total": 1,
+    }
+    assert _sections(**params, occurred_date_from="2026-06-01")["sections"] == []
+    assert (
+        caller.username
+        in client.get("/api/v1/search/authors", params={"q": caller.username}).json()["authors"]
+    )
+
+
+def test_assists_respect_visibility_in_results_counts_and_suggestions(
+    db, caller, soft_deleted_user, monkeypatch
+):
+    token = _unique_token()
+    public = AssistRun(user_id=caller.id, mode="prove", source_kind="link", title=token)
+    db.add_all(
+        [
+            public,
+            AssistRun(
+                user_id=caller.id,
+                mode="prove",
+                source_kind="link",
+                title=token,
+                hidden_at=datetime.now(UTC),
+            ),
+            AssistRun(user_id=soft_deleted_user.id, mode="prove", source_kind="link", title=token),
+        ]
+    )
+    db.commit()
+    assert _dates(q=token)["total"] == 1
+    monkeypatch.setattr(settings, "geolocation_assist_url", "http://assist.internal:8000")
+    monkeypatch.setattr(settings, "geolocation_assist_secret", "test")
+    monkeypatch.setattr(settings, "geolocation_assist_allowed_usernames", caller.username)
+    assert _sections(q=token)["sections"] == []
+    assert _dates(q=token)["total"] == 0
+    assert (
+        client.get("/api/v1/search/authors", params={"q": caller.username}).json()["authors"] == []
+    )
+    login_as(client, caller)
+    [section] = _sections(q=token)["sections"]
+    assert section["total"] == 1
+    assert section["hits"][0]["id"] == str(public.id)
+    assert _dates(q=token)["total"] == 1
 
 
 def test_sections_hold_the_top_hits_of_each_type_in_a_fixed_order(

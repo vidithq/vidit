@@ -235,6 +235,7 @@ export const KIND_DIMENSIONS: Record<
   site: ["author"],
   case: ["tags", "author"],
   source: ["tags", "sourceStatus", "captureDevice", "media", "author"],
+  assist: ["media", "author"],
   user: [],
 };
 
@@ -299,7 +300,7 @@ export function offeredDimensions(surface: Surface, show: string[]): DimensionKe
 
 /** Assist runs have an added date but no event date. */
 export function offeredDates(surface: Surface, show: string[]): ReadonlyArray<DateKey> {
-  if (surface === "search" && !showScope(show).events) return [];
+  if (surface === "search" && !showScope(show).events) return show.includes("assist") ? ["added"] : [];
   return surface === "feed" && assistsOnly(show) ? ["added"] : DATE_KEYS;
 }
 

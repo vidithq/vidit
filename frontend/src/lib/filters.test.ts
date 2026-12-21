@@ -53,6 +53,9 @@ describe("the filter model", () => {
       "media",
       "author",
     ]);
+    expect(offeredDimensions("search", ["assist"])).toEqual(["show", "media", "author"]);
+    expect(offeredDates("search", ["assist"])).toEqual(["added"]);
+    expect(offeredDates("search", ["assist", "draft"])).toEqual(["eventDate", "added"]);
     expect(offeredDimensions("search", ["user"])).toEqual(["show"]);
     expect(offeredDimensions("search", ["geolocated", "user"])).toContain("role");
     expect(offeredDimensions("search", ["geolocated"])).not.toContain("sourceStatus");

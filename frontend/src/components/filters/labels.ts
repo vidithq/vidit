@@ -5,7 +5,6 @@ import { EVENT_STATUS_META } from "@/lib/eventMeta";
 import { formatDate } from "@/lib/format";
 import type { Option } from "@/components/ui/OptionSearch";
 import { conflictLabel, sortConflicts } from "@/lib/conflicts";
-import { ITEM_KINDS } from "@/components/ui/Item";
 import { searchTypeLabel } from "@/components/items";
 import {
   CAPTURE_DEVICE_OPTIONS,
@@ -42,7 +41,6 @@ const SOURCE_STATUS_LABELS: Record<(typeof SOURCE_STATUSES)[number], string> = {
 };
 
 function showLabel(value: string): string {
-  if (value === "assist") return ITEM_KINDS.assist.plural;
   if (isStatus(value)) return EVENT_STATUS_META[value as EventStatus].label;
   const kind = SHOW_KINDS.find((k) => k === value);
   return kind ? searchTypeLabel(kind) : value;

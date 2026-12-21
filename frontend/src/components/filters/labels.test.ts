@@ -18,6 +18,7 @@ describe("filter labels", () => {
       "Sites",
       "Cases",
       "Sources",
+      "Assist runs",
       "Analysts",
     ]);
   });

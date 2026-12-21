@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime
 from typing import Any, Literal
 
-from sqlalchemy import Date, Row, and_, exists, false, literal, or_, select
+from sqlalchemy import Row, and_, false, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Query as SAQuery
 from sqlalchemy.orm import Session, joinedload
@@ -11,18 +11,15 @@ from app.errors import CodedError
 from app.models.assist_run import AssistRun
 from app.models.event import STATUS_DRAFT, Event, feed_at
 from app.models.follow import Follow
-from app.models.media import Media
-from app.models.source import Source
 from app.models.user import User
 from app.schemas.assist import FeedAssistRead
 from app.schemas.event import FeedItemRead
 from app.schemas.user import ExternalLinksRead, UserProfile
-from app.services import assist, notifications
-from app.services.case_reads import visible_source_predicate
+from app.services import notifications
+from app.services.assist_reads import build_run_list, public_runs, run_is_graphic, with_run_dates
 from app.services.event_filters import (
     EventFilters,
     date_histogram,
-    owner_username_matches,
     published_credited_to,
     published_events,
 )
@@ -91,34 +88,10 @@ def _feed_queries(
 
     # A status alone selects events. An explicit mixed pick narrows only its events by status.
     include_runs = "assist" in types if types else not filters.status
-    if (
-        not include_runs
-        or filters.active_beyond("status", "author", "media", "submitted_from", "submitted_to")
-        or not assist.viewer_can_read_runs(viewer)
-    ):
-        return events, None
-    runs = db.query(AssistRun).filter(
-        *assist.visible_runs(None), AssistRun.user.has(User.deleted_at.is_(None))
-    )
-    if scope == "following":
+    runs = public_runs(db, viewer=viewer, filters=filters) if include_runs else None
+    if runs is not None and scope == "following":
         runs = runs.filter(AssistRun.user_id.in_(followed))
-    if filters.author:
-        runs = runs.filter(AssistRun.user.has(owner_username_matches(filters.author)))
-    if filters.media:
-        kinds = filters.media
-        runs = runs.filter(
-            or_(
-                *(AssistRun.source_media.contains([{"kind": kind}]) for kind in kinds),
-                AssistRun.source_id.in_(
-                    select(Source.id).where(
-                        visible_source_predicate(viewer, allow_removed_for_owner=True),
-                        Source.media.has(Media.kind.in_(kinds)),
-                    )
-                ),
-                AssistRun.proof_image_key.is_not(None) if "image" in kinds else false(),
-            )
-        )
-    return events, filters.apply_submitted(runs, AssistRun.created_at)
+    return events, runs
 
 
 def get_feed(
@@ -149,18 +122,14 @@ def get_feed(
         return items
     if cursor is not None:
         runs = runs.filter(keyset_before((AssistRun.created_at, AssistRun.id), cursor))
-    graphic = or_(
-        exists().where(Source.id == AssistRun.source_id, Source.is_graphic),
-        exists().where(Event.id == AssistRun.published_event_id, Event.is_graphic),
-    )
     run_rows = (
-        runs.add_columns(graphic)
+        runs.add_columns(run_is_graphic())
         .options(joinedload(AssistRun.user))
         .order_by(AssistRun.created_at.desc(), AssistRun.id.desc())
         .limit(size + 1)
         .all()
     )
-    cards = assist.build_run_list(db, [run for run, _ in run_rows], viewer=viewer)
+    cards = build_run_list(db, [run for run, _ in run_rows], viewer=viewer)
     items.extend(
         FeedAssistRead(**card.model_dump(), feed_at=card.created_at, is_graphic=flag)
         for card, (_, flag) in zip(cards, run_rows, strict=True)
@@ -181,12 +150,7 @@ def get_feed_dates(
 
     def rows(window: EventFilters) -> SAQuery:
         events, runs = _feed_queries(db, viewer=viewer, scope=scope, types=types, filters=window)
-        dates = events.with_entities(
-            Event.occurred_date.label("occurred_date"), Event.created_at.label("created_at")
-        )
-        if runs is None:
-            return dates
-        return dates.union_all(runs.with_entities(literal(None, Date), AssistRun.created_at))
+        return with_run_dates(events, runs)
 
     return date_histogram(rows, filters)
 

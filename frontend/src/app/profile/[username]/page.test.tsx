@@ -20,11 +20,6 @@ vi.mock("@/contexts/DraftsContext", () => ({
   useDraftsCount: () => useDraftsCount(),
 }));
 
-const useAssistConfig = vi.fn();
-vi.mock("@/contexts/AssistConfigContext", () => ({
-  useAssistConfig: () => useAssistConfig(),
-}));
-
 import { useApiResource } from "@/test/apiResourceStub";
 vi.mock("@/hooks/useApiResource", () => import("@/test/apiResourceStub"));
 
@@ -32,13 +27,12 @@ import { apiFetch, apiFetchPage } from "@/test/apiStub";
 vi.mock("@/lib/api", () => import("@/test/apiStub"));
 
 import { ApiError } from "@/lib/api";
-import type { AssistRunListItem } from "@/lib/assist";
 import { readResponse } from "@/lib/errors";
 import type { Case } from "@/lib/cases";
 import type { PublicProfile, UserStats } from "@/lib/users";
 import { signedInAs, signedOut } from "@/test/auth";
 import { caseRow, eventRow } from "@/test/case";
-import type { EventListItem, MapPoint } from "@/types";
+import type { EventListItem, MapPoint, SearchHit } from "@/types";
 
 import ProfilePage from "./page";
 
@@ -129,7 +123,7 @@ function mockReads({
   points?: MapPoint[];
   cases?: Case[];
   stats?: UserStats | null;
-  assistRuns?: AssistRunListItem[];
+  assistRuns?: SearchHit[];
 } = {}) {
   useApiResource.mockImplementation((path: string | null) => ({
     data: path === "/users/ana/stats"
@@ -140,8 +134,8 @@ function mockReads({
         ? points
         : path?.startsWith("/users/ana/cases")
           ? cases
-          : path?.startsWith("/assist/runs")
-            ? assistRuns
+          : path?.startsWith("/search?type=assist")
+            ? { hits: assistRuns }
             : profile,
     error: null,
     loading: false,
@@ -156,12 +150,6 @@ function mountProfile() {
 beforeEach(() => {
   navState.params = { username: "ana" };
   navState.pathname = "/profile/ana";
-  useAssistConfig.mockReturnValue({
-    config: null,
-    enabled: false,
-    loading: false,
-    refresh: vi.fn(),
-  });
 });
 
 describe("public profile order", () => {
@@ -334,27 +322,19 @@ describe("public profile order", () => {
     expect(screen.queryByRole("button", { name: "Sign out" })).toBeNull();
   });
 
-  it("skips fetching assist runs and hides the section when assist is disabled", async () => {
-    useApiResource.mockClear();
+  it("hides the assist section when no runs are visible", async () => {
     mountProfile();
     await screen.findByText("Insights");
-
-    const paths = useApiResource.mock.calls.map(([path]) => path);
-    expect(paths).not.toContain("/assist/runs?author=ana&limit=5");
-    expect(paths).toContain(null);
     expect(screen.queryByRole("heading", { name: "Assist runs" })).toBeNull();
   });
 
-  it("fetches and renders assist runs when assist is enabled for the viewer", async () => {
-    useAssistConfig.mockReturnValue({
-      config: { enabled: true, modes: ["geolocate", "prove"], quota: null },
-      enabled: true,
-      loading: false,
-      refresh: vi.fn(),
-    });
+  it("shows a visitor the first five results of the analyst’s public assist search", async () => {
     mockReads({
       assistRuns: [
         {
+          type: "assist",
+          is_graphic: false,
+          title_highlight: null,
           id: "550e8400-e29b-41d4-a716-446655440000",
           mode: "geolocate",
           status: "succeeded",
@@ -376,7 +356,7 @@ describe("public profile order", () => {
     await screen.findByText("Insights");
 
     const paths = useApiResource.mock.calls.map(([path]) => path);
-    expect(paths).toContain("/assist/runs?author=ana&limit=5");
+    expect(paths).toContain("/search?type=assist&author=ana&limit=5");
     expect(screen.getByRole("heading", { name: "Assist runs" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Bridge convoy clip" })).toBeInTheDocument();
   });

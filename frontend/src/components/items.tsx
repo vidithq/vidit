@@ -153,6 +153,7 @@ const SEARCH_TYPE_KINDS: Record<SearchHitType, ItemKind> = {
   site: "site",
   case: "case",
   source: "source",
+  assist: "assist",
   user: "analyst",
 };
 
@@ -177,6 +178,11 @@ export function searchHitItem(hit: SearchHit): ItemData {
       return {
         ...sourceItem(hit),
         highlight: hit.title.trim() ? hit.title_highlight : undefined,
+      };
+    case "assist":
+      return {
+        ...assistRunItem(hit, { showAuthor: true, isGraphic: hit.is_graphic }),
+        highlight: hit.title?.trim() ? hit.title_highlight ?? undefined : undefined,
       };
     case "user":
       return {

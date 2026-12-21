@@ -1763,7 +1763,7 @@ export interface paths {
         };
         /**
          * Search
-         * @description One ranked list of events, sites, cases, sources and analysts.
+         * @description One ranked list of events, sites, cases, sources, assist runs and analysts.
          */
         get: operations["search_api_v1_search_get"];
         put?: never;
@@ -1803,7 +1803,7 @@ export interface paths {
         };
         /**
          * Search Dates
-         * @description The events ``GET /search`` lists for the request, counted per day on each date axis.
+         * @description Count events and assist runs per day on each applicable date axis.
          */
         get: operations["search_dates_api_v1_search_dates_get"];
         put?: never;
@@ -5380,6 +5380,62 @@ export interface components {
             /** Token */
             token: string;
         };
+        /** SearchAssistHit */
+        SearchAssistHit: {
+            author: components["schemas"]["AssistRunAuthorRead"];
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Duration S */
+            duration_s?: number | null;
+            /** Finished At */
+            finished_at?: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Is Graphic */
+            is_graphic: boolean;
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "geolocate" | "prove";
+            /** Outcome */
+            outcome?: ("place" | "area" | "none") | null;
+            /** Proof Image Url */
+            proof_image_url?: string | null;
+            /** Published Event Id */
+            published_event_id?: string | null;
+            /**
+             * Source Kind
+             * @enum {string}
+             */
+            source_kind: "link" | "upload" | "osa" | "source";
+            /** Source Media */
+            source_media?: components["schemas"]["AssistRunMediaRead"][];
+            /** Source Url */
+            source_url?: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "queued" | "running" | "succeeded" | "failed" | "cancelled";
+            /** Thumbnail Url */
+            thumbnail_url?: string | null;
+            /** Title */
+            title?: string | null;
+            /** Title Highlight */
+            title_highlight: string | null;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "assist";
+        };
         /**
          * SearchCaseHit
          * @description The ``CaseRead`` every surface renders. No ``*_highlight``.
@@ -5493,7 +5549,7 @@ export interface components {
             /** Cursor */
             cursor: string | null;
             /** Hits */
-            hits: (components["schemas"]["SearchEventHit"] | components["schemas"]["SearchSiteHit"] | components["schemas"]["SearchCaseHit"] | components["schemas"]["SearchSourceHit"] | components["schemas"]["SearchUserHit"])[];
+            hits: (components["schemas"]["SearchEventHit"] | components["schemas"]["SearchSiteHit"] | components["schemas"]["SearchCaseHit"] | components["schemas"]["SearchSourceHit"] | components["schemas"]["SearchAssistHit"] | components["schemas"]["SearchUserHit"])[];
             /** Query */
             query: string;
             /** Suggestion */
@@ -5510,14 +5566,14 @@ export interface components {
             /** Cursor */
             cursor: string | null;
             /** Hits */
-            hits: (components["schemas"]["SearchEventHit"] | components["schemas"]["SearchSiteHit"] | components["schemas"]["SearchCaseHit"] | components["schemas"]["SearchSourceHit"] | components["schemas"]["SearchUserHit"])[];
+            hits: (components["schemas"]["SearchEventHit"] | components["schemas"]["SearchSiteHit"] | components["schemas"]["SearchCaseHit"] | components["schemas"]["SearchSourceHit"] | components["schemas"]["SearchAssistHit"] | components["schemas"]["SearchUserHit"])[];
             /** Total */
             total: number;
             /**
              * Type
              * @enum {string}
              */
-            type: "event" | "site" | "case" | "source" | "user";
+            type: "event" | "site" | "case" | "source" | "assist" | "user";
         };
         /**
          * SearchSections
@@ -10536,7 +10592,7 @@ export interface operations {
                 cursor?: string | null;
                 /** @description Free-text query */
                 q?: string;
-                /** @description Repeatable: 'event', 'site', 'case', 'source', 'user'. Omitted, every type */
+                /** @description Repeatable: 'event', 'site', 'case', 'source', 'assist', 'user'. Omitted, every type */
                 type?: string[] | null;
                 /** @description Repeatable: 'draft' (v0) or 'published' (v1+). Narrows sources alone. */
                 source_status?: string[] | null;
@@ -10559,7 +10615,9 @@ export interface operations {
             };
             header?: never;
             path?: never;
-            cookie?: never;
+            cookie?: {
+                vidit_session?: string | null;
+            };
         };
         requestBody?: never;
         responses: {
@@ -10591,7 +10649,9 @@ export interface operations {
             };
             header?: never;
             path?: never;
-            cookie?: never;
+            cookie?: {
+                vidit_session?: string | null;
+            };
         };
         requestBody?: never;
         responses: {
@@ -10620,7 +10680,7 @@ export interface operations {
             query?: {
                 /** @description Free-text query */
                 q?: string;
-                /** @description Repeatable: 'event', 'site', 'case', 'source', 'user'. Omitted, every type */
+                /** @description Repeatable: 'event', 'site', 'case', 'source', 'assist', 'user'. Omitted, every type */
                 type?: string[] | null;
                 /** @description Repeatable: 'draft' (v0) or 'published' (v1+). Narrows sources alone. */
                 source_status?: string[] | null;
@@ -10643,7 +10703,9 @@ export interface operations {
             };
             header?: never;
             path?: never;
-            cookie?: never;
+            cookie?: {
+                vidit_session?: string | null;
+            };
         };
         requestBody?: never;
         responses: {
@@ -10674,7 +10736,7 @@ export interface operations {
                 limit?: number;
                 /** @description Free-text query */
                 q?: string;
-                /** @description Repeatable: 'event', 'site', 'case', 'source', 'user'. Omitted, every type */
+                /** @description Repeatable: 'event', 'site', 'case', 'source', 'assist', 'user'. Omitted, every type */
                 type?: string[] | null;
                 /** @description Repeatable: 'draft' (v0) or 'published' (v1+). Narrows sources alone. */
                 source_status?: string[] | null;
@@ -10697,7 +10759,9 @@ export interface operations {
             };
             header?: never;
             path?: never;
-            cookie?: never;
+            cookie?: {
+                vidit_session?: string | null;
+            };
         };
         requestBody?: never;
         responses: {
