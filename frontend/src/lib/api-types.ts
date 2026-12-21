@@ -1579,7 +1579,7 @@ export interface paths {
         };
         /**
          * Get Feed
-         * @description Published geolocations and machine detections, newest first.
+         * @description Geolocations, drafts and assist runs, newest first.
          */
         get: operations["get_feed_api_v1_feed_get"];
         put?: never;
@@ -3537,6 +3537,8 @@ export interface components {
             mode: "geolocate" | "prove";
             /** Outcome */
             outcome?: ("place" | "area" | "none") | null;
+            /** Proof Image Url */
+            proof_image_url?: string | null;
             /** Published Event Id */
             published_event_id?: string | null;
             /**
@@ -4734,6 +4736,66 @@ export interface components {
             /** X */
             x?: string | null;
         };
+        /** FeedAssistRead */
+        FeedAssistRead: {
+            author: components["schemas"]["AssistRunAuthorRead"];
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Duration S */
+            duration_s?: number | null;
+            /**
+             * Feed At
+             * Format: date-time
+             */
+            feed_at: string;
+            /** Finished At */
+            finished_at?: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Is Graphic */
+            is_graphic: boolean;
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "geolocate" | "prove";
+            /** Outcome */
+            outcome?: ("place" | "area" | "none") | null;
+            /** Proof Image Url */
+            proof_image_url?: string | null;
+            /** Published Event Id */
+            published_event_id?: string | null;
+            /**
+             * Source Kind
+             * @enum {string}
+             */
+            source_kind: "link" | "upload" | "osa" | "source";
+            /** Source Media */
+            source_media?: components["schemas"]["AssistRunMediaRead"][];
+            /** Source Url */
+            source_url?: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "queued" | "running" | "succeeded" | "failed" | "cancelled";
+            /** Thumbnail Url */
+            thumbnail_url?: string | null;
+            /** Title */
+            title?: string | null;
+            /**
+             * Type
+             * @default assist
+             * @constant
+             */
+            type: "assist";
+        };
         /**
          * FeedItemRead
          * @description One feed row: an event card plus when it entered the feed.
@@ -4772,6 +4834,12 @@ export interface components {
             tags: components["schemas"]["TagRead"][];
             /** Title */
             title: string;
+            /**
+             * Type
+             * @default event
+             * @constant
+             */
+            type: "event";
         };
         /** ForgotPasswordRequest */
         ForgotPasswordRequest: {
@@ -10099,6 +10167,7 @@ export interface operations {
         parameters: {
             query?: {
                 scope?: "following" | "all";
+                type?: ("event" | "assist")[] | null;
                 limit?: number;
                 /** @description Opaque cursor from a Link: rel=next header */
                 cursor?: string | null;
@@ -10133,7 +10202,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["FeedItemRead"][];
+                    "application/json": (components["schemas"]["FeedItemRead"] | components["schemas"]["FeedAssistRead"])[];
                 };
             };
             /** @description Validation Error */
@@ -10151,6 +10220,7 @@ export interface operations {
         parameters: {
             query?: {
                 scope?: "following" | "all";
+                type?: ("event" | "assist")[] | null;
                 status?: string[] | null;
                 conflict?: string[] | null;
                 capture_device?: string[] | null;

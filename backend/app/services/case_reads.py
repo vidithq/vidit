@@ -12,7 +12,6 @@ from sqlalchemy.orm import Session, aliased
 
 from app.models.case import Case, CaseEvent, CaseSource
 from app.models.event import Event
-from app.models.media import Media
 from app.models.site import Site
 from app.models.source import EventSource, Source, source_tags
 from app.models.tag import Tag, event_tags
@@ -23,7 +22,7 @@ from app.services.event_filters import (
     case_eligible_events,
     visible_sites,
 )
-from app.services.thumbnails import has_thumbnail, thumbnail_candidates, thumbnail_loads
+from app.services.thumbnails import has_thumbnail, pick_thumbnail, thumbnail_loads
 
 # Stand-ins for a missing date and hour: keep order NULLS LAST and keyset comparisons single-tuple.
 NO_DATE = date(9999, 12, 31)
@@ -178,14 +177,6 @@ def source_counts_for(
     return {case_id: count for case_id, count in rows}
 
 
-def _tile_media(event: Event) -> Media | None:
-    """Prefer an image over a source clip since mosaic tiles never play."""
-    candidates = thumbnail_candidates(event)
-    if not candidates:
-        return None
-    return next((row for row in candidates if row.kind == "image"), candidates[0])
-
-
 def cover_tiles_for(
     db: Session, case_ids: Sequence[uuid.UUID]
 ) -> dict[uuid.UUID, list[CaseCoverTile]]:
@@ -224,7 +215,7 @@ def cover_tiles_for(
     )
     tiles: dict[uuid.UUID, list[CaseCoverTile]] = {}
     for case_id, event in rows:
-        media = _tile_media(event)
+        media = pick_thumbnail(event, prefer_image=True)
         if media is None:
             continue
         tiles.setdefault(case_id, []).append(

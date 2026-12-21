@@ -94,12 +94,23 @@ const AVATAR_SIZE: Record<ItemVariant, string> = {
 function Picture({ media, size }: { media: DisplayMedia; size: "thumbnail" | "hero" }) {
   return media.kind === "image" ? (
     // eslint-disable-next-line @next/next/no-img-element
-    <img src={displayUrlsFor(media)[size]} alt="" className="h-full w-full object-cover" />
+    <img
+      src={displayUrlsFor(media)[size]}
+      alt=""
+      className={cn(
+        "h-full w-full",
+        media.role === "proof" && size === "hero" ? "object-contain" : "object-cover",
+      )}
+    />
   ) : (
     <video
       src={posterFrameUrl(media.storage_url)}
       className="h-full w-full object-contain"
       preload="metadata"
+      onLoadedMetadata={({ currentTarget: video }) => {
+        // A metadata-only load can leave the clip unpainted until an explicit seek.
+        if (video.duration > 0) video.currentTime = Math.min(1, video.duration / 2);
+      }}
       playsInline
       muted
     />

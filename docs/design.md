@@ -556,6 +556,10 @@ flowchart TB
   filters --> walk --> api --> cards
 ```
 
+The feed shows activity from all analysts by default and interleaves geolocations, drafts and public assist runs. A run enters at creation and links to its result. **Following** matches the run author. **Show** can select **Assist runs** alone or alongside event statuses. Runs also match **Author**, **Added** and **Media**. Event-specific filters leave runs out. The OSA export covers events only.
+
+Cards prefer a source image, then a proof image, then a still frame from the source video. The card fits the entire proof inside the preview to keep annotations visible.
+
 ### Public profile
 
 [`/profile/{username}`](../frontend/src/app/profile/[username]/page.tsx) presents the analyst portfolio without a right rail (`Avatar` + handle H1, `LinkedAccounts` icons below the metadata line, optional owner drafts queue, coverage map, insights, cases, sources, recent submissions). Header actions follow the unified record order: `Follow` (visitors), `Edit` (owner), `<ShareControl>`, and `Sign out` (owner). Follower and following counts open one shared dialog with `<SegmentedControl>`. Insights (`SourceHostBar`, `ActivityHeatmap`, `StatTile` in `components/profile/`) count only live `geolocated` and `draft` work by month. Edit mode edits only bio, header, and linked accounts with **Save** pinned top right.

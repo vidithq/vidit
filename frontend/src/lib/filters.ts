@@ -19,7 +19,7 @@ export interface PageUrl<T> {
 export type Surface = "map" | "search" | "feed";
 
 /** One surface's whole filter state. `show` holds the statuses and the other kinds the surface
- *  lists (`site`, `case`, `source`, `user`); an empty `show` shows everything. An
+ *  lists (`site`, `case`, `source`, `user`, `assist`); an empty `show` shows everything. An
  *  empty date edge is open. */
 export interface FilterState {
   show: string[];
@@ -243,12 +243,11 @@ export const SHOW_KINDS = Object.keys(KIND_DIMENSIONS) as ReadonlyArray<
   Exclude<SearchHitType, "event">
 >;
 
-/** What each surface's Show field offers: the map lists events and sites, the feed only
- *  events. */
+/** What each surface's Show field offers. */
 export const SHOW_BY_SURFACE: Record<Surface, ReadonlyArray<string>> = {
   map: ["draft", "geolocated", "site"],
   search: [...FILTER_STATUSES, ...SHOW_KINDS],
-  feed: FILTER_STATUSES,
+  feed: [...FILTER_STATUSES, "assist"],
 };
 
 export const isStatus = (value: string) => (FILTER_STATUSES as ReadonlyArray<string>).includes(value);
@@ -273,6 +272,9 @@ export function showScope(show: string[]): { events: boolean; others: boolean } 
   return { events: none || statuses.length > 0, others: none || kinds.length > 0 };
 }
 
+export const assistsOnly = (show: string[]): boolean =>
+  show.includes("assist") && !show.some(isStatus);
+
 /** The dimensions a surface offers for a Show pick, in panel order. On search, a pick that lists
  *  no event offers only Show and what its kinds answer, and Source status is offered only while
  *  sources are in scope. */
@@ -280,6 +282,7 @@ export function offeredDimensions(surface: Surface, show: string[]): DimensionKe
   const all = FILTER_GROUPS.flatMap((g) => g.dimensions).filter((key) =>
     DIMENSIONS[key].surfaces.includes(surface),
   );
+  if (surface === "feed" && assistsOnly(show)) return ["show", "media", "following", "author"];
   if (surface !== "search") return all;
   const { statuses, kinds } = splitShow(show);
   const none = statuses.length === 0 && kinds.length === 0;
@@ -294,9 +297,11 @@ export function offeredDimensions(surface: Surface, show: string[]): DimensionKe
   return all.filter((key) => answered.has(key));
 }
 
-/** Whether the timelines apply: every surface, and search while its pick lists events. */
-export const datesOffered = (surface: Surface, show: string[]): boolean =>
-  surface !== "search" || showScope(show).events;
+/** Assist runs have an added date but no event date. */
+export function offeredDates(surface: Surface, show: string[]): ReadonlyArray<DateKey> {
+  if (surface === "search" && !showScope(show).events) return [];
+  return surface === "feed" && assistsOnly(show) ? ["added"] : DATE_KEYS;
+}
 
 /** The state with the values a surface no longer offers dropped, so no hidden filter narrows. */
 export function scopeState(surface: Surface, state: FilterState): FilterState {
@@ -309,8 +314,11 @@ export function scopeState(surface: Surface, state: FilterState): FilterState {
     else if (control.kind === "switch") next[control.field] = EMPTY_FILTERS[control.field];
     else next[control.field] = "";
   }
-  if (!datesOffered(surface, state.show)) {
-    Object.assign(next, { eventFrom: "", eventTo: "", addedFrom: "", addedTo: "" });
+  const dates = offeredDates(surface, state.show);
+  for (const key of DATE_KEYS) {
+    if (dates.includes(key)) continue;
+    const { from, to } = DATE_DIMENSIONS[key];
+    next[from] = next[to] = "";
   }
   return next;
 }
@@ -344,7 +352,7 @@ const dateActive = (key: DateKey, state: FilterState): boolean =>
 /** Whether any filter a surface offers narrows the view. */
 export function anyActive(surface: Surface, state: FilterState): boolean {
   return (
-    (datesOffered(surface, state.show) && DATE_KEYS.some((key) => dateActive(key, state))) ||
+    offeredDates(surface, state.show).some((key) => dateActive(key, state)) ||
     offeredDimensions(surface, state.show).some((key) => dimensionActive(key, state))
   );
 }

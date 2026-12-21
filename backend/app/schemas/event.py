@@ -422,6 +422,7 @@ class FeedItemRead(EventList):
     (``services.social.get_feed``).
     """
 
+    type: Literal["event"] = "event"
     # ``drafted_at`` for a draft, ``geolocated_at`` for a geolocation: the sort key.
     feed_at: datetime
 

@@ -18,26 +18,22 @@ import {
   FilterSheetBar,
   type FilterPanelProps,
 } from "@/components/filters/FilterPanel";
-import { anyActive } from "@/lib/filters";
+import { anyActive, assistsOnly } from "@/lib/filters";
 import { useFilterSurface } from "@/components/filters/useFilterSurface";
 import { useTimelines } from "@/components/filters/useTimelines";
-import { FEED_PAGE, feedDatesPath, feedPath } from "@/lib/feed";
+import { FEED_PAGE, feedDatesPath, feedPath, type FeedItem } from "@/lib/feed";
 import { downloadEventsOsa } from "@/lib/osa";
 import { formatDate } from "@/lib/format";
-import { eventItem } from "@/components/items";
+import { assistRunItem, eventItem } from "@/components/items";
 import { userPath, type PublicProfile } from "@/lib/users";
-import type { components } from "@/lib/api-types";
 import { ErrorNotice } from "@/components/ui/ErrorNotice";
 
-type FeedItem = components["schemas"]["FeedItemRead"];
-
-const ENTERED_LABEL: Partial<Record<FeedItem["status"], string>> = {
-  draft: "Draft",
-};
-
-/** The date the row entered the feed, named by how it entered. */
-function enteredLabel(item: FeedItem): string {
-  return `${ENTERED_LABEL[item.status] ?? "Published"} ${formatDate(item.feed_at)}`;
+function feedCard(item: FeedItem) {
+  if (item.type === "assist") {
+    return assistRunItem(item, { showAuthor: true, isGraphic: item.is_graphic });
+  }
+  const label = item.status === "draft" ? "Draft" : "Published";
+  return { ...eventItem(item), extra: [`${label} ${formatDate(item.feed_at)}`] };
 }
 
 export default function FeedPage() {
@@ -98,12 +94,7 @@ function FeedPageBody() {
       <>
         <div className="space-y-4">
           {items.map((item) => (
-            <Item
-              key={item.id}
-              variant="card"
-              {...eventItem(item)}
-              extra={[enteredLabel(item)]}
-            />
+            <Item key={`${item.type}:${item.id}`} variant="card" {...feedCard(item)} />
           ))}
         </div>
         {walk.hasMore ? (
@@ -116,7 +107,7 @@ function FeedPageBody() {
   } else if (narrowed) {
     body = <EmptyState>Nothing in the feed matches the filters.</EmptyState>;
   } else if (!filters.following) {
-    body = <EmptyState>Nobody has published a geolocation or imported a draft yet.</EmptyState>;
+    body = <EmptyState>No geolocations, drafts or assist runs yet.</EmptyState>;
   } else if (profile?.following_count === 0) {
     body = (
       <EmptyState
@@ -133,7 +124,7 @@ function FeedPageBody() {
           </>
         }
       >
-        Follow analysts to see their geolocations and drafts here.
+        Follow analysts to see their geolocations, drafts and assist runs here.
       </EmptyState>
     );
   } else {
@@ -143,7 +134,7 @@ function FeedPageBody() {
         lead="Nothing from analysts you follow yet"
         cta={showAll}
       >
-        Their geolocations and drafts appear here as they post them.
+        Their geolocations, drafts and assist runs will appear here.
       </EmptyState>
     );
   }
@@ -155,10 +146,12 @@ function FeedPageBody() {
       railLabel="Filters"
       narrowRail="hidden"
       stickyActions={
-        <OsaExportMenu
-          variant="secondary"
-          onExport={(format) => downloadEventsOsa(format, filters)}
-        />
+        !assistsOnly(filters.show) && (
+          <OsaExportMenu
+            variant="secondary"
+            onExport={(format) => downloadEventsOsa(format, filters)}
+          />
+        )
       }
     >
       <FilterSheetBar {...panel} {...tally} className="lg:hidden" />

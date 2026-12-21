@@ -11,7 +11,7 @@ describe("filter labels", () => {
     const values = (surface: "map" | "search" | "feed") =>
       dimensionOptions("show", surface, NO_VOCABULARY).map((o) => o.label);
     expect(values("map")).toEqual(["Draft", "Geolocated", "Sites"]);
-    expect(values("feed")).toEqual(["Draft", "Geolocated"]);
+    expect(values("feed")).toEqual(["Draft", "Geolocated", "Assist runs"]);
     expect(values("search")).toEqual([
       "Draft",
       "Geolocated",

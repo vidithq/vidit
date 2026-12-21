@@ -219,7 +219,7 @@ export const FEED_EVENT: EventListItem = {
 
 /** The feed's one row, stamped with when it entered the feed. */
 export const FEED_ITEMS: components["schemas"]["FeedItemRead"][] = [
-  { ...FEED_EVENT, feed_at: "2025-01-03T09:00:00Z" },
+  { ...FEED_EVENT, type: "event", feed_at: "2025-01-03T09:00:00Z" },
 ];
 
 /** A search that matched nothing, what the filtered search page reads. */

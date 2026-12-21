@@ -431,22 +431,11 @@ class EventFilters:
         # Parse dates up front so a typo is a 422, not a Postgres ``InvalidDatetimeFormat`` 500.
         event_from = parse_optional_iso_date(self.occurred_date_from, field="occurred_date_from")
         event_to = parse_optional_iso_date(self.occurred_date_to, field="occurred_date_to")
-        submitted_from = parse_optional_iso_date(self.submitted_from, field="submitted_from")
-        submitted_to = parse_optional_iso_date(self.submitted_to, field="submitted_to")
         if event_from:
             query = query.filter(Event.occurred_date >= event_from)
         if event_to:
             query = query.filter(Event.occurred_date <= event_to)
-        if submitted_from:
-            query = query.filter(
-                Event.created_at >= datetime.combine(submitted_from, time.min, tzinfo=UTC)
-            )
-        if submitted_to:
-            # End-of-day inclusive: ``< next UTC midnight`` avoids midnight strings drifting around DST.
-            query = query.filter(
-                Event.created_at
-                < datetime.combine(submitted_to + timedelta(days=1), time.min, tzinfo=UTC)
-            )
+        query = self.apply_submitted(query, Event.created_at)
 
         if self.author:
             query = query.filter(
@@ -467,6 +456,22 @@ class EventFilters:
                 approved_by=self.approved_by,
             )
         )
+        return query
+
+    def apply_submitted(self, query: SAQuery, created_at: Any) -> SAQuery:
+        submitted_from = parse_optional_iso_date(self.submitted_from, field="submitted_from")
+        submitted_to = parse_optional_iso_date(self.submitted_to, field="submitted_to")
+        if submitted_from:
+            query = query.filter(
+                created_at >= datetime.combine(submitted_from, time.min, tzinfo=UTC)
+            )
+        if submitted_to:
+            # End-of-day inclusive: ``< next UTC midnight`` avoids midnight strings drifting around DST.
+            query = query.filter(
+                created_at
+                < datetime.combine(submitted_to + timedelta(days=1), time.min, tzinfo=UTC)
+            )
+
         return query
 
     def is_set(self, name: str) -> bool:
@@ -501,32 +506,33 @@ class EventFilters:
         return any(self.is_set(f.name) for f in fields(self) if f.name not in kept)
 
 
-def submitted_day() -> ColumnElement[date]:
+def submitted_day(created_at: Any) -> ColumnElement[date]:
     """The UTC calendar day of ``created_at``: the day ``submitted_from`` / ``submitted_to``
     compare against and ``/events/points`` reports as ``added_date``."""
     # A SQL literal, not a bound parameter: the SELECT and the GROUP BY must hold the same
     # expression, and two binds of one value are two expressions to Postgres.
-    return cast(func.timezone(literal_column("'UTC'"), Event.created_at), Date)
+    return cast(func.timezone(literal_column("'UTC'"), created_at), Date)
 
 
 def date_histogram(
     rows: Callable[[EventFilters], SAQuery], filters: EventFilters
 ) -> dict[str, Any]:
-    """The events per day on each date axis, ascending, days without a row left out, and the
-    events in all.
+    """Count matching rows per day on each date axis and in total. Skip days with no rows.
 
-    ``rows`` builds the caller's event query for a filter set. ``occurred_date`` counts it per
-    ``Event.occurred_date`` (rows without one skipped) under ``filters`` less its own
+    ``rows`` projects ``occurred_date`` and ``created_at`` for the caller's filter set. The first
+    axis counts by occurrence (rows without one skipped) under ``filters`` less its own
     ``occurred_date_from`` / ``occurred_date_to``; ``submitted`` counts it per
     :func:`submitted_day` under ``filters`` less ``submitted_from`` / ``submitted_to``. Each axis
     shows the spread its own window cuts from, while every other filter still applies. ``total``
     counts it under every filter, both windows included.
     """
 
-    def counts(day: Any, window: EventFilters) -> list[dict[str, Any]]:
+    def counts(axis: str, window: EventFilters) -> list[dict[str, Any]]:
+        matching = rows(window)
+        dates = matching.subquery().c
+        day = dates.occurred_date if axis == "occurred_date" else submitted_day(dates.created_at)
         query = (
-            rows(window)
-            .with_entities(day, func.count())
+            matching.session.query(day, func.count())
             .filter(day.is_not(None))
             .group_by(day)
             .order_by(day)
@@ -535,11 +541,9 @@ def date_histogram(
 
     return {
         "occurred_date": counts(
-            Event.occurred_date,
+            "occurred_date",
             replace(filters, occurred_date_from=None, occurred_date_to=None),
         ),
-        "submitted": counts(
-            submitted_day(), replace(filters, submitted_from=None, submitted_to=None)
-        ),
+        "submitted": counts("submitted", replace(filters, submitted_from=None, submitted_to=None)),
         "total": rows(filters).count(),
     }

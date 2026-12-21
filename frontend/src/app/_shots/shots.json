@@ -10,7 +10,7 @@
       "markers": [
         { "target": "aside a[href=\"/map\"]", "place": "right", "label": "Map: every located event, as a pin." },
         { "target": "aside a[href=\"/submit\"]", "place": "right", "label": "Submit: a geolocation or an import from X." },
-        { "target": "aside a[href=\"/feed\"]", "place": "right", "label": "Feed: what the analysts you follow publish." },
+        { "target": "aside a[href=\"/feed\"]", "place": "right", "label": "Feed shows recent activity from all analysts." },
         { "target": "aside a[href=\"/search\"]", "place": "right", "label": "Search, then About, which holds the guides." },
         { "target": "aside a[href^=\"/profile/\"]", "place": "right", "label": "Your profile, with your Drafts queue." },
         { "target": "aside a[href=\"/notifications\"]", "place": "right", "label": "Notifications, then Settings." },
@@ -69,8 +69,8 @@
       "dpr": 1,
       "alt": "The Feed page, signed in, numbered",
       "markers": [
-        { "target": "role=group[name=\"Feed scope\"]", "place": "right", "label": "Following shows the analysts you follow. All shows everyone." },
-        { "target": "article >> nth=0", "place": "left", "label": "A new geolocation or draft. Click to open it." },
+        { "target": "role=switch[name=\"Following\"]", "place": "right", "label": "Turn on Following to see only the analysts you follow." },
+        { "target": "article >> nth=0", "place": "left", "label": "Open a geolocation, draft or assist run by clicking its card." },
         { "target": "aside[aria-label=\"Filters\"]", "place": "top-left", "label": "Filters narrow the feed." }
       ]
     },

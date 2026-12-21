@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   EMPTY_FILTERS,
   anyActive,
-  datesOffered,
+  offeredDates,
   dayCounts,
   inWindow,
   offeredDimensions,
@@ -57,9 +57,9 @@ describe("the filter model", () => {
     expect(offeredDimensions("search", ["geolocated", "user"])).toContain("role");
     expect(offeredDimensions("search", ["geolocated"])).not.toContain("sourceStatus");
     expect(offeredDimensions("search", [])).toContain("sourceStatus");
-    expect(datesOffered("search", ["case"])).toBe(false);
-    expect(datesOffered("search", ["draft"])).toBe(true);
-    expect(datesOffered("map", ["site"])).toBe(true);
+    expect(offeredDates("search", ["case"])).toEqual([]);
+    expect(offeredDates("search", ["draft"])).toEqual(["eventDate", "added"]);
+    expect(offeredDates("map", ["site"])).toEqual(["eventDate", "added"]);
   });
 
   it("drops the values a pick no longer offers", () => {

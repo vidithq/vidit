@@ -264,12 +264,19 @@ class AssistRunListItem(BaseModel):
     source_kind: AssistSourceKind
     source_url: str | None = None
     thumbnail_url: str | None = None
+    proof_image_url: str | None = None
     source_media: list[AssistRunMediaRead] = Field(default_factory=list)
     author: AssistRunAuthorRead
     published_event_id: uuid.UUID | None = None
     duration_s: float | None = None
     created_at: datetime
     finished_at: datetime | None = None
+
+
+class FeedAssistRead(AssistRunListItem):
+    type: Literal["assist"] = "assist"
+    is_graphic: bool
+    feed_at: datetime
 
 
 class AssistRunRead(AssistRunListItem):
@@ -285,7 +292,6 @@ class AssistRunRead(AssistRunListItem):
     result_summary: AssistResultSummary | None = None
     steps: list[AssistStepRead] = Field(default_factory=list)
     metrics: AssistMetricsRead | None = None
-    proof_image_url: str | None = None
     has_osa_archive: bool = False
     can_cancel: bool = False
     error_message: str | None = None

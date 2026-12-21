@@ -77,6 +77,7 @@ from app.schemas.osa import OSA_MIME_PATTERN, OSA_SHA256_PATTERN, OSA_URL_PATTER
 from app.services import assist_client
 from app.services import cases as cases_service
 from app.services import osa as osa_service
+from app.services.case_reads import visible_source_predicate
 from app.services.event_filters import owner_username_matches
 from app.services.evidence_processing import (
     DERIVATIVE_CONTENT_TYPE,
@@ -181,7 +182,7 @@ def _user_can_use_assist(user: User | None) -> bool:
     return bool(user.is_admin or user.username.lower() in allowlist)
 
 
-def _viewer_can_read_runs(viewer: User | None) -> bool:
+def viewer_can_read_runs(viewer: User | None) -> bool:
     return not settings.geolocation_assist_allowlist or _user_can_use_assist(viewer)
 
 
@@ -1190,7 +1191,12 @@ def _to_list_item(
         title=run.title,
         source_kind=run.source_kind,
         source_url=run.source_url,
-        thumbnail_url=storage.public_url(run.thumbnail_key) if run.thumbnail_key else None,
+        thumbnail_url=(
+            storage.public_url(run.thumbnail_key)
+            if run.thumbnail_key and (run.source_kind != "source" or source_media)
+            else None
+        ),
+        proof_image_url=storage.public_url(run.proof_image_key) if run.proof_image_key else None,
         source_media=source_media or [],
         author=_author_read(run.user),
         published_event_id=run.published_event_id,
@@ -1226,14 +1232,15 @@ def _resolve_runs_source_media_map(
     source_ids = {r.source_id for r in unresolved if r.source_id is not None}
     sources_by_id: dict[uuid.UUID, Source] = {}
     if source_ids:
-        for candidate in (
-            db.query(Source)
-            .options(joinedload(Source.media), joinedload(Source.owner))
-            .filter(Source.id.in_(source_ids))
-            .all()
-        ):
-            if cases_service.source_visible_to(db, candidate, viewer, allow_removed_for_owner=True):
-                sources_by_id[candidate.id] = candidate
+        sources_by_id = {
+            source.id: source
+            for source in db.query(Source)
+            .options(joinedload(Source.media))
+            .filter(
+                Source.id.in_(source_ids),
+                visible_source_predicate(viewer, allow_removed_for_owner=True),
+            )
+        }
 
     event_ids = {
         r.published_event_id
@@ -1268,7 +1275,6 @@ def _resolve_runs_source_media_map(
 
 
 def _to_run_read(db: Session, run: AssistRun, *, viewer: User | None) -> AssistRunRead:
-    storage = get_storage()
     search_area: AssistSearchArea | None = None
     if run.search_area is not None:
         if run.search_area.get("kind") == "circle":
@@ -1305,7 +1311,6 @@ def _to_run_read(db: Session, run: AssistRun, *, viewer: User | None) -> AssistR
         result_summary=summary,
         steps=steps,
         metrics=metrics,
-        proof_image_url=storage.public_url(run.proof_image_key) if run.proof_image_key else None,
         has_osa_archive=bool(run.result_osa_key),
         can_cancel=can_cancel,
         error_message=run.error_message,
@@ -2116,7 +2121,7 @@ def create_draft_from_run(db: Session, *, user: User, run_id: uuid.UUID) -> Assi
 
 
 def get_run(db: Session, *, run_id: uuid.UUID, viewer: User | None) -> AssistRunRead:
-    if not _viewer_can_read_runs(viewer):
+    if not viewer_can_read_runs(viewer):
         raise AssistRunNotFoundError("Assist run not found.")
     run = (
         db.query(AssistRun)
@@ -2147,7 +2152,7 @@ def list_runs(
     limit: int = 20,
     offset: int = 0,
 ) -> list[AssistRunListItem]:
-    if not _viewer_can_read_runs(viewer):
+    if not viewer_can_read_runs(viewer):
         return []
     query = db.query(AssistRun).options(joinedload(AssistRun.user)).filter(*visible_runs(viewer))
     if username:
@@ -2158,6 +2163,12 @@ def list_runs(
         .limit(limit)
         .all()
     )
+    return build_run_list(db, rows, viewer=viewer)
+
+
+def build_run_list(
+    db: Session, rows: list[AssistRun], *, viewer: User | None
+) -> list[AssistRunListItem]:
     media_map = _resolve_runs_source_media_map(db, rows, viewer=viewer)
     return [_to_list_item(row, source_media=media_map.get(row.id)) for row in rows]
 
@@ -2225,7 +2236,7 @@ def cancel_run(db: Session, *, user: User, run_id: uuid.UUID) -> AssistRunRead:
 def get_run_osa_bytes(
     db: Session, *, run_id: uuid.UUID, viewer: User | None = None
 ) -> tuple[bytes, str]:
-    if not _viewer_can_read_runs(viewer):
+    if not viewer_can_read_runs(viewer):
         raise AssistRunNotFoundError("Assist run not found.")
     run = db.query(AssistRun).filter(AssistRun.id == run_id, *visible_runs(viewer)).first()
     if run is None:

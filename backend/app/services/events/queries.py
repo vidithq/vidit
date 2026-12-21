@@ -7,7 +7,7 @@ import hashlib
 import re
 import uuid
 from dataclasses import asdict
-from datetime import UTC, date
+from datetime import UTC, date, datetime
 from typing import Any
 
 import orjson
@@ -36,6 +36,7 @@ from app.schemas.event import (
     EventSnapshotRead,
     EventSnapshotSourceRead,
     EventVersionRead,
+    FeedItemRead,
     PaginatedEventDetails,
     PossibleDuplicateRead,
 )
@@ -151,6 +152,12 @@ def _card_fields(geo: Event) -> dict[str, Any]:
 def build_event_list(geo: Event) -> EventList:
     """The caller eager-loads ``CREDIT_LOAD``."""
     return EventList(**_card_fields(geo), media=thumbnail_media(geo))
+
+
+def build_feed_item(geo: Event, at: datetime) -> FeedItemRead:
+    return FeedItemRead(
+        **_card_fields(geo), media=thumbnail_media(geo, prefer_image=True), feed_at=at
+    )
 
 
 def build_version_read(row: EventVersion) -> EventVersionRead:
