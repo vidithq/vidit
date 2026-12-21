@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 import { MEDIA_ORIGIN } from "./support/environment";
+import { SIGNED_IN_USER } from "./support/fixtures";
 import { answerWith, grantSession, mockApi } from "./support/mockApi";
 import { expectNoHorizontalOverflow, expectReadableFieldText } from "./support/narrowLayout";
 
@@ -13,6 +14,39 @@ test.describe("assist", () => {
       modes: ["geolocate", "prove"],
       quota: null,
     });
+  });
+
+  test("retries proof from an unverified location", async ({ page }) => {
+    const run = {
+      id: "original",
+      author: { username: SIGNED_IN_USER.username },
+      mode: "geolocate",
+      status: "succeeded",
+      outcome: "none",
+      has_unverified_location: true,
+      title: "Railway station",
+      source_kind: "link",
+      source_url: "https://example.com/footage",
+      source_media: [],
+      created_at: new Date().toISOString(),
+      steps: [],
+      result_summary: {
+        text: "The station roof matches. Visual proof is incomplete.",
+        candidates: [{ label: "Station", lat: 48.21, lng: 16.37 }],
+        landmarks: [{ label: "Clock tower", lat: 48.211, lng: 16.371 }],
+        proof_retry_until: new Date(Date.now() + 3600000).toISOString(),
+      },
+    };
+    await answerWith(page, "/assist/runs/original", run);
+    const retry = { ...run, id: "retry", status: "queued", outcome: null, result_summary: null };
+    await answerWith(page, "/assist/runs/original/retry-proof", retry);
+    await answerWith(page, "/assist/runs/retry", retry);
+    await page.goto("/assist/original");
+    await expect(page.getByText("Unverified location", { exact: true })).toBeVisible();
+    await expect(page.getByText("Clock tower")).toBeVisible();
+    await expectNoHorizontalOverflow(page);
+    await page.getByRole("button", { name: "Retry proof only" }).click();
+    await expect(page).toHaveURL(/\/assist\/retry$/);
   });
 
   test("renders video shot selection without overflow on narrow screens", async ({ page }) => {

@@ -2624,3 +2624,88 @@ def test_run_refuses_media_over_the_limits(client, regular_user, db, monkeypatch
     assert resp.status_code == 422, resp.text
     assert "at most 10 media files" in resp.json()["detail"]["message"]
     assert db.query(AssistRun).count() == 0
+
+
+def test_retry_proof_reuses_owned_input_before_deadline(
+    client, regular_user, second_user, db, monkeypatch
+):
+    _enable_assist(monkeypatch)
+    headers = login_as(client, regular_user)
+    submitted = []
+
+    def submit(request, archive):
+        submitted.append((request, archive))
+        return assist_client.ProviderSubmitResponse(
+            job_id=f"job-{len(submitted)}",
+            mode="geolocate",
+            status="queued",
+            created_at=datetime.now(UTC),
+        )
+
+    monkeypatch.setattr(assist_client, "submit_job", submit)
+    response = client.post(
+        "/api/v1/assist/runs",
+        headers=headers,
+        json={
+            "mode": "geolocate",
+            "source_kind": "link",
+            "upload_id": _stage_image_upload(client, regular_user),
+            "source_url": "https://example.com/post/88",
+        },
+    )
+    run = db.get(AssistRun, uuid.UUID(response.json()["id"]))
+    now = datetime.now(UTC)
+    monkeypatch.setattr(
+        assist_client,
+        "get_job",
+        lambda jid: assist_client.ProviderJobStatus(
+            job_id=jid,
+            mode="geolocate",
+            status="succeeded",
+            stage=None,
+            stage_detail=None,
+            progress=1.0,
+            outcome="none",
+            created_at=now,
+            started_at=now,
+            finished_at=now,
+            duration_s=40,
+            error=None,
+            cost_usd=0.25,
+        ),
+    )
+    monkeypatch.setattr(assist_client, "get_job_trace", lambda _jid: None)
+    monkeypatch.setattr(
+        assist_client,
+        "get_job_result",
+        lambda _jid: assist_client.ProviderJobResult(
+            outcome="none",
+            json_body={
+                "text": "No location verified.",
+                "candidates": [{"lat": 48.21, "lng": 16.37, "label": "Station"}],
+                "landmarks": [{"lat": 48.211, "lng": 16.371, "label": "Clock tower"}],
+                "proof_retry_until": (now + timedelta(hours=1)).isoformat(),
+            },
+        ),
+    )
+    result = client.get(f"/api/v1/assist/runs/{run.id}", headers=headers).json()
+    assert result["has_unverified_location"]
+    assert result["result_summary"]["landmarks"][0]["label"] == "Clock tower"
+    assert result["result_summary"]["candidates"][0]["lat"] == 48.21
+    assert not result["has_osa_archive"]
+    route = f"/api/v1/assist/runs/{run.id}/retry-proof"
+    db.refresh(run)
+    original = run.result_summary
+    run.result_summary = {**original, "proof_retry_until": (now - timedelta(hours=1)).isoformat()}
+    db.commit()
+    assert client.post(route, headers=headers).status_code == 422
+    run.result_summary = original
+    db.commit()
+    assert client.post(route, headers=login_as(client, second_user)).status_code == 422
+    retry = client.post(route, headers=login_as(client, regular_user))
+    assert retry.status_code == 201, retry.text
+    assert retry.json()["id"] != str(run.id)
+    assert submitted == [
+        submitted[0],
+        ({"mode": "geolocate", "proof_retry_of": "job-1"}, submitted[0][1]),
+    ]

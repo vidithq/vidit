@@ -28,6 +28,7 @@ function run(overrides: Partial<AssistRunRead> = {}): AssistRunRead {
   return {
     id: "run-1",
     mode: "geolocate",
+    has_unverified_location: false,
     status: "succeeded",
     outcome: "place",
     title: null,

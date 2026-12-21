@@ -130,6 +130,7 @@ const assistHit: SearchHit = {
   title: "Kakhovka bridge",
   title_highlight: "\u0002Kakhovka\u0003 bridge",
   mode: "prove",
+  has_unverified_location: false,
   status: "succeeded",
   outcome: "place",
   source_kind: "link",

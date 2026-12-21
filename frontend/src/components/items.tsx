@@ -213,7 +213,7 @@ export function assistRunItem(
   run: AssistRunListItem,
   options?: { showAuthor?: boolean; isGraphic?: boolean },
 ): ItemData {
-  const badge = assistStatusBadge(run.status, run.outcome, run.mode);
+  const badge = assistStatusBadge(run.status, run.outcome, run.mode, run.has_unverified_location);
   const duration = formatAssistDuration(run.duration_s);
   const extra: string[] = [ASSIST_MODE_LABELS[run.mode]];
   if (duration) extra.push(duration);

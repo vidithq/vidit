@@ -81,7 +81,9 @@ export default function AssistRunPage() {
     onChanged: refetch,
   });
 
-  const [nowMs, setNowMs] = useState<number | null>(null);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const retryUntil = Date.parse(run?.result_summary?.proof_retry_until ?? "");
+  const canRetryProof = run?.outcome === "none" && retryUntil > nowMs;
   const [proofLightboxOpen, setProofLightboxOpen] = useState(false);
 
   const active = run ? isAssistRunActive(run.status) : false;
@@ -103,12 +105,22 @@ export default function AssistRunPage() {
   }, [active, refetch]);
 
   useEffect(() => {
-    if (!active) return;
-    const tick = setInterval(() => {
-      setNowMs(Date.now());
-    }, 1000);
-    return () => clearInterval(tick);
-  }, [active]);
+    if (!active && !canRetryProof) return;
+    const tick = setTimeout(() => setNowMs(Date.now()), active ? 1000 : retryUntil - nowMs);
+    return () => clearTimeout(tick);
+  }, [active, canRetryProof, retryUntil, nowMs]);
+
+  const proofMutation = useMutation(
+    () => apiFetch<AssistRunRead>(`${assistRunPath(runId)}/retry-proof`, { method: "POST" }),
+    {
+      onError: assistErrorMessage,
+      fallback: "Could not retry the visual proof.",
+      onSuccess: ({ id }) => {
+        refreshConfig();
+        router.push(assistRunHref(id));
+      },
+    },
+  );
 
   const cancelMutation = useMutation(() => cancelAssistRun(runId), {
     onError: assistErrorMessage,
@@ -158,11 +170,11 @@ export default function AssistRunPage() {
     return <PageLoading />;
   }
 
-  const badge = assistStatusBadge(run.status, run.outcome, run.mode);
+  const badge = assistStatusBadge(run.status, run.outcome, run.mode, run.has_unverified_location);
   const title = assistRunDisplayTitle(run);
   const startedAtMs = new Date(run.started_at ?? run.created_at).getTime();
   const liveElapsedS =
-    active && nowMs !== null && Number.isFinite(startedAtMs)
+    active && Number.isFinite(startedAtMs)
       ? Math.max(0, (nowMs - startedAtMs) / 1000)
       : null;
   const durationLabel = formatAssistDuration(run.duration_s ?? liveElapsedS);
@@ -174,6 +186,7 @@ export default function AssistRunPage() {
   const retryHref = assistHref({ fromRun: run.id });
 
   const actionError =
+    proofMutation.error ??
     cancelMutation.error ??
     downloadMutation.error ??
     createDraftMutation.error ??
@@ -234,14 +247,26 @@ export default function AssistRunPage() {
       )}
 
       {isAuthor && run.status === "succeeded" && (run.outcome === "area" || run.outcome === "none") && (
-        <Link href={retryHref} className={buttonClasses("primary")}>
-          <ActionIcon action="retry" />
-          {run.mode === "prove"
-            ? "Retry with adjusted target"
-            : area
-              ? "Retry with this area"
-              : "Try again"}
-        </Link>
+        <>
+          {canRetryProof && (
+            <Button
+              action="retry"
+              variant="primary"
+              disabled={proofMutation.loading}
+              onClick={() => void proofMutation.run()}
+            >
+              {proofMutation.loading ? "Starting…" : "Retry proof only"}
+            </Button>
+          )}
+          <Link href={retryHref} className={buttonClasses(canRetryProof ? "secondary" : "primary")}>
+            <ActionIcon action="retry" />
+            {run.mode === "prove"
+              ? "Retry with adjusted target"
+              : area
+                ? "Retry with this area"
+                : "Try again"}
+          </Link>
+        </>
       )}
 
       {isAuthor && (run.status === "failed" || run.status === "cancelled") && (

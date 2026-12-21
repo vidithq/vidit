@@ -32,6 +32,7 @@ test.describe("profile", () => {
       title_highlight: null,
       is_graphic: false,
       mode: "geolocate",
+      has_unverified_location: false,
       status: "succeeded",
       outcome: "place",
       source_kind: "link",

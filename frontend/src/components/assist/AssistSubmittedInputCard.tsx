@@ -226,7 +226,16 @@ export function AssistRunCandidates({ run }: { run: AssistRunRead }) {
   // Older providers list places considered without saying whether they were ruled out.
   const groups = [
     { title: "Ruled out", items: candidates.filter((c) => c.rejection_reason) },
-    { title: "Candidates considered", items: candidates.filter((c) => !c.rejection_reason) },
+    {
+      title: run.has_unverified_location ? "Unverified location" : "Candidates considered",
+      items: candidates.filter((c) => !c.rejection_reason),
+    },
+    {
+      title: "Proposed landmarks",
+      items: run.outcome === "none"
+        ? (run.result_summary?.landmarks ?? []).map((point) => ({ ...point, rejection_reason: null }))
+        : [],
+    },
   ];
   return groups.filter(({ items }) => items.length > 0).map(({ title, items }) => (
     <section key={title}>

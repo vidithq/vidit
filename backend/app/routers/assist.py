@@ -265,6 +265,18 @@ def download_assist_run_osa(
     )
 
 
+@router.post("/runs/{run_id}/retry-proof", response_model=AssistRunRead, status_code=201)
+@limiter.limit("10/minute")
+def retry_assist_proof(
+    request: Request,
+    run_id: uuid.UUID,
+    db: DB,
+    current_user: CurrentUser,
+) -> AssistRunRead:
+    """Retry visual proof for an unverified candidate using the original input and analysis."""
+    return assist_service.retry_proof(db, user=current_user, run_id=run_id)
+
+
 @router.post("/runs/{run_id}/draft", response_model=AssistDraftCreateRead)
 @limiter.limit("30/minute")
 def create_assist_run_draft(

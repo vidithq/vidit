@@ -215,6 +215,7 @@ class AssistCandidateRead(BaseModel):
 
 
 class AssistResultSummary(BaseModel):
+    proof_retry_until: datetime | None = None
     location: AssistLocationRead | None = None
     camera: AssistPointRead | None = None
     landmarks: list[AssistPointRead] = Field(default_factory=list)
@@ -257,6 +258,7 @@ class AssistRunMediaRead(BaseModel):
 
 
 class AssistRunListItem(BaseModel):
+    has_unverified_location: bool = False
     id: uuid.UUID
     mode: AssistMode
     status: AssistStatus
