@@ -124,7 +124,7 @@ Every remaining frontend mirror of backend behavior is listed below. Update both
 | `lib/filters.ts::KIND_DIMENSIONS` | `search._TYPE_FILTERS` | search panel offers a filter that leaves the picked kind out, or hides one that narrows it |
 | `lib/filters.ts::DIMENSIONS` surfaces (`media`, date windows on feed) | `routers/_filters.event_filters` on `GET /feed`, `GET /events`, `GET /events/points`, `GET /events/points/columns`, `GET /events/points/ids`, `GET /search` | panel offers a filter the API ignores |
 | `lib/archive.ts` keep-allowlist, root discovery | `tweet_ingest/archive_zip.py` | client trims files the server needs, or uploads an export it refuses |
-| `app/assist/page.tsx` query parameters `mode`, `source_url`, `lat`, `lng` | `bot.compose_assist_shots_reply` | the bot's shot selection link opens an empty assist form |
+| `app/assist/page.tsx` query parameters `mode`, `source_url`, `lat`, `lng`, `note` | `bot.compose_assist_shots_reply` | the bot's shot selection link opens an empty assist form or drops the analyst note |
 | `lib/mediaUrls.ts::displayUrlsFor` | `storage.derivative_key` (`_hero`, `_thumb`) | source image requests a nonexistent derivative (403) |
 | `lib/viewport.ts` | `event_filters.parse_bbox` field order and bounds | map bbox is refused or filters the wrong area |
 | `lib/pagination.ts` | `routers/_pagination.py::next_link` `Link` header shape | paging stops after page one |

@@ -181,6 +181,22 @@ export function formatShotRangeLabel(shot: Pick<AssistShotRead, "start_s" | "end
   return `${startLabel} -> ${endLabel}`;
 }
 
+export function mergePostTextWithContext(
+  current: string,
+  postText: string,
+  prefillNote: string,
+): string {
+  const cleanPost = postText.trim();
+  if (!cleanPost) return current;
+  if (!current.trim()) return cleanPost.slice(0, ASSIST_CONTEXT_MAX_LEN);
+  const cleanNote = prefillNote.trim();
+  if (!cleanNote || current.trim() !== cleanNote) return current;
+  const noteBlock = `Analyst note: ${cleanNote}`;
+  const budget = ASSIST_CONTEXT_MAX_LEN - noteBlock.length - 2;
+  if (budget <= 0) return noteBlock.slice(0, ASSIST_CONTEXT_MAX_LEN);
+  return `${cleanPost.slice(0, budget)}\n\n${noteBlock}`;
+}
+
 export function formatQuotaResetUtc(iso: string | null | undefined): string {
   if (!iso) return "00:00 UTC";
   const parsed = new Date(iso);

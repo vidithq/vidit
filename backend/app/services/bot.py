@@ -12,7 +12,7 @@ import logging
 import re
 import uuid
 from collections import Counter
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from contextlib import ExitStack
 from dataclasses import dataclass
 from datetime import UTC, datetime, time, timedelta
@@ -27,9 +27,11 @@ from app.config import settings
 from app.models.bot_mention import BotCatchUpCursor, BotMention, BotMentionOutcome
 from app.models.event import ORIGIN_X_BOT
 from app.models.user import User
+from app.schemas.assist import AssistClipRange
 from app.services.bot_assist import (
     AssistBotCommand,
     AssistCommandMode,
+    format_clip_ranges_summary,
     handle_assist_mention,
     implicit_geolocate_command,
     parse_assist_command,
@@ -314,10 +316,20 @@ def compose_reply(
     )
 
 
-def compose_assist_reply(run_id: str, *, mode: AssistCommandMode) -> str:
+_SHOTS_LINK_NOTE_MAX = 400
+
+
+def compose_assist_reply(
+    run_id: str,
+    *,
+    mode: AssistCommandMode,
+    clip_ranges: Sequence[AssistClipRange] = (),
+) -> str:
     """Single in-thread reply when an assist run starts from an X mention."""
     label = "Geolocation run started" if mode == "geolocate" else "Proof run started"
-    return _within_reply_cap(f"✅ {label}\n{app_url(f'/assist/{run_id}')}")
+    summary = format_clip_ranges_summary(clip_ranges)
+    head = f"✅ {label} ({summary})" if summary else f"✅ {label}"
+    return _within_reply_cap(f"{head}\n{app_url(f'/assist/{run_id}')}")
 
 
 def compose_assist_shots_reply(source_url: str, *, command: AssistBotCommand) -> str:
@@ -326,6 +338,9 @@ def compose_assist_shots_reply(source_url: str, *, command: AssistBotCommand) ->
     query: dict[str, str | float] = {"mode": command.mode, "source_url": source_url}
     if command.target is not None:
         query |= {"lat": command.target.lat, "lng": command.target.lng}
+    note = command.note.strip()
+    if note:
+        query["note"] = note[:_SHOTS_LINK_NOTE_MAX]
     return _within_reply_cap(
         f"⚠ Several shots detected: pick the ones to {command.mode}\n"
         f"{app_url(f'/assist?{urlencode(query)}')}"
@@ -443,7 +458,9 @@ def _process_mention(
         if result.run_id is not None:
             reply_id = _reply_within_budget(
                 mention,
-                compose_assist_reply(result.run_id, mode=assist_cmd.mode),
+                compose_assist_reply(
+                    result.run_id, mode=assist_cmd.mode, clip_ranges=result.clip_ranges
+                ),
                 allowed=reply_allowed,
                 written="assist run started",
                 client=x_write_client,

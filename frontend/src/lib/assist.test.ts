@@ -19,6 +19,7 @@ import {
   formatShotRangeLabel,
   formatShotTimecode,
   handoffAssistRunToSubmit,
+  mergePostTextWithContext,
   parseViditSourceId,
   type AssistRunCreate,
 } from "./assist";
@@ -287,6 +288,20 @@ describe("assist API calls and Submit handoff", () => {
       body: JSON.stringify({ upload_id: "u1" }),
       signal: undefined,
     });
+  });
+
+  it("merges extracted post text with a prefilled bot note without clobbering manual edits", () => {
+    expect(mergePostTextWithContext("", "Post body", "")).toBe("Post body");
+    expect(mergePostTextWithContext("near depot", "Post body", "near depot")).toBe(
+      "Post body\n\nAnalyst note: near depot",
+    );
+    expect(mergePostTextWithContext("edited by user", "Post body", "near depot")).toBe(
+      "edited by user",
+    );
+    const longPost = "P".repeat(3500);
+    const merged = mergePostTextWithContext("keep this note", longPost, "keep this note");
+    expect(merged.length).toBeLessThanOrEqual(3000);
+    expect(merged.endsWith("\n\nAnalyst note: keep this note")).toBe(true);
   });
 
   it("preserves backend quota detail for monthly budget exhaustion", async () => {

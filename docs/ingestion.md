@@ -325,7 +325,7 @@ The bot layers mention delivery and capped replies onto the shared engine. Manag
 | Open detection updated | `✅` reading *updated*, warnings, link | Within reply caps (`updated`) |
 | Refusal or write failure | `❌ Nothing saved`, one `⚠` line (refusal code or admin contact), guide link | Linked author and not a reply to the bot |
 | `no_account` | `❌ No Vidit account linked to this handle`, one `⚠` line (admin contact to ask for one), guide link | First `no_account` reply to the handle, no account carries the handle, not a reply to the bot, within reply caps |
-| Assist run started | `✅ Geolocation run started` or `✅ Proof run started`, run link | Within reply caps (`created`) |
+| Assist run started | `✅ Geolocation run started` or `✅ Proof run started` (with trimmed ranges when provided), run link | Within reply caps (`created`) |
 | Assist footage with several shots | `⚠ Several shots detected`, prefilled assist form link | Within reply caps (`skipped`) |
 | Assist command refused | `❌ Assist run not started`, one `⚠` line with the reason, guide link | Within reply caps (`skipped`) |
 | `inherited`, `skipped` detection, repeated `no_account` | None | Silent |
@@ -336,19 +336,19 @@ An assist command starts a geolocation assist run from X. It needs `GEOLOCATION_
 
 | Command | Run mode | Arguments |
 |---|---|---|
-| `@ViditBot geolocate [note]` | `geolocate` | Optional free-text note. |
-| `@ViditBot prove <coordinate> [note]` | `prove` | A target coordinate, then an optional note. The first coordinate is the target. |
+| `@ViditBot geolocate [ranges] [note]` | `geolocate` | Optional video timestamp ranges and free-text note. |
+| `@ViditBot prove <coordinate> [ranges] [note]` | `prove` | A target coordinate, plus optional video timestamp ranges and note. The first coordinate is the target. |
 | Bare `@ViditBot` in a reply to another author's post | `geolocate` | None. |
 
-The keyword is case-insensitive and can end with `:`, `,` or `;`. Text after the keyword goes into the run context as the analyst note. `bot_assist._compose_context` writes the footage post's text first (cut at 1,000 characters), then the note, then the text of the [named posts](#the-chase). It cuts the result at `ASSIST_CONTEXT_MAX_LENGTH` (3,000 characters).
+The keyword is case-insensitive and can end with `:`, `,` or `;`. `bot_assist._extract_clip_ranges` reads explicit video timestamp ranges (`M:SS-M:SS`, `H:MM:SS-H:MM:SS`, `from X to Y`, `between X and Y`, with `-`, Unicode dashes, `->`, `→`, or `to`), ignoring ranges followed by time-of-day markers (`UTC`, `GMT`, `local`, `am`, `pm`, and common timezone codes). Parsed ranges are sorted, checked for order, overlap, and the 20-range cap (`ASSIST_MAX_CLIP_RANGES`), and stripped from the analyst note so pre-cut timestamps do not mislead the engine after trimming. For `prove`, the first coordinate is also stripped from the note. `bot_assist._compose_context` writes the footage post's text first (cut at 1,000 characters, narrowed further if needed so the note fits), then the note, then the text of the [named posts](#the-chase). It cuts the result at `ASSIST_CONTEXT_MAX_LENGTH` (3,000 characters).
 
 **Bare tag:** A reply that holds only mentions, with no media and no quote, under a post by another author reads as `geolocate`. The detection engine never reads another author's parent, so this tag can import nothing. The rule reads `Mention.in_reply_to_user_id`: a reply to the author's own post keeps the [bare-tag climb](#what-acquisition-reads), and a reply to the bot is excluded. Any text beyond mentions keeps the tag in the detection engine, so a typed sentence never spends a run. The rule is off while assist is not configured. A bare tag that X carried over from a parent that mentions the bot stays `inherited`.
 
 - **Footage post:** `bot_assist._resolve_source_post` reads the first of these posts that carries a photo or video: the post the mention quotes, the post the mention replies to (any author) or the post that parent quotes, then the mention itself. A video outranks a photo.
-- **Checks before any media fetch:** `assist.check_can_start_run` verifies the configuration, the account's access, the daily quotas and the monthly budget.
-- **Single shot:** `uploads.stage_source_bytes` stages the media as a private upload, and `assist.create_run` starts the run with the footage post as `source_url`, its first line as the title, and its text, the analyst note and the named post texts as context. No public source exists before the analyst reviews the run.
-- **Several shots:** When the provider cuts the video into more than one shot (`assist_client.detect_shots`), no run starts. The reply links `/assist` with `mode`, `source_url`, and for `prove` `lat` and `lng`, so the analyst picks the shots on the assist form. The link does not carry the analyst note: the form fills its context field from the text of the footage post and of the posts it names, and the analyst types the note again. A shot detection failure counts as a single shot.
-- **Refusals:** The reply names the reason: assist is not enabled, the account has no assist access, `prove` has no coordinate, a run is already active, a quota or budget is reached, the post is unreadable, the post carries no photo or video, or the media fetch fails.
+- **Checks before any media fetch:** `assist.check_can_start_run` verifies the configuration, the account's access, the daily quotas and the monthly budget. Invalid timestamp ranges fail before any media fetch, and timestamps on a photo fail before downloading the file.
+- **Single shot or explicit ranges:** `uploads.stage_source_bytes` stages the media as a private upload, and `assist.create_run` starts the run with the footage post as `source_url`, its first line as the title, any parsed `clip_ranges`, and the post text, the analyst note and the named post texts as context. When `clip_ranges` is present on a video, the bot skips `detect_shots` and lists the trimmed segments in the start reply (`0:12 -> 0:24` for 1 to 2 ranges, or `N clips`). No public source exists before the analyst reviews the run.
+- **Several shots (no timestamps):** When the analyst gave no timestamps and the provider cuts the video into more than one shot (`assist_client.detect_shots`), no run starts. The reply links `/assist` with `mode`, `source_url`, `note` (capped at 400 characters when non-empty), and for `prove` `lat` and `lng`, so the analyst picks the shots on the assist form with the note prefilled. When the form fetches the link, `mergePostTextWithContext` merges the extracted post text ahead of the prefilled note. A shot detection failure counts as a single shot.
+- **Refusals:** The reply names the reason: assist is not enabled, the account has no assist access, `prove` has no coordinate, invalid, overlapping, out-of-range, or photo timestamps, a run is already active, a quota or budget is reached, the post is unreadable, the post carries no photo or video, or the media fetch fails.
 
 ## The Bluesky bot
 

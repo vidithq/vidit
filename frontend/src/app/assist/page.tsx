@@ -33,6 +33,7 @@ import {
   assistRunPath,
   assistRunsPath,
   createAssistRun,
+  mergePostTextWithContext,
   parseViditSourceId,
   type AssistRunCreate,
   type AssistRunListItem,
@@ -79,7 +80,7 @@ function AssistWorkspace() {
     }
   }, [userId, refreshConfig]);
 
-  // Mirror: `bot.compose_assist_shots_reply` links here with `mode`, `source_url`, `lat` and `lng`.
+  // Mirror: `bot.compose_assist_shots_reply` links here with `mode`, `source_url`, `lat`, `lng` and `note`.
   const prefillLat = cleanNumber(searchParams.get("lat") ?? "");
   const prefillLng = cleanNumber(searchParams.get("lng") ?? "");
   const prefillPair =
@@ -87,13 +88,14 @@ function AssistWorkspace() {
       ? pairInputs({ lat: prefillLat, lng: prefillLng })
       : null;
   const prefillSourceId = parseViditSourceId(searchParams.get("source_id") ?? "");
+  const prefillNote = (searchParams.get("note") ?? "").trim().slice(0, ASSIST_CONTEXT_MAX_LEN);
   const fromRunId = searchParams.get("from_run")?.trim() || null;
 
   const [source, setSource] = useState<AssistSourceValue>(() =>
     emptyAssistSource(prefillSourceId ?? searchParams.get("source_url") ?? ""),
   );
   const [autoLookupSourceId, setAutoLookupSourceId] = useState<string | null>(prefillSourceId);
-  const [context, setContext] = useState("");
+  const [context, setContext] = useState(prefillNote);
   const [shape, setShape] = useState<ZoneShape>(
     searchParams.get("mode") === "prove" ? "point" : "circle",
   );
@@ -317,7 +319,7 @@ function AssistWorkspace() {
         onChange={setSource}
         autoLookupSourceId={autoLookupSourceId}
         onPostTextExtracted={(postText) => {
-          setContext((prev) => (prev.trim() ? prev : postText.slice(0, ASSIST_CONTEXT_MAX_LEN)));
+          setContext((prev) => mergePostTextWithContext(prev, postText, prefillNote));
         }}
       />
 
