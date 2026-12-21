@@ -164,12 +164,14 @@ export default function BotGuidePage() {
           </li>
           <li>
             <span className={TERM}>@ViditBot geolocate</span> does the same
-            anywhere else: in a quote, on your own post, or with a note.
+            anywhere else: in a quote, on your own post, with video timestamps,
+            or with a note.
           </li>
           <li>
             <span className={TERM}>@ViditBot prove 48.123456, 37.654321</span>{" "}
             starts a proof run for that coordinate. The first coordinate after
-            the command is the target.
+            the command is the target. You can also include video timestamps
+            and a note.
           </li>
         </ul>
         <div className={TILE}>
@@ -194,14 +196,53 @@ export default function BotGuidePage() {
           </div>
         </div>
         <div className={TILE}>
+          <h3 id="segments" className={TILE_TITLE}>
+            Select video segments
+          </h3>
+          <p className={`mt-1.5 mb-3 ${NOTE}`}>
+            For compilation videos or long clips, add one or more{" "}
+            <span className={TERM}>MM:SS-MM:SS</span> ranges after geolocate or
+            prove (for example <span className={TERM}>0:12-0:24</span> or{" "}
+            <span className={TERM}>0:12-0:24, 0:40-0:52</span>). Written forms
+            such as <span className={TERM}>between 0:12 and 0:24</span> or{" "}
+            <span className={TERM}>from 0:12 to 0:24</span> also work.
+          </p>
+          <p className={`mb-4 ${NOTE}`}>
+            The bot trims the video to those segments and starts the run
+            directly. Any other text in the same reply reaches the run as your
+            note.
+          </p>
+          <div className="space-y-3 sm:max-w-md">
+            <MockPost {...MOCK_ANALYST} replyingTo={MOCK_FOOTAGE.handle}>
+              <MockPostLink>{MOCK_BOT.handle}</MockPostLink>
+              {
+                " geolocate 0:12-0:24, 0:40-0:52 eastern rail yard, camera faces north"
+              }
+            </MockPost>
+            <div className="pl-6">
+              <MockPost {...MOCK_BOT} replyingTo={MOCK_ANALYST.handle}>
+                {"✅ Geolocation run started (0:12 -> 0:24, 0:40 -> 0:52)\n"}
+                <MockPostLink>…/assist/3f2a9c1e</MockPostLink>
+              </MockPost>
+            </div>
+          </div>
+          <p className={`mt-3 ${NOTE}`}>
+            Times of day followed by UTC, local, am, or pm stay in your note
+            and do not trim the video.
+          </p>
+        </div>
+        <div className={TILE}>
           <h3 id="note" className={TILE_TITLE}>
             Add what you know
           </h3>
           <p className={`mt-1.5 mb-4 ${NOTE}`}>
             Text after geolocate or prove reaches the run as your note, with
-            the text of the footage post: a date, a direction, a rough location. The run also gets the text of the posts that the footage post quotes or links. The whole context holds 3,000 characters. A tag
-            with a note needs the command, since a reply with other text and
-            no command is read as an import.
+            the text of the footage post: a date, a direction, a rough location.
+            The run also gets the text of the posts that the footage post quotes
+            or links. The whole context holds 3,000 characters, with your note
+            kept in full first. A tag with a note or timestamps needs the
+            command, since a reply with other text and no command is read as an
+            import.
           </p>
           <div className="sm:max-w-md">
             <MockPost {...MOCK_ANALYST} replyingTo={MOCK_FOOTAGE.handle}>
@@ -211,10 +252,10 @@ export default function BotGuidePage() {
           </div>
         </div>
         <p className={NOTE}>
-          The bot answers with a link to the run. When the video holds several
-          shots, no run starts: the bot answers with a link to the Assist form,
-          where you pick the shots to run. The link does not carry your note,
-          so type it again in the Context field of the form.
+          The bot answers with a link to the run. When a video holds several
+          shots and you gave no timestamps, no run starts: the bot answers with
+          a link to the Assist form with your note prefilled, where you pick
+          the shots visually.
         </p>
         <div className="sm:max-w-md">
           <MockPost {...MOCK_BOT} replyingTo={MOCK_ANALYST.handle}>
@@ -253,15 +294,18 @@ export default function BotGuidePage() {
             <span className={TERM}>
               Geolocation run started, Proof run started:
             </span>{" "}
-            the run is on Vidit, at the link.
+            the run is on Vidit, at the link. When you gave timestamps, the
+            status line lists the trimmed segments.
           </li>
           <li>
-            <span className={TERM}>Several shots detected:</span> pick the
-            shots on the Assist form, at the link.
+            <span className={TERM}>Several shots detected:</span> no timestamps
+            were given on a multi-shot video. Open the link to pick the shots on
+            the Assist form, with your note prefilled.
           </li>
           <li>
             <span className={TERM}>Assist run not started:</span> the next
-            line names why: no photo or video, no coordinate after prove, a run
+            line names why: no photo or video, no coordinate after prove,
+            invalid or out-of-range timestamps, timestamps on a photo, a run
             already in progress, or a limit reached. The link opens this guide.
           </li>
         </ul>

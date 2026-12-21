@@ -143,6 +143,41 @@ def scan_coords(text: str) -> CoordScan:
     return CoordScan(coords=coords, out_of_bounds=out_of_bounds)
 
 
+def strip_first_coord(text: str) -> str:
+    """Remove the first in-bounds coordinate span from ``text`` and clean surrounding separators."""
+    for regex, extractor in (
+        (_DECIMAL_PAIR_RE, lambda m: (float(m.group(1)), float(m.group(2)))),
+        (
+            _DECIMAL_HEMI_SUFFIX_RE,
+            lambda m: (
+                _signed(float(m.group(1)), m.group(2)),
+                _signed(float(m.group(3)), m.group(4)),
+            ),
+        ),
+        (
+            _DECIMAL_HEMI_PREFIX_RE,
+            lambda m: (
+                _signed(float(m.group(2)), m.group(1)),
+                _signed(float(m.group(4)), m.group(3)),
+            ),
+        ),
+        (
+            _DMS_RE,
+            lambda m: (
+                _signed(_dms(m.group(1), m.group(2), m.group(3)), m.group(4)),
+                _signed(_dms(m.group(5), m.group(6), m.group(7)), m.group(8)),
+            ),
+        ),
+        (_GMAPS_RE, lambda m: (float(m.group(1)), float(m.group(2)))),
+    ):
+        for match in regex.finditer(text):
+            lat, lng = extractor(match)
+            if _coord_in_bounds(lat, lng):
+                trimmed = f"{text[: match.start()]} {text[match.end() :]}"
+                return re.sub(r"\s+", " ", trimmed).strip(" ,;:")
+    return text.strip()
+
+
 # The X handle grammar: 1 to 15 word characters.
 _HANDLE = r"[A-Za-z0-9_]{1,15}"
 

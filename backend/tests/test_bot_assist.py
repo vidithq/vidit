@@ -13,6 +13,7 @@ from app.errors import AssistProviderError
 from app.models.assist_run import AssistRun
 from app.models.source import Source
 from app.models.upload import Upload
+from app.schemas.assist import ASSIST_CONTEXT_MAX_LENGTH, AssistClipRange
 from app.services import assist_client, bot, bot_assist
 from app.services.tweet_ingest.records import ParsedMedia, TweetRecord
 from app.services.x_api import Mention
@@ -79,6 +80,7 @@ def test_parse_assist_command_variants():
     assert cmd_prove.target is not None
     assert abs(cmd_prove.target.lat - 48.2791) < 1e-6
     assert abs(cmd_prove.target.lng - 37.1880) < 1e-6
+    assert cmd_prove.note == "camera facing north"
 
     cmd_prove_missing = bot_assist.parse_assist_command(
         "@ViditBot prove no coords here", "ViditBot"
@@ -422,14 +424,19 @@ def _drain_video_mention(
 
 
 @pytest.mark.parametrize(
-    ("command", "query"),
+    ("command", "query", "expected_tail"),
     [
-        ("geolocate the depot", "mode=geolocate"),
-        ("prove 48.2791, 37.1880", "mode=prove"),
+        ("geolocate the depot", "mode=geolocate", "&note=the+depot"),
+        ("prove 48.2791, 37.1880", "mode=prove", "&lat=48.2791&lng=37.188"),
+        (
+            "prove 48.2791, 37.1880 facing north",
+            "mode=prove",
+            "&lat=48.2791&lng=37.188&note=facing+north",
+        ),
     ],
 )
 def test_a_video_of_several_shots_gets_a_shot_selection_link_and_no_run(
-    db, regular_user, monkeypatch, command, query
+    db, regular_user, monkeypatch, command, query, expected_tail
 ):
     replies = _drain_video_mention(
         db,
@@ -446,7 +453,7 @@ def test_a_video_of_several_shots_gets_a_shot_selection_link_and_no_run(
     assert head == f"⚠ Several shots detected: pick the ones to {command.split()[0]}"
     source = "source_url=https%3A%2F%2Fx.com%2Fosint_feed%2Fstatus%2F1867868440123456789"
     assert link.startswith(f"{settings.frontend_url.rstrip('/')}/assist?{query}&{source}")
-    assert link.endswith("&lat=48.2791&lng=37.188") == (query == "mode=prove")
+    assert link.endswith(expected_tail)
 
 
 def _provider_down(_data, **_kw):
@@ -594,3 +601,280 @@ def test_the_bot_context_orders_the_post_the_note_then_the_posts_it_names():
         "Analyst note: seen from the east\n\n"
         "Quoted post: Blast at the plant in Smallville."
     )
+
+
+@pytest.mark.parametrize(
+    ("text", "expected_ranges", "expected_note"),
+    [
+        (
+            "@ViditBot geolocate 0:12-0:24 near Pokrovsk",
+            (AssistClipRange(start_s=12.0, end_s=24.0),),
+            "near Pokrovsk",
+        ),
+        (
+            "@ViditBot geolocate 0:40-0:52, 0:12-0:24 eastern rail yard",
+            (
+                AssistClipRange(start_s=12.0, end_s=24.0),
+                AssistClipRange(start_s=40.0, end_s=52.0),
+            ),
+            "eastern rail yard",
+        ),
+        (
+            "@ViditBot geolocate 0:12-0:24 and 0:40-0:52",
+            (
+                AssistClipRange(start_s=12.0, end_s=24.0),
+                AssistClipRange(start_s=40.0, end_s=52.0),
+            ),
+            "",
+        ),
+        (
+            "@ViditBot geolocate the location between the timestamps 00:12 and 00:24",
+            (AssistClipRange(start_s=12.0, end_s=24.0),),
+            "the location",
+        ),
+        (
+            "@ViditBot geolocate from 1:02:05 to 1:02:20 bridge south of town",
+            (AssistClipRange(start_s=3725.0, end_s=3740.0),),
+            "bridge south of town",
+        ),
+        (
+            "@ViditBot geolocate 0:12.5 -> 0:24.5",
+            (AssistClipRange(start_s=12.5, end_s=24.5),),
+            "",
+        ),
+        (
+            "@ViditBot geolocate filmed between 14:00 and 14:15 UTC near river",
+            (),
+            "filmed between 14:00 and 14:15 UTC near river",
+        ),
+        (
+            "@ViditBot geolocate seen at 14:30 near river",
+            (),
+            "seen at 14:30 near river",
+        ),
+    ],
+)
+def test_parse_assist_command_clip_ranges(text, expected_ranges, expected_note):
+    cmd = bot_assist.parse_assist_command(text, "ViditBot")
+    assert cmd is not None
+    assert cmd.clip_error is None
+    assert cmd.clip_ranges == expected_ranges
+    assert cmd.note == expected_note
+
+
+def test_parse_assist_command_prove_with_clip_ranges():
+    cmd = bot_assist.parse_assist_command(
+        "@osint_feed @ViditBot prove 48.2791, 37.1880 0:10-0:22 camera facing north",
+        "ViditBot",
+    )
+    assert cmd is not None
+    assert cmd.mode == "prove"
+    assert cmd.clip_error is None
+    assert cmd.target is not None
+    assert abs(cmd.target.lat - 48.2791) < 1e-6
+    assert abs(cmd.target.lng - 37.1880) < 1e-6
+    assert cmd.clip_ranges == (AssistClipRange(start_s=10.0, end_s=22.0),)
+    assert cmd.note == "camera facing north"
+
+
+@pytest.mark.parametrize(
+    ("text", "expected_fragment"),
+    [
+        ("@ViditBot geolocate 0:30-0:10", "after start time"),
+        ("@ViditBot geolocate 0:10-0:10", "after start time"),
+        ("@ViditBot geolocate 0:10-0:25, 0:20-0:30", "overlap"),
+        ("@ViditBot geolocate 0:75-0:90", "Invalid timestamp"),
+        (
+            "@ViditBot geolocate " + " ".join(f"{i}:00-{i}:10" for i in range(21)),
+            "at most 20",
+        ),
+    ],
+)
+def test_parse_assist_command_rejects_invalid_clip_ranges(text, expected_fragment):
+    cmd = bot_assist.parse_assist_command(text, "ViditBot")
+    assert cmd is not None
+    assert cmd.clip_ranges == ()
+    assert cmd.clip_error is not None
+    assert expected_fragment in cmd.clip_error
+
+
+def test_video_with_explicit_timestamps_skips_shot_detection_and_trims(
+    db, regular_user, monkeypatch
+):
+    detect_called = False
+
+    def fail_if_called(_data, **_kw):
+        nonlocal detect_called
+        detect_called = True
+        return _shots(3)
+
+    submitted: list[dict[str, Any]] = []
+    _enable_assist(monkeypatch)
+    regular_user.x_handle = "analyst_eu"
+    db.commit()
+
+    parent_id = "1867868440123456789"
+    mention_id = "1867868444123456789"
+    text = "@osint_feed @ViditBot geolocate 0:12-0:24, 0:40-0:52 eastern rail yard"
+    records = {
+        parent_id: TweetRecord(
+            tweet_id=parent_id,
+            handle="osint_feed",
+            text="Compilation from the front.",
+            created_at="2024-12-14T09:42:11Z",
+            media=[
+                ParsedMedia(
+                    kind="video",
+                    remote_url="https://video.twimg.com/ext_tw_video/1/vid/720x1280/a.mp4",
+                    origin="op",
+                )
+            ],
+        ),
+        mention_id: TweetRecord(
+            tweet_id=mention_id,
+            handle="analyst_eu",
+            text=text,
+            created_at="2024-12-14T09:50:00Z",
+            in_reply_to_status_id=parent_id,
+        ),
+    }
+    replies: list[str] = []
+    monkeypatch.setattr(bot_assist, "record_by_id", lambda tid, **_kw: records[tid])
+    monkeypatch.setattr(bot, "record_by_id", lambda tid, **_kw: records[tid])
+    monkeypatch.setattr(
+        bot_assist, "fetch_cdn_media", lambda _m, client=None: (TINY_MP4, "video/mp4")
+    )
+    monkeypatch.setattr(assist_client, "detect_shots", fail_if_called)
+    monkeypatch.setattr(
+        assist_client,
+        "submit_job",
+        lambda req, _zip, **_kw: (
+            submitted.append(req)
+            or assist_client.ProviderSubmitResponse(
+                job_id="prov-bot-clips",
+                mode=req["mode"],
+                status="queued",
+                created_at=datetime.now(UTC),
+            )
+        ),
+    )
+    monkeypatch.setattr(
+        bot,
+        "post_reply",
+        lambda *, text, **_kw: replies.append(text) or "1867868000000000010",
+    )
+
+    bot.enqueue_mentions(
+        db,
+        [
+            Mention(
+                tweet_id=mention_id,
+                author_id="42",
+                author_handle="analyst_eu",
+                text=text,
+                in_reply_to_status_id=parent_id,
+                in_reply_to_user_id="777",
+            )
+        ],
+    )
+    assert bot.drain_mentions(db).mentions_processed == 1
+    assert detect_called is False
+    assert len(submitted) == 1
+    assert submitted[0]["clip_ranges"] == [
+        {"start_s": 12.0, "end_s": 24.0},
+        {"start_s": 40.0, "end_s": 52.0},
+    ]
+
+    run = db.query(AssistRun).filter(AssistRun.user_id == regular_user.id).one()
+    assert run.context is not None
+    assert "Analyst note: eastern rail yard" in run.context
+    assert "0:12" not in run.context
+    assert "0:40" not in run.context
+    assert replies == [
+        f"✅ Geolocation run started (0:12 -> 0:24, 0:40 -> 0:52)\n"
+        f"{settings.frontend_url.rstrip('/')}/assist/{run.id}"
+    ]
+
+
+def test_timestamps_on_a_photo_refuse_before_media_download(db, regular_user, monkeypatch):
+    _enable_assist(monkeypatch)
+    regular_user.x_handle = "analyst_eu"
+    db.commit()
+
+    parent_id = "1867867890123456789"
+    mention_id = "1867868333123456789"
+    records = {
+        parent_id: TweetRecord(
+            tweet_id=parent_id,
+            handle="osint_feed",
+            text="Still photo of the bridge.",
+            created_at="2024-12-14T09:42:11Z",
+            media=[
+                ParsedMedia(
+                    kind="image",
+                    remote_url="https://pbs.twimg.com/media/sample.jpg",
+                    origin="op",
+                )
+            ],
+        ),
+        mention_id: TweetRecord(
+            tweet_id=mention_id,
+            handle="analyst_eu",
+            text="@osint_feed @ViditBot geolocate 0:12-0:24",
+            created_at="2024-12-14T09:50:00Z",
+            in_reply_to_status_id=parent_id,
+        ),
+    }
+    fetch_called = False
+
+    def should_not_fetch(_m, client=None):
+        nonlocal fetch_called
+        fetch_called = True
+        return (TINY_JPEG, "image/jpeg")
+
+    monkeypatch.setattr(bot_assist, "record_by_id", lambda tid, **_kw: records[tid])
+    monkeypatch.setattr(bot_assist, "fetch_cdn_media", should_not_fetch)
+
+    cmd = bot_assist.parse_assist_command(records[mention_id].text, "ViditBot")
+    assert cmd is not None
+    result = bot_assist.handle_assist_mention(
+        db,
+        mention=Mention(
+            tweet_id=mention_id,
+            author_id="42",
+            author_handle="analyst_eu",
+            text=records[mention_id].text,
+            in_reply_to_status_id=parent_id,
+            in_reply_to_user_id="777",
+        ),
+        command=cmd,
+        owner=regular_user,
+        ingest_client=None,
+    )
+    assert result.run_id is None
+    assert result.refusal == "Video timestamps can only be used on video footage."
+    assert fetch_called is False
+
+
+def test_compose_assist_reply_summarizes_three_or_more_clips():
+    ranges = (
+        AssistClipRange(start_s=0.0, end_s=5.0),
+        AssistClipRange(start_s=10.0, end_s=15.0),
+        AssistClipRange(start_s=20.0, end_s=25.0),
+    )
+    reply = bot.compose_assist_reply("run-1", mode="geolocate", clip_ranges=ranges)
+    assert reply.startswith("✅ Geolocation run started (3 clips)\n")
+
+
+def test_compose_context_preserves_long_analyst_note():
+    long_note = "N" * (ASSIST_CONTEXT_MAX_LENGTH - 80)
+    post = bot_assist._SourcePostCandidate(
+        source_url="https://x.com/osint_feed/status/1790000000000000000",
+        handle="osint_feed",
+        text="S" * 1200,
+        media=(),
+    )
+    context = bot_assist._compose_context(post, long_note, client=None)
+    assert context is not None
+    assert len(context) <= ASSIST_CONTEXT_MAX_LENGTH
+    assert f"Analyst note: {long_note}" in context
