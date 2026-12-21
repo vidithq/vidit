@@ -8,7 +8,7 @@ import { MediaDownloadButton } from "@/components/ui/MediaDownloadButton";
 import { MediaLightboxBody } from "@/components/ui/MediaLightbox";
 import { FILE_UNAVAILABLE, TileNotice } from "@/components/ui/TileNotice";
 import { ACCEPTED_MEDIA_MIME } from "@/lib/mediaTypes";
-import { displayUrlsFor, posterFrameUrl } from "@/lib/mediaUrls";
+import { displayUrlsFor, posterFrameUrl, seekPosterFrame } from "@/lib/mediaUrls";
 import type { Media } from "@/types";
 
 function VideoTile({ src }: { src: string }) {
@@ -19,6 +19,7 @@ function VideoTile({ src }: { src: string }) {
     <video
       src={posterFrameUrl(src)}
       preload="metadata"
+      onLoadedMetadata={seekPosterFrame}
       playsInline
       className="h-full w-full object-cover"
       muted

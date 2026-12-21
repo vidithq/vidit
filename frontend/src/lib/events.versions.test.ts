@@ -223,10 +223,10 @@ describe("snapshotToEventView", () => {
     expect(older.sources[0].capture_device).toBe("drone");
   });
 
-  it("previews the first proof image when no source has a file", () => {
+  it("previews the current proof when only a later source has a file", () => {
     const fileless = snapshotToEventView(
       CURRENT,
-      row(2, snapshot({ sources: [snapshotSource(MIRRORS)] }))
+      row(2, snapshot({ sources: [snapshotSource(MIRRORS), snapshotSource(FOOTAGE)] }))
     );
     expect(fileless.thumbnail?.storage_url).toBe("https://m/b.jpg");
   });

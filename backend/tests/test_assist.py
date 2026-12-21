@@ -519,7 +519,10 @@ def test_create_geolocate_circle_from_link_upload(client, regular_user, monkeypa
     assert f"assist/{body['id']}/thumb.jpg" in stored_keys()
 
 
-def test_create_geolocate_polygon_from_osa_archive_and_json(client, regular_user, db, monkeypatch):
+@pytest.mark.parametrize("fileless_first", [False, True])
+def test_create_geolocate_polygon_from_osa_archive_and_json(
+    client, regular_user, db, monkeypatch, fileless_first
+):
     _enable_assist(monkeypatch)
     submitted: list[tuple[dict[str, Any], bytes]] = []
 
@@ -535,6 +538,9 @@ def test_create_geolocate_polygon_from_osa_archive_and_json(client, regular_user
     monkeypatch.setattr(assist_client, "submit_job", fake_submit)
 
     doc, files = _make_osa_document(with_event=False, media_bytes=TINY_JPEG)
+    if fileless_first:
+        link, _ = _make_osa_document(source_url="https://example.com/post/41")
+        doc["sources"].insert(0, link["sources"][0])
     zip_payload = _build_osa_zip(doc, files)
     polygon = {
         "kind": "polygon",
@@ -560,9 +566,11 @@ def test_create_geolocate_polygon_from_osa_archive_and_json(client, regular_user
     body = resp.json()
     assert body["source_kind"] == "osa"
     assert body["title"] == "Clip source"
-    assert body["source_url"] == "https://example.com/post/42"
+    assert body["source_url"] == doc["sources"][0]["links"][0]["url"]
+    [media] = body["source_media"]
+    assert media["source_index"] == (1 if fileless_first else 0)
     assert body["search_area"] == polygon
-    assert body["thumbnail_url"] is not None
+    assert (body["thumbnail_url"] is None) == fileless_first
 
     # Finish first run so the user can submit a second run with raw .osa.json.
     row = db.get(AssistRun, uuid.UUID(body["id"]))

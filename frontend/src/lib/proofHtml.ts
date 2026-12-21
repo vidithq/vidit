@@ -80,7 +80,7 @@ export function htmlText(html: string | null): string {
 
 /** Every image `src` the body carries, in document order. Mirrors
  *  `sanitize.extract_image_srcs`: a `src` string is what counts on both sides. */
-function proofImageSrcs(html: string | null): string[] {
+export function proofImageSrcs(html: string | null): string[] {
   if (!html) return [];
   const srcs: string[] = [];
   const walk = (nodes: DOMNode[]): void => {

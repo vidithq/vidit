@@ -89,6 +89,17 @@ describe("Item", () => {
       expect(container.querySelectorAll("img").length).toBeGreaterThan(0);
     });
 
+    it.each(["source", "proof"] as const)("seeks a still from a %s clip", (role) => {
+      const media = { ...MEDIA, role, kind: "video" as const, storage_url: "/clip.mp4" };
+      const { container } = render(<Item variant={variant} {...eventItem({ ...EVENT, media })} />);
+      const clip = container.querySelector("video")!;
+      expect(clip).toHaveAttribute("src", "/clip.mp4#t=0.1");
+      Object.defineProperty(clip, "duration", { value: 8 });
+      fireEvent.loadedMetadata(clip);
+      expect(clip.currentTime).toBe(1);
+      expect(clip.paused).toBe(true);
+    });
+
     it.each(KINDS)("shows the kind's tile in place of a missing $name picture", ({ bare }) => {
       const { container } = render(<Item variant={variant} {...bare} />);
       expect(container.querySelector("img")).toBeNull();

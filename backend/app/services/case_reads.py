@@ -215,7 +215,7 @@ def cover_tiles_for(
     )
     tiles: dict[uuid.UUID, list[CaseCoverTile]] = {}
     for case_id, event in rows:
-        media = pick_thumbnail(event, prefer_image=True)
+        media = pick_thumbnail(event)
         if media is None:
             continue
         tiles.setdefault(case_id, []).append(

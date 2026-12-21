@@ -34,6 +34,7 @@ import {
   assistErrorMessage,
   assistQuotaRemaining,
   assistRunDisplayTitle,
+  assistRunPreview,
   assistRunPath,
   assistRunsPath,
   buildSelectedClipRanges,
@@ -138,7 +139,7 @@ function AssistWorkspace() {
               runId: prev.id,
               kind,
               label: assistRunDisplayTitle(prev),
-              thumbnailUrl: prev.thumbnail_url ?? null,
+              preview: assistRunPreview(prev),
               mediaCount: prev.source_media?.length ?? 0,
             },
           });

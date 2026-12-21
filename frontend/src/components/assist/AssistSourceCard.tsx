@@ -26,6 +26,7 @@ import {
 import { ASSIST_MAX_MEDIA } from "@/lib/api-constants";
 import { cn } from "@/lib/cn";
 import { parseHttp, safeHostname } from "@/lib/format";
+import type { DisplayMedia } from "@/lib/mediaUrls";
 import {
   importSourceFile,
   isImportableLink,
@@ -47,7 +48,7 @@ export interface AssistReusedRunMedia {
   runId: string;
   kind: "link" | "upload";
   label: string;
-  thumbnailUrl: string | null;
+  preview: DisplayMedia | null;
   mediaCount: number;
 }
 
@@ -406,11 +407,7 @@ export function AssistSourceCard({
       variant="list"
       kind="assist"
       title={reusedRun.label}
-      media={
-        reusedRun.thumbnailUrl
-          ? { file: { storage_url: reusedRun.thumbnailUrl, kind: "image", role: "proof" } }
-          : undefined
-      }
+      media={{ file: reusedRun.preview }}
       extra={[
         reusedRun.mediaCount > 1
           ? `Reusing ${reusedRun.mediaCount} media files from previous run`

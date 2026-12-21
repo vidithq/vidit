@@ -14,6 +14,15 @@ const CLIP: Media = {
 };
 
 describe("MediaManager", () => {
+  it("paints a paused frame in the file preview", () => {
+    const { container } = render(<MediaManager file={CLIP} />);
+    const clip = container.querySelector("video")!;
+    Object.defineProperty(clip, "duration", { value: 5 });
+    fireEvent.loadedMetadata(clip);
+    expect(clip.currentTime).toBe(1);
+    expect(clip.paused).toBe(true);
+  });
+
   it("says a stored clip whose file does not load is unavailable, rather than a black box", () => {
     const { container } = render(<MediaManager file={CLIP} />);
 

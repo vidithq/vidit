@@ -204,6 +204,34 @@ describe("OsaImportCard", () => {
     expect(handoff?.draft.proof).toContain("https://cdn.test/proof/up-2.png");
   });
 
+  it("shows one preview per event, using the proof clip when the first source is a link", async () => {
+    vi.spyOn(URL, "createObjectURL").mockImplementation((blob) =>
+      blob instanceof Blob && blob.type === "video/mp4" ? "blob:proof" : "blob:photo",
+    );
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+    const sources = [
+      { id: "link", links: [{ url: "https://example.org/post" }] },
+      { id: "photo", media: { sha256: "aaaa", mime: "image/jpeg" } },
+    ];
+    const proof = { media: [{ sha256: "bbbb", mime: "video/mp4" }] };
+    const events = [
+      { id: "ev-1", title: "Link first", sources: [{ id: "link" }, { id: "photo" }], proof },
+      { id: "ev-2", title: "Photo first", sources: [{ id: "photo" }], proof },
+    ];
+    const zip = makeZipFile({
+      "document.osa.json": strToU8(JSON.stringify({ events, sources })),
+      "files/aaaa.jpg": new Uint8Array([1, 2]),
+      "files/bbbb.mp4": new Uint8Array([3, 4]),
+    });
+    const { container } = render(<OsaImportCard username="ana" />);
+    pickFile(container, zip);
+    await screen.findByText("Link first");
+    expect(container.querySelectorAll("video")).toHaveLength(1);
+    expect(container.querySelector("video")).toHaveAttribute("src", "blob:proof#t=0.1");
+    expect(container.querySelectorAll("img")).toHaveLength(1);
+    expect(container.querySelector("img")).toHaveAttribute("src", "blob:photo");
+  });
+
   it("previews a case package in wide 65:35 layout, recalculates default conflict, and redirects to the case", async () => {
     vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:img");
     vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});

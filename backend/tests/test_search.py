@@ -127,8 +127,7 @@ def test_search_matches_event_by_title(db, caller):
     assert hit["is_graphic"] is False
 
 
-def test_search_proof_only_event_surfaces_proof_image_thumbnail(db, caller):
-    """With no source media a proof image is the thumbnail; a proof video is never picked."""
+def test_search_uses_proof_images_and_videos_without_source_media(db, caller):
     token = _unique_token()
     proof_only = make_event(db, author=caller, title=f"Proof-only {token} strike footage")
     video_only = make_event(
@@ -142,7 +141,6 @@ def test_search_proof_only_event_surfaces_proof_image_thumbnail(db, caller):
             kind="image",
         )
     )
-    # Defensive: a proof video should not exist but must never be picked.
     db.add(
         Media(
             sha256=fake_sha256(),
@@ -159,7 +157,10 @@ def test_search_proof_only_event_surfaces_proof_image_thumbnail(db, caller):
     proof_hit = hits[str(ids[0])]
     assert [m["kind"] for m in proof_hit["media"]] == ["image"]
     assert proof_hit["media"][0]["storage_url"].endswith(f"{ids[0]}/p.jpg")
-    assert hits[str(ids[1])]["media"] == []
+    [clip] = hits[str(ids[1])]["media"]
+    assert clip["kind"] == "video"
+    assert clip["role"] == "proof"
+    assert clip["storage_url"].endswith(f"{ids[1]}/p.mp4")
 
 
 def test_search_matches_a_request_by_source_title_and_url(db, caller):

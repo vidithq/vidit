@@ -739,12 +739,13 @@ def test_feed_assist_respects_the_linked_source_visibility_and_graphic_flag(db, 
     assert _feed_dates(headers, scope="following", type="assist", media="image")["total"] == 0
 
 
-def test_feed_prefers_source_image_then_proof_then_video(db, make_user):
+def test_feed_uses_the_first_source_before_the_current_proof(db, make_user):
     viewer, author = make_user("viewer"), make_user("author")
     still = make_event(db, author=author, with_media=True, proof_images=1)
     clip = make_event(db, author=author, with_media=True, proof_images=1, is_graphic=True)
-    clip.proof = '<img src="https://example.org/live.jpg">'
-    clip.media.append(
+    proof = make_event(db, author=author, proof_images=1)
+    proof.proof = '<img src="https://example.org/live.jpg">'
+    proof.media.append(
         Media(sha256=fake_sha256(), kind="image", storage_url="https://example.org/live.jpg")
     )
     only_clip = make_event(db, author=author, with_media=True)
@@ -759,7 +760,8 @@ def test_feed_prefers_source_image_then_proof_then_video(db, make_user):
     assert rows[str(still.id)]["media"]["role"] == "source"
     assert rows[str(only_clip.id)]["media"]["kind"] == "video"
     assert rows[str(clip.id)]["is_graphic"]
-    assert rows[str(clip.id)]["media"]["storage_url"] == "https://example.org/live.jpg"
+    assert rows[str(clip.id)]["media"]["id"] == str(clip.sources[0].media.id)
+    assert rows[str(proof.id)]["media"]["storage_url"] == "https://example.org/live.jpg"
     for row in (fileless, hidden):
         assert rows[str(row.id)]["media"]["id"] == str(row.media[0].id)
         assert rows[str(row.id)]["media"]["role"] == "proof"

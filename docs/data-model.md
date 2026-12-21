@@ -531,7 +531,7 @@ erDiagram
         VARCHAR status "queued | running | succeeded | failed | cancelled"
         VARCHAR outcome "nullable, place | area | none"
         VARCHAR source_kind "link | upload | osa | source"
-        JSONB source_media "nullable, ordered list of key and kind (image | video)"
+        JSONB source_media "nullable, files in source order with key, kind and source_index"
         TIMESTAMPTZ source_posted_at "nullable"
         UUID source_id FK "nullable, SET NULL"
         UUID published_event_id FK "nullable, SET NULL"

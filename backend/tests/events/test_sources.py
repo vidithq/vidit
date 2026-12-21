@@ -97,8 +97,9 @@ def test_an_event_holds_several_sources_in_the_posted_order(author, conflict):
     assert read[1]["title"] == "Second angle"
     assert read[0]["media"] is None and read[0]["capture_device"] is None
     assert all(s["media"] is not None for s in read[1:])
-    # The first source with a file gives the card thumbnail.
-    assert response.json()["thumbnail"]["id"] == read[1]["media"]["id"]
+    # The first source is a link. Its position rules out later sources for previews.
+    assert response.json()["thumbnail"]["role"] == "proof"
+    assert response.json()["thumbnail"]["storage_url"] in response.json()["proof"]
 
 
 def test_an_edit_that_moves_the_sources_saves_their_new_order(author, conflict):
