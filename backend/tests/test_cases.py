@@ -1136,11 +1136,17 @@ def _add_media(
     source_role: str = "direct",
     is_graphic: bool = False,
 ):
-    """Give one event a file the card rule may pick: a new source of ``source_role`` carrying it,
-    or a proof image."""
+    """Attach the first file to the fixture's default source, then add further sources."""
     media = Media(sha256=fake_sha256(), storage_url=f"https://media.example.com/{name}", kind=kind)
     if role == "proof":
         event.media.append(media)
+        return
+    if event.event_sources and event.event_sources[0].source.media is None:
+        first = event.event_sources[0]
+        first.role = source_role
+        first.source.media = media
+        if is_graphic:
+            first.source.is_graphic = True
         return
     event.event_sources.append(
         EventSource(
@@ -1226,9 +1232,7 @@ def test_mosaic_skips_an_item_with_any_graphic_source(db, owner):
     assert _tile_urls(case) == ["https://media.example.com/shown.jpg"]
 
 
-def test_a_tile_takes_the_first_source_image_in_source_order(db, owner):
-    """Source files come first in source order, proof images after them, and the first image
-    of that walk is the tile."""
+def test_a_tile_takes_the_first_source_in_display_order(db, owner):
     case = _make_case(db, owner=owner)
     event = _make_event(db, author=owner, occurred_date=date(2026, 3, 1))
     _add_media(db, event, "proof.jpg", role="proof")
@@ -1242,13 +1246,11 @@ def test_a_tile_takes_the_first_source_image_in_source_order(db, owner):
     ]
 
 
-def test_a_tile_prefers_an_image_over_a_clip_on_the_same_item(db, owner):
-    """A tile never plays: an item with a source clip and a proof image offers the picture; a clip-only item tiles as a clip.
-
-    The tile names its role because proof images have no display derivatives (``services/storage.upload_proof_image``): the role tells a client to read the original, not a ``_thumb`` that was never written (403)."""
+def test_a_tile_keeps_the_first_clip_ahead_of_later_images_and_proof(db, owner):
     case = _make_case(db, owner=owner)
     both = _make_event(db, author=owner, occurred_date=date(2026, 3, 1))
     _add_media(db, both, "footage.mp4", kind="video")
+    _add_media(db, both, "later.jpg")
     _add_media(db, both, "proof.jpg", role="proof")
     clip_only = _make_event(db, author=owner, occurred_date=date(2026, 3, 2))
     _add_media(db, clip_only, "clip.mp4", kind="video")
@@ -1257,9 +1259,34 @@ def test_a_tile_prefers_an_image_over_a_clip_on_the_same_item(db, owner):
     db.commit()
 
     assert client.get(f"/api/v1/cases/{case.id}").json()["cover"] == [
-        {"url": "https://media.example.com/proof.jpg", "kind": "image", "role": "proof"},
+        {"url": "https://media.example.com/footage.mp4", "kind": "video", "role": "source"},
         {"url": "https://media.example.com/clip.mp4", "kind": "video", "role": "source"},
     ]
+
+
+def test_mosaic_skips_later_sources_and_fills_from_the_next_event(db, owner):
+    case = _make_case(db, owner=owner)
+    for day in range(1, 6):
+        event = _make_event(db, author=owner, occurred_date=date(2026, 3, day))
+        if day == 1:
+            event.event_sources.append(
+                EventSource(
+                    position=1,
+                    source=Source(
+                        media=Media(
+                            sha256=fake_sha256(),
+                            storage_url="https://media.example.com/later.jpg",
+                            kind="image",
+                        )
+                    ),
+                )
+            )
+        else:
+            _add_media(db, event, f"day{day}.jpg", role="proof")
+        _add(db, case, event)
+    db.commit()
+
+    assert _tile_urls(case) == [f"https://media.example.com/day{day}.jpg" for day in (2, 3, 4, 5)]
 
 
 def test_mosaic_drops_a_withheld_or_closed_item(db, owner):

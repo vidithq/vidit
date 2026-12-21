@@ -4,6 +4,7 @@ import type { components } from "./api-types";
 import type { ErrorCode } from "./errors";
 import { triggerBlobDownload } from "./files";
 import { safeHostname } from "./format";
+import type { DisplayMedia } from "./mediaUrls";
 import { parseContentDispositionFilename } from "./osa";
 import {
   setSubmitHandoff,
@@ -117,6 +118,20 @@ export function assistStatusBadge(
   if (status === "queued") return { label: "Queued", tone: "neutral" };
   if (status === "failed") return { label: "Failed", tone: "danger" };
   return { label: "Cancelled", tone: "neutral" };
+}
+
+export function assistRunPreview(run: AssistRunListItem): DisplayMedia | null {
+  const first = run.source_media?.[0];
+  if ((first?.source_index ?? 0) === 0) {
+    if (first?.kind === "video") {
+      return { storage_url: first.url, kind: "video", role: "source" };
+    }
+    const image = run.thumbnail_url ?? first?.url;
+    if (image) return { storage_url: image, kind: "image", role: "source", hasDerivatives: false };
+  }
+  return run.proof_image_url
+    ? { storage_url: run.proof_image_url, kind: "image", role: "proof" }
+    : null;
 }
 
 export function assistRunDisplayTitle(

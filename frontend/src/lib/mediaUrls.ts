@@ -58,6 +58,11 @@ export function posterFrameUrl(src: string): string {
   return src.includes("#") ? src : `${src}#t=0.1`;
 }
 
+/** Metadata-only loads can leave a clip unpainted until an explicit seek. */
+export function seekPosterFrame({ currentTarget: video }: { currentTarget: HTMLVideoElement }) {
+  if (video.duration > 0) video.currentTime = Math.min(1, video.duration / 2);
+}
+
 /** Pick the URL for a Media row at the desired size. Videos, proof images, and standalone images
  *  marked `hasDerivatives: false` fall back to the original (no derivatives). Use instead of raw
  *  `storage_url`. */

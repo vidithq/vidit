@@ -24,6 +24,22 @@ describe("Assist retry", () => {
     navState.search = "from_run=previous";
   });
 
+  it("previews the previous run's first clip when reusing its media", async () => {
+    vi.mocked(apiFetch).mockResolvedValue({
+      id: "previous",
+      mode: "geolocate",
+      source_kind: "upload",
+      source_url: "https://example.org/source",
+      source_media: [{ kind: "video", url: "/first.mp4" }, { kind: "image", url: "/later.jpg" }],
+      thumbnail_url: "/later-thumb.jpg",
+      proof_image_url: "/proof.jpg",
+    });
+
+    const { container } = render(<AssistPage />);
+    await screen.findByText("Reusing 2 media files from previous run");
+    expect(container.querySelector("video")).toHaveAttribute("src", "/first.mp4#t=0.1");
+  });
+
   it.each([100, 650, 73_000])("keeps the suggested %i m circle in the editor", async (radius) => {
     vi.mocked(apiFetch).mockResolvedValue({
       id: "previous",

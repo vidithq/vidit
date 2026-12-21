@@ -155,9 +155,7 @@ def build_event_list(geo: Event) -> EventList:
 
 
 def build_feed_item(geo: Event, at: datetime) -> FeedItemRead:
-    return FeedItemRead(
-        **_card_fields(geo), media=thumbnail_media(geo, prefer_image=True), feed_at=at
-    )
+    return FeedItemRead(**_card_fields(geo), media=thumbnail_media(geo), feed_at=at)
 
 
 def build_version_read(row: EventVersion) -> EventVersionRead:

@@ -167,7 +167,10 @@ describe("FeedPage", () => {
   });
 
   it("links an assist to the run with its author, mode and result, and previews its proof", () => {
-    walk.items = [RUN, item({})];
+    walk.items = [
+      { ...RUN, source_media: [{ kind: "image", url: "/later.jpg", source_index: 1 }] },
+      item({}),
+    ];
     render(<FeedPage />);
 
     const [run] = screen.getAllByRole("article");
@@ -187,14 +190,19 @@ describe("FeedPage", () => {
     expect(screen.getByRole("button", { name: /Show graphic content/ })).toBeInTheDocument();
   });
 
-  it("prefers a source still and seeks a frame when a clip is the only preview", () => {
+  it("keeps the first source clip ahead of later images, a thumbnail and the proof", () => {
     walk.items = [
-      { ...RUN, thumbnail_url: "/thumb.jpg" },
-      { ...RUN, id: "run2", proof_image_url: null },
+      { ...RUN, source_media: [{ kind: "image", url: "/first.jpg" }] },
+      {
+        ...RUN,
+        id: "run2",
+        source_media: [{ kind: "video", url: "/clip.mp4" }, { kind: "image", url: "/later.jpg" }],
+        thumbnail_url: "/thumb.jpg",
+      },
     ];
     render(<FeedPage />);
     const [still, clip] = screen.getAllByRole("article");
-    expect(still.querySelector("img")).toHaveAttribute("src", "/thumb.jpg");
+    expect(still.querySelector("img")).toHaveAttribute("src", "/first.jpg");
     const video = clip.querySelector("video")!;
     expect(video).toHaveAttribute("src", "/clip.mp4#t=0.1");
     Object.defineProperty(video, "duration", { value: 0.6 });

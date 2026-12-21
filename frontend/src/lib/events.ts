@@ -2,7 +2,7 @@ import { apiFetch } from "./api";
 import type { components } from "@/lib/api-types";
 import { coordinatePair, parsePair } from "./coordinates";
 import { hhmm } from "./format";
-import { proofHasImage } from "./proofHtml";
+import { proofHasImage, proofImageSrcs } from "./proofHtml";
 import { snapshotProvider } from "./snapshots";
 import {
   isEvidenceRole,
@@ -266,16 +266,20 @@ export function snapshotToEventView(
   const sources = (snapshot.sources ?? []).map((entry, index) =>
     snapshotSource(entry, index, version.version_no, liveGraphicFiles)
   );
-  const firstProofMedia = (snapshot.proof_media ?? [])
-    .map((m) => snapshotMedia(m, "proof"))
-    .find((m) => m !== null);
+  let thumbnail = sources[0]?.media ?? null;
+  if (!thumbnail && snapshot.proof_media?.length) {
+    const files = new Map(snapshot.proof_media.map((m) => [m.storage_url, m]));
+    const first = snapshot.proof
+      ? proofImageSrcs(snapshot.proof).find((src) => files.has(src))
+      : snapshot.proof_media[0].storage_url;
+    if (first) thumbnail = snapshotMedia(files.get(first), "proof");
+  }
   return {
     ...current,
     version_no: version.version_no,
     sources,
     is_graphic: sources.some((s) => s.is_graphic),
-    // As the server picks it: the first source file, else the first proof image.
-    thumbnail: sources.find((s) => s.media)?.media ?? firstProofMedia ?? null,
+    thumbnail,
     title: snapshot.title ?? current.title,
     coords: snapshot.coords ?? null,
     occurred_date: snapshot.occurred_date ?? null,

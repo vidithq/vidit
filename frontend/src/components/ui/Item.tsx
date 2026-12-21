@@ -4,7 +4,7 @@ import { Users, type LucideIcon } from "lucide-react";
 
 import { cn } from "@/lib/cn";
 import { splitHighlights } from "@/lib/format";
-import { displayUrlsFor, posterFrameUrl, type DisplayMedia } from "@/lib/mediaUrls";
+import { displayUrlsFor, posterFrameUrl, seekPosterFrame, type DisplayMedia } from "@/lib/mediaUrls";
 import { AuthorByline } from "./AuthorByline";
 import { Avatar } from "./Avatar";
 import { ACTION_ICONS } from "./Button";
@@ -107,10 +107,7 @@ function Picture({ media, size }: { media: DisplayMedia; size: "thumbnail" | "he
       src={posterFrameUrl(media.storage_url)}
       className="h-full w-full object-contain"
       preload="metadata"
-      onLoadedMetadata={({ currentTarget: video }) => {
-        // A metadata-only load can leave the clip unpainted until an explicit seek.
-        if (video.duration > 0) video.currentTime = Math.min(1, video.duration / 2);
-      }}
+      onLoadedMetadata={seekPosterFrame}
       playsInline
       muted
     />
@@ -149,7 +146,7 @@ function Mosaic({ cover }: { cover: CoverTile[] }) {
  * `GraphicContentGate`, except in the compact variant, whose slot is too small for the gate's
  * control and shows the kind's tile instead.
  */
-function ItemMedia({
+export function ItemMedia({
   kind,
   media,
   variant,

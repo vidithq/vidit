@@ -47,7 +47,7 @@ class AssistRun(Base):
     result_osa_key: Mapped[str | None] = mapped_column(Text)
     proof_image_key: Mapped[str | None] = mapped_column(Text)
     thumbnail_key: Mapped[str | None] = mapped_column(Text)
-    # Ordered ``{"key": storage key, "kind": AssistSourceMediaKind}`` entries, one per media file.
+    # Each file keeps its zero-based source_index even when earlier sources have no file.
     source_media: Mapped[list[dict[str, Any]] | None] = mapped_column(JSONB)
     published_event_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("events.id", ondelete="SET NULL")

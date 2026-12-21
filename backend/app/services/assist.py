@@ -44,7 +44,7 @@ from app.models.assist_run import (
     AssistStatus,
 )
 from app.models.event import LAT_MAX, LAT_MIN, LNG_MAX, LNG_MIN, ORIGIN_ASSIST, Event
-from app.models.source import EventSource, Source
+from app.models.source import EventSource, Source, event_source_order
 from app.models.upload import Upload
 from app.models.user import User
 from app.schemas.admin import AdminAssistRunSummaryRead, AdminAssistStatsRead
@@ -149,6 +149,7 @@ class _PreparedMedia:
 
     kind: AssistSourceMediaKind
     mime: str | None
+    source_index: int
     storage_key: str | None = None
     data: bytes | None = None
 
@@ -588,9 +589,12 @@ def _prepare_retry_input(
     is_video = False
     source_media = tuple(
         _PreparedMedia(
-            kind=entry["kind"], mime=content_type_of_key(entry["key"]), storage_key=entry["key"]
+            kind=entry["kind"],
+            mime=content_type_of_key(entry["key"]),
+            storage_key=entry["key"],
+            source_index=entry.get("source_index", index),
         )
-        for entry in _stored_source_media(prev)
+        for index, entry in enumerate(_stored_source_media(prev))
     )
     try:
         parsed_prev = osa_service.read_osa_zip_bytes(osa_zip_bytes)
@@ -645,7 +649,7 @@ def _prepare_upload_input(
     media_streams: dict[str, tuple[Callable[[], Iterator[bytes]], str]] = {}
     source_media: list[_PreparedMedia] = []
     thumb_bytes: bytes | None = None
-    for upload_id in upload_ids:
+    for index, upload_id in enumerate(upload_ids):
         upload = uploads.get(upload_id)
         if upload is None:
             raise AssistInvalidInputError("Staged upload not found.")
@@ -682,9 +686,11 @@ def _prepare_upload_input(
         media_streams[sha256] = (_stream_storage_key(upload.storage_key), mime)
 
         source_media.append(
-            _PreparedMedia(kind=upload.kind, mime=mime, storage_key=upload.storage_key)
+            _PreparedMedia(
+                kind=upload.kind, mime=mime, storage_key=upload.storage_key, source_index=index
+            )
         )
-        if thumb_bytes is None and upload.kind == "image":
+        if index == 0 and upload.kind == "image":
             thumb_bytes = _read_existing_thumb_or_build(upload.storage_key, mime)
 
     _check_media_limits([upload.kind for upload in uploads.values()])
@@ -736,7 +742,7 @@ def _extract_osa_source_media(
 ) -> tuple[_PreparedMedia, ...]:
     """List the bundled photo and video files of the document sources, in source order."""
     found: dict[str, _PreparedMedia] = {}
-    for src in document.get("sources") or ():
+    for index, src in enumerate(document.get("sources") or ()):
         if not isinstance(src, Mapping):
             continue
         media = src.get("media")
@@ -747,9 +753,13 @@ def _extract_osa_source_media(
         if isinstance(sha, str) and sha in files and sha not in found and isinstance(mime, str):
             low = mime.lower()
             if low.startswith("video/"):
-                found[sha] = _PreparedMedia(kind="video", mime=mime, data=files[sha])
+                found[sha] = _PreparedMedia(
+                    kind="video", mime=mime, data=files[sha], source_index=index
+                )
             elif low in ALLOWED_IMAGE_TYPES or low.startswith("image/"):
-                found[sha] = _PreparedMedia(kind="image", mime=mime, data=files[sha])
+                found[sha] = _PreparedMedia(
+                    kind="image", mime=mime, data=files[sha], source_index=index
+                )
     return tuple(found.values())
 
 
@@ -773,18 +783,12 @@ def _osa_document_has_video(document: Mapping[str, Any], files: Mapping[str, byt
 
 
 def _extract_osa_thumbnail(document: Mapping[str, Any], files: Mapping[str, bytes]) -> bytes | None:
-    for src in document.get("sources") or ():
-        if not isinstance(src, Mapping):
-            continue
-        media = src.get("media")
-        if not isinstance(media, Mapping):
-            continue
-        sha = media.get("sha256")
-        mime = media.get("mime")
+    sources = document.get("sources") or []
+    media = sources[0].get("media") if sources and isinstance(sources[0], Mapping) else None
+    if isinstance(media, Mapping):
+        sha, mime = media.get("sha256"), media.get("mime")
         if isinstance(sha, str) and sha in files and isinstance(mime, str):
-            thumb = _make_thumb_jpeg(files[sha], mime)
-            if thumb is not None:
-                return thumb
+            return _make_thumb_jpeg(files[sha], mime)
     return None
 
 
@@ -1220,8 +1224,12 @@ def _resolve_runs_source_media_map(
         stored = _stored_source_media(run)
         if stored:
             resolved[run.id] = [
-                AssistRunMediaRead(url=storage.public_url(entry["key"]), kind=entry["kind"])
-                for entry in stored
+                AssistRunMediaRead(
+                    url=storage.public_url(entry["key"]),
+                    kind=entry["kind"],
+                    source_index=entry.get("source_index", index),
+                )
+                for index, entry in enumerate(stored)
             ]
         else:
             unresolved.append(run)
@@ -1254,7 +1262,7 @@ def _resolve_runs_source_media_map(
             db.query(EventSource)
             .options(joinedload(EventSource.source).joinedload(Source.media))
             .filter(EventSource.event_id.in_(event_ids))
-            .order_by(EventSource.event_id.asc(), EventSource.position.asc())
+            .order_by(EventSource.event_id, *event_source_order())
             .all()
         ):
             if link.event_id in sources_by_event or link.source is None:
@@ -1403,7 +1411,9 @@ def create_run(
             store(storage, media.data, dest_media_key, media_mime)
             copied = True
         if copied:
-            source_media.append({"key": dest_media_key, "kind": media.kind})
+            source_media.append(
+                {"key": dest_media_key, "kind": media.kind, "source_index": media.source_index}
+            )
             uploaded_keys.append(dest_media_key)
 
     run = AssistRun(
@@ -1670,27 +1680,12 @@ def _parse_place_result(
             stored_keys.append(proof_key)
             break
 
-        if run.thumbnail_key is None:
-            for src in parsed.document.get("sources") or ():
-                if not isinstance(src, Mapping):
-                    continue
-                src_media = src.get("media")
-                if not isinstance(src_media, Mapping):
-                    continue
-                src_sha = src_media.get("sha256")
-                src_mime = src_media.get("mime")
-                if (
-                    isinstance(src_sha, str)
-                    and src_sha in parsed.files
-                    and isinstance(src_mime, str)
-                    and src_mime in ALLOWED_IMAGE_TYPES
-                ):
-                    thumb_bytes = _make_thumb_jpeg(parsed.files[src_sha], src_mime)
-                    if thumb_bytes is not None:
-                        thumb_key = f"assist/{run.id}/thumb.jpg"
-                        store(storage, thumb_bytes, thumb_key, DERIVATIVE_CONTENT_TYPE)
-                        stored_keys.append(thumb_key)
-                    break
+        if run.thumbnail_key is None and not run.source_media:
+            thumb_bytes = _extract_osa_thumbnail(parsed.document, parsed.files)
+            if thumb_bytes is not None:
+                thumb_key = f"assist/{run.id}/thumb.jpg"
+                store(storage, thumb_bytes, thumb_key, DERIVATIVE_CONTENT_TYPE)
+                stored_keys.append(thumb_key)
     except Exception:
         sweep_keys(stored_keys, context=f"assist run {run.id} place result rollback")
         raise

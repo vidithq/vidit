@@ -6,6 +6,7 @@ import { Pill } from "@/components/ui/Pill";
 import {
   ASSIST_MODE_LABELS,
   assistRunDisplayTitle,
+  assistRunPreview,
   assistStatusBadge,
   formatAssistDuration,
   type AssistRunListItem,
@@ -210,18 +211,10 @@ export function assistRunItem(
   const duration = formatAssistDuration(run.duration_s);
   const extra: string[] = [ASSIST_MODE_LABELS[run.mode]];
   if (duration) extra.push(duration);
-  const image = run.thumbnail_url ?? run.source_media?.find((m) => m.kind === "image")?.url;
-  const still = image ?? run.proof_image_url;
-  const clip = run.source_media?.find((m) => m.kind === "video");
-  const mediaFile: DisplayMedia | null = still
-    ? { storage_url: still, kind: "image", role: image ? "source" : "proof", hasDerivatives: false }
-    : clip
-      ? { storage_url: clip.url, kind: "video", role: "source" }
-      : null;
   return {
     kind: "assist",
     title: assistRunDisplayTitle(run),
-    media: mediaFile ? { file: mediaFile, isGraphic: options?.isGraphic } : undefined,
+    media: { file: assistRunPreview(run), isGraphic: options?.isGraphic },
     date: formatDate(run.created_at),
     analyst: options?.showAuthor ? { author: run.author } : null,
     extra,

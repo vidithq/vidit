@@ -3,7 +3,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { FileArchive, FileJson, FilePen, Link2, MapPin, Upload } from "lucide-react";
+import { FileArchive, FileJson, FilePen, MapPin, Upload } from "lucide-react";
 
 import type { ImportShell } from "@/components/event-form/importShell";
 import { StatusBadge } from "@/components/event/StatusBadge";
@@ -15,7 +15,7 @@ import { Card } from "@/components/ui/Card";
 import { DetailCard, DetailRow } from "@/components/ui/DetailRow";
 import { ErrorNotice, FieldError } from "@/components/ui/ErrorNotice";
 import { FileManager } from "@/components/ui/FileManager";
-import { Item } from "@/components/ui/Item";
+import { Item, ItemMedia } from "@/components/ui/Item";
 import { OptionSearch } from "@/components/ui/OptionSearch";
 import { PageColumns, PageLoading } from "@/components/ui/PageShell";
 import { Pill } from "@/components/ui/Pill";
@@ -31,7 +31,7 @@ import { conflictOption, sortConflicts } from "@/lib/conflicts";
 import { formatCoordinates } from "@/lib/coordinates";
 import { plainError, readError, type ReadableError } from "@/lib/errors";
 import { countLabel, formatDate, formatNumber, pluralNoun, safeHostname } from "@/lib/format";
-import { posterFrameUrl } from "@/lib/mediaUrls";
+import type { DisplayMedia } from "@/lib/mediaUrls";
 import {
   OsaImportError,
   importOsaFile,
@@ -79,39 +79,11 @@ function sourceArchiveSummary(source: ParsedOsaSource): string | null {
   return `${archived} of ${source.links.length} ${pluralNoun(source.links.length, "link")} archived`;
 }
 
-function MediaThumb({ media }: { media: ParsedOsaMedia | null }) {
-  if (!media?.previewUrl) {
-    return (
-      <div className="flex aspect-video w-20 shrink-0 items-center justify-center rounded-md border border-neutral-800 bg-neutral-950 text-neutral-600">
-        <Link2 size={14} aria-hidden />
-      </div>
-    );
-  }
-  return (
-    <div className="relative aspect-video w-20 shrink-0 overflow-hidden rounded-md border border-neutral-800 bg-neutral-950">
-      {media.kind === "video" ? (
-        <video
-          src={posterFrameUrl(media.previewUrl)}
-          className="h-full w-full object-contain"
-          preload="metadata"
-          playsInline
-          muted
-        />
-      ) : (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img src={media.previewUrl} alt="" className="h-full w-full object-cover" />
-      )}
-    </div>
-  );
-}
-
-function ProofThumb({ src }: { src: string }) {
-  return (
-    <div className="relative aspect-video w-20 shrink-0 overflow-hidden rounded-md border border-neutral-800 bg-neutral-950">
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src={src} alt="" className="h-full w-full object-cover" />
-    </div>
-  );
+function previewFile(
+  media: ParsedOsaMedia | null | undefined,
+  role: DisplayMedia["role"],
+): DisplayMedia | null {
+  return media?.previewUrl ? { storage_url: media.previewUrl, kind: media.kind, role } : null;
 }
 
 function PreviewSourceItem({ source }: { source: ParsedOsaSource }) {
@@ -130,18 +102,7 @@ function PreviewSourceItem({ source }: { source: ParsedOsaSource }) {
       variant="list"
       kind="source"
       title={title}
-      media={
-        source.media?.previewUrl
-          ? {
-              file: {
-                storage_url: source.media.previewUrl,
-                kind: source.media.kind,
-                role: "source",
-              },
-              isGraphic: source.isGraphic,
-            }
-          : undefined
-      }
+      media={{ file: previewFile(source.media, "source"), isGraphic: source.isGraphic }}
       extra={extra}
       badge={capture ? <Pill tone="neutral">{capture}</Pill> : undefined}
     />
@@ -521,9 +482,9 @@ export function OsaImportCard({ username, shell }: { username: string; shell?: I
             <SectionEyebrow title={`Events (${eventRows.length})`} margin="none" />
             <div className="space-y-2">
               {eventRows.map(({ event, readiness }) => {
-                const sourceMedia =
-                  event.sources.find((ref) => ref.source.media?.previewUrl)?.source.media ?? null;
-                const proofMedia = event.proofMedia.find((m) => m.previewUrl) ?? null;
+                const file =
+                  previewFile(event.sources[0]?.source.media, "source") ??
+                  previewFile(event.proofMedia.find((m) => m.previewUrl), "proof");
                 const metaParts: string[] = [];
                 if (event.occurredDate) metaParts.push(formatDate(event.occurredDate));
                 if (event.coords) metaParts.push(formatCoordinates(event.coords.lat, event.coords.lng));
@@ -536,10 +497,12 @@ export function OsaImportCard({ username, shell }: { username: string; shell?: I
                     key={event.osaId}
                     className="flex flex-col gap-3 rounded-md border border-neutral-800 bg-neutral-900 p-3 sm:flex-row sm:items-start"
                   >
-                    <div className="flex shrink-0 items-center gap-2">
-                      <MediaThumb media={sourceMedia} />
-                      {proofMedia?.previewUrl && <ProofThumb src={proofMedia.previewUrl} />}
-                    </div>
+                    <ItemMedia
+                      kind="event"
+                      variant="compact"
+                      className="w-20"
+                      media={{ file, isGraphic: event.sources.some((ref) => ref.source.isGraphic) }}
+                    />
                     <div className="min-w-0 flex-1 space-y-1.5">
                       <h3 className="text-sm font-medium text-neutral-100 [overflow-wrap:anywhere]">
                         {event.title}

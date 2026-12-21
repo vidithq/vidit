@@ -253,6 +253,7 @@ class AssistDraftCreateRead(BaseModel):
 class AssistRunMediaRead(BaseModel):
     url: str
     kind: AssistSourceMediaKind
+    source_index: int | None = None
 
 
 class AssistRunListItem(BaseModel):

@@ -3567,6 +3567,8 @@ export interface components {
              * @enum {string}
              */
             kind: "image" | "video";
+            /** Source Index */
+            source_index?: number | null;
             /** Url */
             url: string;
         };
