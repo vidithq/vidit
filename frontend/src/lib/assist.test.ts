@@ -12,7 +12,6 @@ import {
   assistRunsPath,
   assistShotsPath,
   assistStatusBadge,
-  buildSelectedClipRanges,
   createAssistRun,
   detectAssistShots,
   formatAssistDuration,
@@ -267,7 +266,7 @@ describe("assist API calls and Submit handoff", () => {
     expect(result).toBe(fakeHandoff);
   });
 
-  it("formats shot timecodes, posts /assist/shots, and builds clip_ranges only for subsets", async () => {
+  it("formats shot timecodes and posts /assist/shots", async () => {
     expect(formatShotTimecode(0)).toBe("0:00");
     expect(formatShotTimecode(4.2)).toBe("0:04");
     expect(formatShotTimecode(75)).toBe("1:15");
@@ -280,13 +279,6 @@ describe("assist API calls and Submit handoff", () => {
       { index: 2, start_s: 4, end_s: 9, duration_s: 5, thumbnail_url: "data:image/jpeg;base64,AA==" },
       { index: 3, start_s: 9, end_s: 14, duration_s: 5, thumbnail_url: "data:image/jpeg;base64,AA==" },
     ];
-    expect(buildSelectedClipRanges([shots[0]], [1])).toBeNull();
-    expect(buildSelectedClipRanges(shots, [1, 2, 3])).toBeNull();
-    expect(buildSelectedClipRanges(shots, [3, 1])).toEqual([
-      { start_s: 0, end_s: 4 },
-      { start_s: 9, end_s: 14 },
-    ]);
-
     apiMocks.apiFetch.mockResolvedValue({ duration_s: 14, shots });
     const res = await detectAssistShots({ upload_id: "u1" });
     expect(res.shots).toHaveLength(3);

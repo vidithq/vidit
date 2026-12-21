@@ -143,7 +143,13 @@ def _parse_create_payload(raw: _RawAssistRunInput) -> AssistRunCreate:
                 val = fields.get(key)
                 if val is not None and val.strip() != "":
                     parsed[key] = val
-            for json_key in ("search_area", "target", "clip_ranges"):
+            for json_key in (
+                "search_area",
+                "target",
+                "clip_ranges",
+                "additional_upload_ids",
+                "additional_upload_urls",
+            ):
                 val = fields.get(json_key)
                 if val is not None and val.strip() != "":
                     try:

@@ -3478,6 +3478,13 @@ export interface components {
              */
             additional_upload_ids?: string[];
             /**
+             * Additional Upload Urls
+             * @description Source URL by additional upload ID. Other files use source_url.
+             */
+            additional_upload_urls?: {
+                [key: string]: string;
+            };
+            /**
              * Clip Ranges
              * @default null
              */
@@ -3596,6 +3603,11 @@ export interface components {
             kind: "image" | "video";
             /** Source Index */
             source_index?: number | null;
+            /**
+             * Source Url
+             * @description Overrides the run's source URL for this file.
+             */
+            source_url?: string | null;
             /** Url */
             url: string;
         };

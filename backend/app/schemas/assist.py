@@ -157,6 +157,13 @@ class AssistRunCreate(BaseModel):
             "Staged uploads that show the same place as `upload_id`. A run takes one video at most."
         ),
     )
+    additional_upload_urls: dict[
+        uuid.UUID, Annotated[str, Field(min_length=1, max_length=SOURCE_URL_MAX_LENGTH)]
+    ] = Field(
+        default_factory=dict,
+        max_length=ASSIST_MAX_MEDIA - 1,
+        description="Source URL by additional upload ID. Other files use source_url.",
+    )
     source_id: uuid.UUID | None = None
     retry_from_run_id: uuid.UUID | None = None
     title: str | None = Field(default=None, max_length=TITLE_MAX_LENGTH)
@@ -255,6 +262,9 @@ class AssistRunMediaRead(BaseModel):
     url: str
     kind: AssistSourceMediaKind
     source_index: int | None = None
+    source_url: str | None = Field(
+        default=None, description="Overrides the run's source URL for this file."
+    )
 
 
 class AssistRunListItem(BaseModel):

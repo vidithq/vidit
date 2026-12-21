@@ -11,13 +11,10 @@ import {
   MediaVolumeRange,
   MediaFullscreenButton,
 } from "media-chrome/react";
-import { Expand } from "lucide-react";
+import { Camera, Expand } from "lucide-react";
 
 import { Button } from "@/components/ui/Button";
-import {
-  MediaDownloadButton,
-  type DownloadSource,
-} from "@/components/ui/MediaDownloadButton";
+import { MediaDownloadButton, type DownloadSource } from "@/components/ui/MediaDownloadButton";
 import { FILE_UNAVAILABLE, TileNotice } from "@/components/ui/TileNotice";
 import { cn } from "@/lib/cn";
 import { posterFrameUrl } from "@/lib/mediaUrls";
@@ -36,6 +33,8 @@ export interface VideoPlayerProps {
   /** Tile context: replaces the fullscreen button with an expand control that
    *  opens the shared lightbox. Omit in the lightbox. */
   onExpand?: () => void;
+  muted?: boolean;
+  onCaptureFrame?: () => void;
   /** The clip's width over height, once its metadata loads, for a frame sized to the clip. */
   onAspectRatio?: (ratio: number) => void;
 }
@@ -77,10 +76,16 @@ export default function VideoPlayerCore({
   compact = false,
   className,
   onExpand,
+  muted,
+  onCaptureFrame,
   onAspectRatio,
 }: VideoPlayerProps) {
   // The failed URL, not a flag: comparing to `src` resets the verdict on a swap.
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
+
+  // A media host can allow playback without allowing canvas frame capture.
+  const [playOnlySrc, setPlayOnlySrc] = useState<string | null>(null);
+  const capture = playOnlySrc === src ? undefined : onCaptureFrame;
 
   if (failedSrc === src) {
     return (
@@ -102,13 +107,16 @@ export default function VideoPlayerCore({
     >
       <video
         slot="media"
+        key={playOnlySrc === src ? "playback" : "default"}
+        crossOrigin={capture ? "anonymous" : undefined}
         src={poster ? src : posterFrameUrl(src)}
         poster={poster}
         aria-label={title}
+        muted={muted}
         playsInline
         preload="metadata"
         className="h-full w-full object-contain"
-        onError={() => setFailedSrc(src)}
+        onError={() => (capture ? setPlayOnlySrc(src) : setFailedSrc(src))}
         onLoadedMetadata={(e) => {
           const { videoWidth, videoHeight } = e.currentTarget;
           if (videoWidth > 0 && videoHeight > 0) onAspectRatio?.(videoWidth / videoHeight);
@@ -122,7 +130,12 @@ export default function VideoPlayerCore({
         <MediaTimeDisplay showDuration className={BAR_CONTROL} />
         <MediaMuteButton className={BAR_CONTROL} />
         <MediaVolumeRange className="@max-md:hidden" />
-        <MediaDownloadButton source={source} className={BAR_BUTTON} />
+        {capture && (
+          <Button icon variant="ghost" className={BAR_BUTTON} aria-label="Capture frame" onClick={capture}>
+            <Camera size={16} />
+          </Button>
+        )}
+        <MediaDownloadButton source={source} className={cn(BAR_BUTTON, capture && "@max-[360px]:hidden")} />
         {/* One big-view control per context. */}
         {onExpand ? (
           <Button

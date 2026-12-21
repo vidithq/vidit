@@ -214,6 +214,10 @@ An event write posts up to 10 sources, and each source holds up to 10 links. The
 - **Graphic flag ratchet:** Setting `is_graphic: true` on a source marks every version of the source (and any citing event) graphic. Sending `is_graphic: false` on a stored source never clears it; only admin moderation clears the flag.
 - **Archived copies:** Link `snapshot_url` values are validated and stored atomically under the rules in [`archival.md`](archival.md) (`snapshot_*` 400 errors on rejection).
 
+### Assist media
+
+An Assist run can group staged files from different posts. The first upload supplies the run's public link. Each additional file inherits that link and its date unless the analyst specifies another URL for that upload in `additional_upload_urls`. The server validates each link and preserves the association in the [OSA archive](#osa-exchange) and on retry. Clip ranges refer to the original timeline of the one selected video.
+
 ### Imagery warnings
 
 Sources with `capture_device` set to `satellite` or `aircraft` carry `warnings` (`{code, message, url}`) computed against [`imagery.md`](imagery.md) (`POST /sources/check` runs the same check live): `short_link`, `provider_not_reopenable`, `permalink_shape`, `provider_unknown`, and `capture_date_missing`. Warnings never block event writes; site sources require at least one reopenable link or fail with `400 imagery_not_reopenable`.

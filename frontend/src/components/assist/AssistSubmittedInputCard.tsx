@@ -38,6 +38,7 @@ export function AssistRunSourceCard({
   const [viewing, setViewing] = useState<string | null>(null);
   const media = run.source_media ?? [];
   const several = media.length > 1;
+  const separateLinks = media.some((file) => file.source_url);
 
   const leadMedia =
     media.length > 0 ? (
@@ -83,7 +84,14 @@ export function AssistRunSourceCard({
     <section>
       <SectionEyebrow title="Source" />
       <DetailCard label="Source" leadBeside={wide} lead={leadMedia}>
-        <DetailRow
+        {separateLinks ? media.map((file, index) => {
+          const link = file.source_url ?? run.source_url;
+          return (
+            <DetailRow key={file.url} label={`Source ${index + 1}`}>
+              <SourceLabel url={link ?? null} variant="link" className="text-right text-sm" />
+            </DetailRow>
+          );
+        }) : <DetailRow
           label={
             run.source_kind === "source" && run.source_id
               ? "Record"
@@ -106,7 +114,7 @@ export function AssistRunSourceCard({
               {ASSIST_SOURCE_KIND_LABELS[run.source_kind]}
             </span>
           )}
-        </DetailRow>
+        </DetailRow>}
 
         {run.source_posted_at && (
           <DetailRow label="Posted" value={formatDate(run.source_posted_at)} />

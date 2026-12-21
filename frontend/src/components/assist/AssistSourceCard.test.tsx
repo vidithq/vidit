@@ -1,17 +1,11 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { AssistShotsRead } from "@/lib/assist";
 import type { SourceDetail } from "@/lib/sources";
-import {
-  AssistSourceCard,
-  assistLinkIsOrigin,
-  assistShotsPending,
-  assistSourceKind,
-  emptyAssistSource,
-  type AssistSourceValue,
-} from "./AssistSourceCard";
+import { AssistSourceCard } from "./AssistSourceCard";
+import { asset, assistInput, inspect, emptyAssistSource, type AssistSourceValue } from "./assistMedia";
 
 const apiMocks = vi.hoisted(() => ({
   apiFetch: vi.fn(),
@@ -119,7 +113,7 @@ beforeEach(() => {
 });
 
 describe("AssistSourceCard shot selection", () => {
-  it("detects shots on video import, toggles selection with min-1 guard, and supports All", async () => {
+  it("requires an explicit selection on cuts and merges consecutive shots", async () => {
     apiMocks.importSourceFile.mockResolvedValue({
       id: "upload-vid-1",
       kind: "video",
@@ -148,7 +142,7 @@ describe("AssistSourceCard shot selection", () => {
     fireEvent.change(screen.getByLabelText(LINK_LABEL), {
       target: { value: "https://x.com/user/status/123456" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Fetch media" }));
+    fireEvent.click(screen.getByRole("button", { name: "Import" }));
 
     await waitFor(() => {
       expect(apiMocks.detectAssistShots).toHaveBeenCalledWith(
@@ -160,36 +154,63 @@ describe("AssistSourceCard shot selection", () => {
     const shot1 = await screen.findByRole("button", { name: "Shot 1, 0:00 -> 0:04" });
     const shot2 = screen.getByRole("button", { name: "Shot 2, 0:04 -> 0:09" });
     const shot3 = screen.getByRole("button", { name: "Shot 3, 0:09 -> 0:14" });
-    expect(shot1).toHaveAttribute("aria-pressed", "true");
-    expect(shot2).toHaveAttribute("aria-pressed", "true");
-    expect(shot3).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByText("3/3")).toBeInTheDocument();
-
-    const allButton = screen.getByRole("button", { name: "All" });
-    expect(allButton).toBeDisabled();
-
-    // Deselect shot 2 and shot 3.
-    fireEvent.click(shot2);
-    expect(shot2).toHaveAttribute("aria-pressed", "false");
-    expect(screen.getByText("2/3")).toBeInTheDocument();
-    expect(allButton).toBeEnabled();
-
-    fireEvent.click(shot3);
-    expect(shot3).toHaveAttribute("aria-pressed", "false");
-    expect(screen.getByText("1/3")).toBeInTheDocument();
-
-    // Attempting to deselect the sole remaining shot keeps it checked and surfaces a guard message.
+    expect(shot1).toHaveAttribute("aria-pressed", "false");
+    expect(inspect(latest.current!).missing).toBe("Select shots or edit clips");
     fireEvent.click(shot1);
-    expect(shot1).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByText("Keep at least one shot selected.")).toBeInTheDocument();
-    expect(latest.current?.shotSelection?.selectedIndices).toEqual([1]);
-
-    // Clicking All restores all shots cleanly.
-    fireEvent.click(allButton);
-    expect(shot2).toHaveAttribute("aria-pressed", "true");
-    expect(shot3).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(shot3);
+    expect(assistInput(latest.current!).clip_ranges).toEqual([
+      { start_s: 0, end_s: 4 },
+      { start_s: 9, end_s: 14 },
+    ]);
+    fireEvent.click(shot2);
+    expect(assistInput(latest.current!).clip_ranges).toBeNull();
+    fireEvent.click(shot1);
+    expect(assistInput(latest.current!).clip_ranges).toEqual([{ start_s: 4, end_s: 14 }]);
+    click("Clear");
+    expect(screen.getByText("0/3")).toBeInTheDocument();
+    click("Select all");
     expect(screen.getByText("3/3")).toBeInTheDocument();
-    expect(latest.current?.shotSelection?.selectedIndices).toEqual([1, 2, 3]);
+    expect(assistInput(latest.current!)).toMatchObject({
+      source_kind: "link",
+      clip_ranges: null,
+      source_posted_at: "2026-12-01T10:00:00Z",
+    });
+  });
+
+  it("edits a missed cut and submits precise disjoint ranges on the original timeline", async () => {
+    const initial = initialSourceValue({
+      link: "https://example.org/post",
+      items: [asset(stagedUpload("vid", "video"))],
+    });
+    let last = initial;
+    apiMocks.detectAssistShots.mockResolvedValue({ duration_s: 12, shots: [] });
+    render(
+      <Harness
+        initial={initial}
+        onValue={(next) => {
+          last = next;
+        }}
+      />,
+    );
+    await screen.findByText("No cuts detected");
+    expect(assistInput(last).clip_ranges).toBeNull();
+    click("Edit clips");
+    const start = screen.getByLabelText("Start");
+    const end = screen.getByLabelText("End");
+    fireEvent.change(start, { target: { value: "0:02.125" } });
+    fireEvent.change(end, { target: { value: "0:01" } });
+    expect(screen.getByRole("button", { name: "Save clips" })).toBeDisabled();
+    fireEvent.change(end, { target: { value: "0:05" } });
+    click("Add clip");
+    fireEvent.change(screen.getByLabelText("Start"), { target: { value: "8" } });
+    fireEvent.change(screen.getByLabelText("End"), { target: { value: "10.5" } });
+    click("Save clips");
+    expect(assistInput(last).clip_ranges).toEqual([
+      { start_s: 2.125, end_s: 5 },
+      { start_s: 8, end_s: 10.5 },
+    ]);
+    click("Use full video");
+    expect(assistInput(last).clip_ranges).toBeNull();
   });
 
   it("shows why shot detection failed and detects again on Retry", async () => {
@@ -207,9 +228,7 @@ describe("AssistSourceCard shot selection", () => {
       posted_at: null,
       post_text: null,
     });
-    apiMocks.detectAssistShots.mockRejectedValueOnce(
-      new Error("Shot detection timed out on this video."),
-    );
+    apiMocks.detectAssistShots.mockRejectedValueOnce(new Error("Shot detection timed out on this video."));
     apiMocks.detectAssistShots.mockResolvedValueOnce(THREE_SHOTS);
 
     const latest: { current: AssistSourceValue } = { current: initialSourceValue() };
@@ -223,18 +242,14 @@ describe("AssistSourceCard shot selection", () => {
     fireEvent.change(screen.getByLabelText(LINK_LABEL), {
       target: { value: "https://x.com/user/status/777" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Fetch media" }));
+    fireEvent.click(screen.getByRole("button", { name: "Import" }));
 
-    expect(
-      await screen.findByText(
-        "Shot detection timed out on this video. The full video will be analyzed.",
-      ),
-    ).toBeInTheDocument();
-    expect(assistShotsPending(latest.current)).toBe(false);
+    expect(await screen.findByText("Shot detection timed out on this video.")).toBeInTheDocument();
+    expect(inspect(latest.current).video?.status === "loading").toBe(false);
 
-    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    fireEvent.click(screen.getByRole("button", { name: "Retry detection" }));
 
-    expect(await screen.findByText("3/3")).toBeInTheDocument();
+    expect(await screen.findByText("0/3")).toBeInTheDocument();
     expect(apiMocks.detectAssistShots).toHaveBeenCalledTimes(2);
   });
 
@@ -245,7 +260,7 @@ describe("AssistSourceCard shot selection", () => {
         resolveShots = resolve;
       }),
     );
-    const initial = initialSourceValue({ media: [{ upload: stagedUpload("vid", "video") }] });
+    const initial = initialSourceValue({ items: [asset(stagedUpload("vid", "video"))] });
     const latest = { current: initial };
     render(
       <Harness
@@ -257,12 +272,12 @@ describe("AssistSourceCard shot selection", () => {
     );
 
     await waitFor(() => expect(apiMocks.detectAssistShots).toHaveBeenCalledOnce());
-    expect(assistShotsPending(latest.current)).toBe(true);
-    expect(assistShotsPending(initialSourceValue())).toBe(false);
+    expect(inspect(latest.current).video?.status === "loading").toBe(true);
+    expect(inspect(initialSourceValue()).video?.status === "loading").toBe(false);
 
     resolveShots(THREE_SHOTS);
-    expect(await screen.findByText("3/3")).toBeInTheDocument();
-    expect(assistShotsPending(latest.current)).toBe(false);
+    expect(await screen.findByText("0/3")).toBeInTheDocument();
+    expect(inspect(latest.current).video?.status === "loading").toBe(false);
   });
 
   it("hides the shot selector when only one shot is detected or when media is an image", async () => {
@@ -289,10 +304,10 @@ describe("AssistSourceCard shot selection", () => {
     fireEvent.change(screen.getByLabelText(LINK_LABEL), {
       target: { value: "https://x.com/user/status/999" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Fetch media" }));
+    fireEvent.click(screen.getByRole("button", { name: "Import" }));
 
     await waitFor(() => expect(apiMocks.detectAssistShots).toHaveBeenCalledOnce());
-    expect(screen.queryByText("Shots")).not.toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "Video shots" })).not.toBeInTheDocument();
 
     apiMocks.detectAssistShots.mockClear();
     apiMocks.importSourceFile.mockResolvedValueOnce({
@@ -314,15 +329,11 @@ describe("AssistSourceCard shot selection", () => {
     fireEvent.change(screen.getByLabelText(LINK_LABEL), {
       target: { value: "https://x.com/user/status/888" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Fetch media" }));
+    fireEvent.click(screen.getByRole("button", { name: "Import" }));
 
     await waitFor(() => expect(apiMocks.importSourceFile).toHaveBeenCalledTimes(2));
     // The first file's import also asks for the text of the posts the post names.
-    expect(apiMocks.importSourceFile).toHaveBeenLastCalledWith(
-      "https://x.com/user/status/888",
-      0,
-      true,
-    );
+    expect(apiMocks.importSourceFile).toHaveBeenLastCalledWith("https://x.com/user/status/888", 0, true);
     expect(apiMocks.detectAssistShots).not.toHaveBeenCalled();
   });
 
@@ -331,7 +342,14 @@ describe("AssistSourceCard shot selection", () => {
     const sourceDetail = {
       id: srcId,
       title: "Bridge drone footage",
-      links: [{ url: "https://x.com/user/status/777", posted_at: null, posted_at_precision: "instant", archived: null }],
+      links: [
+        {
+          url: "https://x.com/user/status/777",
+          posted_at: null,
+          posted_at_precision: "instant",
+          archived: null,
+        },
+      ],
       media: {
         id: "m1",
         role: "source",
@@ -378,13 +396,13 @@ describe("AssistSourceCard shot selection", () => {
       );
     });
     expect(await screen.findByRole("button", { name: "Shot 2, 0:04 -> 0:09" })).toBeInTheDocument();
-    expect(assistSourceKind(latest.current!)).toBe("source");
+    expect(assistInput(latest.current!).source_kind).toBe("source");
     expect(screen.queryByLabelText(/Choose a photo or video/)).not.toBeInTheDocument();
   });
 });
 
 describe("AssistSourceCard several media", () => {
-  it("stages every image and the first video of a post, and swaps the video with Next", async () => {
+  it("includes every photo and the selected video only", async () => {
     const post: ("image" | "video")[] = ["image", "video", "image", "video"];
     apiMocks.importSourceFile.mockImplementation((_url: string, index: number) =>
       Promise.resolve(stagedUpload(`post-${index}`, post[index], post)),
@@ -402,115 +420,125 @@ describe("AssistSourceCard several media", () => {
     fireEvent.change(screen.getByLabelText(LINK_LABEL), {
       target: { value: "https://x.com/user/status/42" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Fetch media" }));
+    fireEvent.click(screen.getByRole("button", { name: "Import" }));
 
-    expect(await screen.findByText("post-2.jpg")).toBeInTheDocument();
-    expect(latest.current?.media.map((entry) => entry.upload.id)).toEqual([
-      "post-0",
-      "post-1",
-      "post-2",
-    ]);
-    expect(screen.getByText("Video 1 of 2")).toBeInTheDocument();
-    expect(assistSourceKind(latest.current!)).toBe("link");
-
-    fireEvent.click(screen.getByRole("button", { name: "Next" }));
-    expect(await screen.findByText("Video 2 of 2")).toBeInTheDocument();
-    expect(latest.current?.media.map((entry) => entry.upload.id)).toEqual([
-      "post-0",
-      "post-3",
-      "post-2",
-    ]);
-
-    fireEvent.click(screen.getByRole("button", { name: "Remove post-0.jpg" }));
-    expect(screen.queryByText("post-0.jpg")).not.toBeInTheDocument();
+    const choose = await screen.findByLabelText("Video to analyze");
+    await screen.findByText("No cuts detected");
+    expect(assistInput(latest.current!)).toMatchObject({
+      upload_id: "post-0",
+      additional_upload_ids: ["post-1", "post-2"],
+    });
+    fireEvent.change(choose, { target: { value: "post-3" } });
+    await waitFor(() => expect(apiMocks.detectAssistShots).toHaveBeenCalledTimes(2));
+    expect(assistInput(latest.current!)).toMatchObject({
+      upload_id: "post-0",
+      additional_upload_ids: ["post-2", "post-3"],
+    });
+    click("Remove post-0.jpg");
+    expect(assistInput(latest.current!).upload_id).toBe("post-2");
   });
+});
 
-  it("adds uploaded files to the list and refuses a second video", async () => {
-    apiMocks.detectAssistShots.mockResolvedValue({ duration_s: 5, shots: [] });
-    const latest: { current: AssistSourceValue | null } = { current: null };
+const first = "https://example.org/post";
+const second = "https://example.net/post";
+function typeLink(value: string) {
+  fireEvent.change(screen.getByLabelText("Post or Vidit source link"), { target: { value } });
+}
+
+function upload(...names: string[]) {
+  const files = names.map((name) => new File(["image"], name, { type: "image/jpeg" }));
+  fireEvent.change(screen.getByLabelText("Media files"), { target: { files } });
+}
+
+function click(name: string) {
+  fireEvent.click(screen.getByRole("button", { name }));
+}
+
+describe("Upload files", () => {
+  let latest: AssistSourceValue;
+  beforeEach(() => {
+    const scroll = HTMLElement.prototype.scrollIntoView;
+    HTMLElement.prototype.scrollIntoView = vi.fn();
+    apiMocks.uploadSourceFile.mockImplementation(async (file: File) => [
+      stagedUpload(file.name.split(".")[0], file.type.startsWith("video") ? "video" : "image"),
+    ]);
     render(
       <Harness
-        onValue={(v) => {
-          latest.current = v;
+        onValue={(next) => {
+          latest = next;
         }}
       />,
     );
-
-    apiMocks.uploadSourceFile.mockResolvedValueOnce([stagedUpload("clip", "video")]);
-    fireEvent.change(screen.getByLabelText(/Choose a photo or video/), {
-      target: { files: [new File(["v"], "clip.mp4", { type: "video/mp4" })] },
-    });
-    expect(await screen.findByText("clip.mp4")).toBeInTheDocument();
-
-    apiMocks.uploadSourceFile.mockResolvedValueOnce([stagedUpload("roof", "image")]);
-    fireEvent.change(screen.getByLabelText(/Add a photo or video of the same place/), {
-      target: { files: [new File(["i"], "roof.jpg", { type: "image/jpeg" })] },
-    });
-    expect(await screen.findByText("roof.jpg")).toBeInTheDocument();
-    expect(latest.current?.media.map((entry) => entry.upload.id)).toEqual([
-      "clip",
-      "roof",
-    ]);
-
-    fireEvent.change(screen.getByLabelText(/Add a photo or video of the same place/), {
-      target: { files: [new File(["v"], "other.mp4", { type: "video/mp4" })] },
-    });
-    expect(await screen.findByText(/A run takes one video at most/)).toBeInTheDocument();
-    expect(apiMocks.uploadSourceFile).toHaveBeenCalledTimes(2);
+    return () => {
+      HTMLElement.prototype.scrollIntoView = scroll;
+    };
+  });
+  it("keeps the upload block when a link is entered and attaches a batch to it", async () => {
+    const picker = screen.getByRole("button", { name: "Upload files" });
+    typeLink(first);
+    expect(screen.getByRole("button", { name: "Upload files" })).toBe(picker);
+    upload("a.jpg", "b.jpg");
+    expect(screen.getByLabelText("Source link")).toHaveValue(first);
+    click("Add 2 files");
+    expect(await screen.findByRole("link", { name: "example.org" })).toHaveAttribute("href", first);
+    click("Remove a.jpg");
+    expect(screen.getByText("1 photo")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+    expect(assistInput(latest)).toMatchObject({ source_kind: "upload", upload_id: "b", source_url: first });
   });
 
-  it("keeps the link as the origin of added files instead of fetching it", async () => {
-    apiMocks.uploadSourceFile.mockResolvedValueOnce([stagedUpload("roof", "image")]);
-    const latest: { current: AssistSourceValue } = { current: initialSourceValue() };
-    render(
-      <Harness
-        onValue={(v) => {
-          latest.current = v;
-        }}
-      />,
-    );
-
-    fireEvent.change(screen.getByLabelText(/Choose a photo or video/), {
-      target: { files: [new File(["i"], "roof.jpg", { type: "image/jpeg" })] },
+  it("preselects the typed source in Add media, whether it exists or is new", async () => {
+    typeLink(first);
+    upload("a.jpg");
+    click("Add file");
+    await screen.findByText("1 photo");
+    click("Add media");
+    const picker = screen.getByRole("button", { name: "Upload files" });
+    typeLink(second);
+    expect(screen.getByRole("button", { name: "Upload files" })).toBe(picker);
+    upload("b.jpg");
+    expect(screen.getByRole("button", { name: "New source" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByLabelText("Source link")).toHaveValue(second);
+    click("Add file");
+    const group = await screen.findByRole("region", { name: "Source 2" });
+    click("Add media");
+    typeLink(second);
+    upload("c.jpg");
+    expect(screen.getByLabelText("Choose source")).toHaveValue(second);
+    click("Add file");
+    expect(await within(group).findByText("2 photos")).toBeInTheDocument();
+    expect(screen.getAllByRole("link")).toHaveLength(2);
+    expect(assistInput(latest)).toMatchObject({
+      source_url: first,
+      additional_upload_urls: { b: second, c: second },
     });
-    expect(await screen.findByText("roof.jpg")).toBeInTheDocument();
-    expect(assistSourceKind(latest.current)).toBe("upload");
-    expect(assistLinkIsOrigin(latest.current)).toBe(true);
-    expect(screen.queryByRole("button", { name: "Fetch media" })).not.toBeInTheDocument();
+  });
 
-    const origin = screen.getByLabelText(/Source link/);
-    fireEvent.change(origin, { target: { value: "https://x.com/user/status/42" } });
-    fireEvent.keyDown(origin, { key: "Enter" });
+  it("retains a failed post URL for a direct upload", async () => {
+    const url = "https://x.com/user/status/123";
+    apiMocks.importSourceFile.mockRejectedValue(new Error("Post unavailable"));
+    typeLink(url);
+    click("Import");
+    await screen.findByRole("alert");
+    upload("crop.jpg");
+    expect(screen.getByLabelText("Source link")).toHaveValue(url);
+    click("Add file");
+    await screen.findByText("1 photo");
+    expect(assistInput(latest)).toMatchObject({ source_kind: "upload", source_url: url });
+  });
+
+  it("lets a file arrive before its source link", async () => {
+    upload("a.jpg");
+    click("Add file");
+    await screen.findByText("1 photo");
+    click("Add source link");
+    fireEvent.change(screen.getByLabelText("Source link"), { target: { value: "bad" } });
+    click("Save link");
+    expect(screen.getByRole("alert")).toHaveTextContent("Enter a valid");
+    fireEvent.change(screen.getByLabelText("Source link"), { target: { value: first } });
+    click("Save link");
+    expect(screen.getByRole("link", { name: "example.org" })).toHaveAttribute("href", first);
+    expect(screen.getByText("1 photo")).toBeInTheDocument();
     expect(apiMocks.importSourceFile).not.toHaveBeenCalled();
-    expect(latest.current.media.map((entry) => entry.upload.id)).toEqual(["roof"]);
-    expect(latest.current.link).toBe("https://x.com/user/status/42");
-
-    fireEvent.change(origin, { target: { value: "not a link" } });
-    expect(screen.getByRole("alert")).toHaveTextContent("Enter a valid http:// or https:// URL");
-  });
-
-  it("drops fetched media when the link changes, and points a plain page to the file box", async () => {
-    apiMocks.importSourceFile.mockResolvedValue(stagedUpload("post-0", "image", ["image"]));
-    const latest: { current: AssistSourceValue } = { current: initialSourceValue() };
-    render(
-      <Harness
-        onValue={(v) => {
-          latest.current = v;
-        }}
-      />,
-    );
-
-    const link = screen.getByLabelText(LINK_LABEL);
-    fireEvent.change(link, { target: { value: "https://x.com/user/status/42" } });
-    fireEvent.keyDown(link, { key: "Enter" });
-    expect(await screen.findByText("post-0.jpg")).toBeInTheDocument();
-
-    fireEvent.change(link, { target: { value: "https://example.org/report" } });
-    expect(screen.queryByText("post-0.jpg")).not.toBeInTheDocument();
-    expect(latest.current.media).toEqual([]);
-    expect(screen.getByRole("button", { name: "Fetch media" })).toBeDisabled();
-    expect(
-      screen.getByText("Nothing to fetch from this page. Add the photo or video below."),
-    ).toBeInTheDocument();
   });
 });
