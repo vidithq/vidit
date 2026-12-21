@@ -6,13 +6,8 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { AssistConfirmDialog } from "@/components/assist/AssistConfirmDialog";
 import { AssistLocationCard, assistModeOf } from "@/components/assist/AssistLocationCard";
 import { AssistRail } from "@/components/assist/AssistRail";
-import {
-  AssistSourceCard,
-  assistShotsPending,
-  assistSourceKind,
-  emptyAssistSource,
-  type AssistSourceValue,
-} from "@/components/assist/AssistSourceCard";
+import { AssistSourceCard } from "@/components/assist/AssistSourceCard";
+import { assistInput, emptyAssistSource, inspect, type AssistSourceValue } from "@/components/assist/assistMedia";
 import { useDrawHistory, type ZoneShape } from "@/components/sites/ZoneEditor";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
@@ -37,7 +32,6 @@ import {
   assistRunPreview,
   assistRunPath,
   assistRunsPath,
-  buildSelectedClipRanges,
   createAssistRun,
   parseViditSourceId,
   type AssistRunCreate,
@@ -47,7 +41,6 @@ import {
 } from "@/lib/assist";
 import { cleanNumber, coordinatePair, inBounds, pairInputs } from "@/lib/coordinates";
 import { missingSummary } from "@/lib/eventMeta";
-import { parseHttp } from "@/lib/format";
 import { assistRunHref } from "@/lib/routes";
 import {
   EMPTY_DRAW,
@@ -115,6 +108,8 @@ function AssistWorkspace() {
     drawChangeRef.current = drawHistory.change;
   }, [drawHistory.change]);
 
+  const [busy, setBusy] = useState(false);
+  const [locationOpen, setLocationOpen] = useState(!!fromRunId || !!prefillPair || shape === "point");
   const [confirmOpen, setConfirmOpen] = useState(false);
 
   const hydratedFromRunRef = useRef<string | null>(null);
@@ -134,8 +129,8 @@ function AssistWorkspace() {
           const kind = prev.source_kind === "upload" ? "upload" : "link";
           setSource({
             ...emptyAssistSource(prev.source_url ?? ""),
-            postedAt: kind === "link" ? (prev.source_posted_at ?? null) : null,
             reusedRun: {
+              postedAt: kind === "link" ? (prev.source_posted_at ?? null) : null,
               runId: prev.id,
               kind,
               label: assistRunDisplayTitle(prev),
@@ -222,11 +217,8 @@ function AssistWorkspace() {
   const budgetExhausted = quota?.budget_exhausted === true;
   const dailyQuotaExhausted = !user.is_admin && quota !== null && remaining === 0;
 
-  const sourceKind = assistSourceKind(source);
-  const hasMedia = source.media.length > 0 || source.reusedRun !== null;
-  const sourceLinkValid = parseHttp(source.link.trim()) !== null;
-  const sourceReady =
-    source.matchedSource !== null || (hasMedia && (sourceKind === "link" || sourceLinkValid));
+  const { missing: mediaMissing } = inspect(source);
+  const sourceReady = !busy && !mediaMissing;
 
   const pair = coordinatePair(lat, lng);
   const hasAreaInput =
@@ -238,10 +230,9 @@ function AssistWorkspace() {
       ? pair !== null
       : !hasAreaInput || (shape === "circle" ? pair !== null : drawReady(drawHistory.state));
 
-  const shotsPending = assistShotsPending(source);
   const quotaAllowsStart = !budgetExhausted && !dailyQuotaExhausted;
   const canStart =
-    sourceReady && !shotsPending && locationValid && quotaAllowsStart;
+    sourceReady && locationValid && quotaAllowsStart;
 
   function buildPayload(): AssistRunCreate | null {
     if (!sourceReady || !locationValid) return null;
@@ -254,40 +245,21 @@ function AssistWorkspace() {
       searchArea = { kind: "polygon", coordinates: zone.coordinates };
     }
 
-    const uploadIds = source.media.map((entry) => entry.upload.id);
-    const uploadId = uploadIds[0] ?? null;
-    const clipRanges =
-      source.shotSelection !== null
-        ? buildSelectedClipRanges(source.shotSelection.shots, source.shotSelection.selectedIndices)
-        : null;
-
     return {
       mode,
-      source_kind: sourceKind,
-      source_url: sourceKind === "source" ? null : source.link.trim() || null,
-      source_posted_at: sourceKind === "link" ? source.postedAt : null,
-      upload_id: uploadId,
-      additional_upload_ids: uploadIds.slice(1),
-      source_id: source.matchedSource?.id ?? null,
-      retry_from_run_id: uploadId === null ? (source.reusedRun?.runId ?? null) : null,
+      ...assistInput(source),
       title: null,
       context: context.trim() || null,
       search_area: searchArea,
       target: shape === "point" ? pair : null,
-      clip_ranges: clipRanges,
     };
   }
 
   const startLabel = mode === "geolocate" ? "Start geolocation" : "Build proof";
 
   const missing: { key: string; label: string }[] = [];
-  if (source.matchedSource === null && !hasMedia) {
-    missing.push({ key: "media", label: "Source media" });
-  } else if (!sourceReady) {
-    missing.push({ key: "source_url", label: "Source link" });
-  }
-  if (shotsPending) {
-    missing.push({ key: "shots", label: "Shot detection" });
+  if (mediaMissing) {
+    missing.push({ key: "media", label: mediaMissing });
   }
   if (!locationValid) {
     missing.push({
@@ -335,10 +307,13 @@ function AssistWorkspace() {
           runsLoading={recentRunsLoading}
         />
       }
+      narrowRail="below"
       railLabel="Quota and recent runs"
     >
       <AssistSourceCard
         value={source}
+        onBusy={setBusy}
+        reviewOpen={confirmOpen}
         onChange={setSource}
         autoLookupSourceId={autoLookupSourceId}
         onPostTextExtracted={(postText) => {
@@ -360,7 +335,9 @@ function AssistWorkspace() {
         </Card>
       </section>
 
-      <AssistLocationCard
+      {!locationOpen ? (
+        <SectionEyebrow title="Location" toggle={{ open:false, onToggle:()=>setLocationOpen(true) }} />
+      ) : <AssistLocationCard
         shape={shape}
         onShapeChange={setShape}
         lat={lat}
@@ -376,10 +353,11 @@ function AssistWorkspace() {
             ? { lat: prefillLat, lng: prefillLng, zoom: PREFILL_ZOOM }
             : undefined
         }
-      />
+      />}
 
       {confirmOpen && (
         <AssistConfirmDialog
+          source={source}
           mode={mode}
           remaining={remaining}
           submitting={submitMutation.loading}

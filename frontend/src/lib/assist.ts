@@ -1,5 +1,4 @@
 import { ApiError, apiFetch, apiSend } from "./api";
-import { ASSIST_MAX_CLIP_RANGES } from "./api-constants";
 import type { components } from "./api-types";
 import type { ErrorCode } from "./errors";
 import { triggerBlobDownload } from "./files";
@@ -17,7 +16,6 @@ import type { Conflict, Tag } from "@/types";
 
 export type AssistConfigRead = components["schemas"]["AssistConfigRead"];
 export type AssistQuotaRead = components["schemas"]["AssistQuotaRead"];
-export type AssistClipRange = components["schemas"]["AssistClipRange"];
 export type AssistShotRead = components["schemas"]["AssistShotRead"];
 export type AssistShotsRead = components["schemas"]["AssistShotsRead"];
 export type AssistShotsRequest = components["schemas"]["AssistShotsRequest"];
@@ -181,23 +179,6 @@ export function formatShotRangeLabel(shot: Pick<AssistShotRead, "start_s" | "end
     return `${shot.start_s.toFixed(1)}s -> ${shot.end_s.toFixed(1)}s`;
   }
   return `${startLabel} -> ${endLabel}`;
-}
-
-export function buildSelectedClipRanges(
-  shots: AssistShotRead[],
-  selectedIndices: number[],
-): AssistClipRange[] | null {
-  if (shots.length < 2) return null;
-  const selected = new Set(selectedIndices);
-  const kept = [...shots]
-    .filter((shot) => selected.has(shot.index))
-    .sort((a, b) => a.index - b.index);
-  if (kept.length === 0 || kept.length === shots.length) {
-    return null;
-  }
-  return kept
-    .slice(0, ASSIST_MAX_CLIP_RANGES)
-    .map((shot) => ({ start_s: shot.start_s, end_s: shot.end_s }));
 }
 
 export function formatQuotaResetUtc(iso: string | null | undefined): string {

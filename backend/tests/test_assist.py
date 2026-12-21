@@ -2462,7 +2462,10 @@ def test_video_link_run_persists_source_media_across_queued_and_list_reads(
     assert match["source_media"] == run_body["source_media"]
 
 
-def test_run_takes_several_media_and_sends_them_in_one_archive(client, regular_user, monkeypatch):
+@pytest.mark.parametrize("separate_link", [False, True])
+def test_run_takes_several_media_and_sends_them_in_one_archive(
+    client, regular_user, monkeypatch, separate_link
+):
     """One run takes a video and several images, stores each, and sends one source per file."""
     _enable_assist(monkeypatch)
     video_id = _stage_video_upload(client, regular_user)
@@ -2493,6 +2496,9 @@ def test_run_takes_several_media_and_sends_them_in_one_archive(client, regular_u
             "source_posted_at": "2026-12-01T10:00:00Z",
             "upload_id": image_ids[0],
             "additional_upload_ids": [video_id, image_ids[1], image_ids[0]],
+            "additional_upload_urls": {video_id: "https://example.net/video"}
+            if separate_link
+            else {},
             "clip_ranges": [{"start_s": 0.0, "end_s": 1.0}],
         },
         headers=headers,
@@ -2500,6 +2506,8 @@ def test_run_takes_several_media_and_sends_them_in_one_archive(client, regular_u
     assert created.status_code == 201, created.text
     body = created.json()
     assert [media["kind"] for media in body["source_media"]] == ["image", "video", "image"]
+    expected_urls = [None, "https://example.net/video" if separate_link else None, None]
+    assert [media.get("source_url") for media in body["source_media"]] == expected_urls
     assert len({media["url"] for media in body["source_media"]}) == 3
     assert body["thumbnail_url"] is not None
     keys = stored_keys()
@@ -2513,7 +2521,10 @@ def test_run_takes_several_media_and_sends_them_in_one_archive(client, regular_u
     assert [src["media"]["mime"] for src in sources] == ["image/jpeg", "video/mp4", "image/jpeg"]
     assert len({src["id"] for src in sources}) == 3
     assert {src["media"]["sha256"] for src in sources} == set(parsed.files)
-    for src in sources:
+    for i, src in enumerate(sources):
+        if separate_link and i == 1:
+            assert src["links"] == [{"url": "https://example.net/video"}]
+            continue
         assert src["links"] == [
             {"url": "https://example.com/post/multi-1", "posted_at": "2026-12-01T10:00:00Z"}
         ]
@@ -2556,6 +2567,7 @@ def test_run_takes_several_media_and_sends_them_in_one_archive(client, regular_u
     assert retried.status_code == 201, retried.text
     retry_body = retried.json()
     assert [media["kind"] for media in retry_body["source_media"]] == ["image", "video", "image"]
+    assert [media.get("source_url") for media in retry_body["source_media"]] == expected_urls
     assert submitted[1][1] == osa_zip
     assert f"assist/{retry_body['id']}/source_3.jpg" in stored_keys()
 
@@ -2589,6 +2601,20 @@ def test_run_refuses_media_over_the_limits(client, regular_user, db, monkeypatch
     )
     assert resp.status_code == 422, resp.text
     assert "one video at most" in resp.json()["detail"]["message"]
+
+    for key, link in [
+        (str(uuid.uuid4()), "https://example.net/video"),
+        (image_id, "https://example.net/video"),
+        (two_videos[0], "http://localhost/private"),
+        (two_videos[0], " "),
+    ]:
+        invalid = {
+            **base,
+            "upload_id": image_id,
+            "additional_upload_ids": [two_videos[0]],
+            "additional_upload_urls": {key: link},
+        }
+        assert post({"json": invalid}).status_code == 422
 
     too_many = [str(uuid.uuid4()) for _ in range(10)]
     resp = post({"json": {**base, "upload_id": image_id, "additional_upload_ids": too_many}})

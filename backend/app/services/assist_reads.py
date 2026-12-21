@@ -167,6 +167,7 @@ def _resolve_runs_source_media_map(
                     url=storage.public_url(entry["key"]),
                     kind=entry["kind"],
                     source_index=entry.get("source_index", index),
+                    source_url=entry.get("source_url"),
                 )
                 for index, entry in enumerate(stored)
             ]

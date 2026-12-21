@@ -155,6 +155,7 @@ class _PreparedMedia:
     kind: AssistSourceMediaKind
     mime: str | None
     source_index: int
+    source_url: str | None = None
     storage_key: str | None = None
     data: bytes | None = None
 
@@ -577,6 +578,7 @@ def _prepare_retry_input(
             mime=content_type_of_key(entry["key"]),
             storage_key=entry["key"],
             source_index=entry.get("source_index", index),
+            source_url=entry.get("source_url"),
         )
         for index, entry in enumerate(stored_source_media(prev))
     )
@@ -618,6 +620,14 @@ def _prepare_upload_input(
     posted_at = _normalize_utc(payload.source_posted_at)
 
     upload_ids = list(dict.fromkeys([payload.upload_id, *payload.additional_upload_ids]))
+    urls = {}
+    for key, raw in payload.additional_upload_urls.items():
+        url = _validate_optional_url(raw)
+        if key not in upload_ids[1:] or url is None:
+            raise AssistInvalidInputError(
+                "Each additional upload URL must name an additional file."
+            )
+        urls[key] = url
     uploads = {
         upload.id: upload
         for upload in db.query(Upload)
@@ -659,9 +669,10 @@ def _prepare_upload_input(
         media_entry["filename"] = _neutral_media_filename(mime, upload.kind)
 
         source_entry: dict[str, Any] = {"id": str(uuid.uuid4()), "media": media_entry}
-        if cleaned_url is not None:
-            link_entry: dict[str, Any] = {"url": cleaned_url}
-            if posted_at is not None:
+        source_url = urls.get(upload_id, cleaned_url)
+        if source_url is not None:
+            link_entry: dict[str, Any] = {"url": source_url}
+            if source_url == cleaned_url and posted_at is not None:
                 link_entry["posted_at"] = format_instant(posted_at)
             source_entry["links"] = [link_entry]
         if cleaned_title is not None:
@@ -671,7 +682,11 @@ def _prepare_upload_input(
 
         source_media.append(
             _PreparedMedia(
-                kind=upload.kind, mime=mime, storage_key=upload.storage_key, source_index=index
+                kind=upload.kind,
+                mime=mime,
+                storage_key=upload.storage_key,
+                source_index=len(source_entries) - 1,
+                source_url=urls.get(upload_id),
             )
         )
         if index == 0 and upload.kind == "image":
@@ -1229,7 +1244,7 @@ def create_run(
     if not user_can_use_assist(user):
         raise AssistAccessDeniedError("Geolocation assist is restricted on this instance.")
     _validate_mode_inputs(payload)
-    if payload.additional_upload_ids and (
+    if (payload.additional_upload_ids or payload.additional_upload_urls) and (
         payload.upload_id is None or payload.source_kind not in ("link", "upload")
     ):
         raise AssistInvalidInputError(
@@ -1301,9 +1316,14 @@ def create_run(
             store(storage, media.data, dest_media_key, media_mime)
             copied = True
         if copied:
-            source_media.append(
-                {"key": dest_media_key, "kind": media.kind, "source_index": media.source_index}
-            )
+            entry: dict[str, Any] = {
+                "key": dest_media_key,
+                "kind": media.kind,
+                "source_index": media.source_index,
+            }
+            if media.source_url:
+                entry["source_url"] = media.source_url
+            source_media.append(entry)
             uploaded_keys.append(dest_media_key)
 
     run = AssistRun(

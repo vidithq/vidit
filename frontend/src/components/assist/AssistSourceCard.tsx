@@ -1,407 +1,575 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
-import { Loader2 } from "lucide-react";
-
-import { sourceItem } from "@/components/items";
-import { ActionIcon, Button } from "@/components/ui/Button";
+import { useEffect, useRef, useState, type DragEvent } from "react";
+import { Link2, Loader2, Pencil } from "lucide-react";
+import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
+import { DetailRow } from "@/components/ui/DetailRow";
+import { Dialog } from "@/components/ui/Dialog";
 import { FieldError } from "@/components/ui/ErrorNotice";
 import { FieldLabel } from "@/components/ui/FieldLabel";
 import { FileManager } from "@/components/ui/FileManager";
-import { Input } from "@/components/ui/Input";
-import { Item } from "@/components/ui/Item";
-import { Pill } from "@/components/ui/Pill";
+import { Input, Select } from "@/components/ui/Input";
+import { MediaLightboxBody } from "@/components/ui/MediaLightbox";
 import { RemoveButton } from "@/components/ui/RemoveButton";
 import { SectionEyebrow } from "@/components/ui/SectionEyebrow";
-import { useMutation } from "@/hooks/useMutation";
+import { SegmentedControl } from "@/components/ui/SegmentedControl";
+import { SourceLabel } from "@/components/ui/SourceLabel";
+import { cn } from "@/lib/cn";
+import { sourceItem } from "@/components/items";
+import { Item } from "@/components/ui/Item";
+import { Pill } from "@/components/ui/Pill";
 import { apiFetch, errorMessage } from "@/lib/api";
 import {
-  detectAssistShots,
-  formatShotRangeLabel,
-  parseViditSourceId,
-  type AssistShotRead,
-  type AssistSourceKind,
-} from "@/lib/assist";
-import { ASSIST_MAX_MEDIA } from "@/lib/api-constants";
-import { cn } from "@/lib/cn";
-import { parseHttp, safeHostname } from "@/lib/format";
-import type { DisplayMedia } from "@/lib/mediaUrls";
+  ACCEPTED_IMAGE_TYPES,
+  ACCEPTED_VIDEO_TYPES,
+  ASSIST_MAX_MEDIA,
+  ASSIST_MAX_CLIP_RANGES,
+  SOURCE_URL_MAX_LEN,
+} from "@/lib/api-constants";
+import { detectAssistShots, formatShotTimecode, parseViditSourceId } from "@/lib/assist";
+import { parseHttp, pluralNoun, safeHostname } from "@/lib/format";
+import { importSourceFile, isImportableLink, uploadSourceFile, type SourceDetail } from "@/lib/sources";
+import { AssistClipPreview } from "./AssistClipPreview";
 import {
-  importSourceFile,
-  isImportableLink,
-  uploadSourceFile,
-  type SourceDetail,
-  type Upload,
-} from "@/lib/sources";
+  asset,
+  captureFrame,
+  emptyAssistSource,
+  inspect,
+  sourceGroups,
+  validLink,
+  type Asset,
+  type Film,
+  type AssistSourceValue,
+} from "./assistMedia";
 
-type AssistFormSourceKind = Exclude<AssistSourceKind, "osa">;
+const accepted = [...ACCEPTED_IMAGE_TYPES, "image/gif", ...ACCEPTED_VIDEO_TYPES];
 
-/** One staged media of a run. `postIndex` is its position in the fetched post; a file the
- *  analyst added has none. */
-export interface AssistStagedMedia {
-  upload: Upload;
-  postIndex?: number;
-}
-
-export interface AssistReusedRunMedia {
-  runId: string;
-  kind: "link" | "upload";
-  label: string;
-  preview: DisplayMedia | null;
-  mediaCount: number;
-}
-
-export interface AssistShotSelection {
-  mediaKey: string;
-  shots: AssistShotRead[];
-  selectedIndices: number[];
-}
-
-/** At most one of `media`, `reusedRun` and `matchedSource` is set: the footage the run takes. */
-export interface AssistSourceValue {
-  /** The one text field: a post link to fetch, a Vidit source link or UUID to look up, or the
-   *  page the added files come from. */
-  link: string;
-  media: AssistStagedMedia[];
-  postedAt: string | null;
-  postKinds: Upload["kind"][];
-  reusedRun: AssistReusedRunMedia | null;
-  matchedSource: SourceDetail | null;
-  shotSelection: AssistShotSelection | null;
-  shotDetectionError: { mediaKey: string; message: string } | null;
-}
-
-export function emptyAssistSource(link = ""): AssistSourceValue {
+async function matchedSource(id: string, signal: AbortSignal): Promise<AssistSourceValue> {
+  const detail = await apiFetch<SourceDetail>(`/sources/${encodeURIComponent(id)}`, { signal });
+  if (!detail.media && !detail.links.length) throw new Error("This source has no media or link.");
   return {
-    link,
-    media: [],
-    postedAt: null,
-    postKinds: [],
-    reusedRun: null,
-    matchedSource: null,
-    shotSelection: null,
-    shotDetectionError: null,
+    link: detail.links[0]?.url ?? "",
+    matchedSource: detail,
+    items: detail.media?.kind === "video" ? [asset(detail.media)] : [],
   };
 }
 
-/** The `source_kind` a run sends, read from the staged footage: files alone are an upload. */
-export function assistSourceKind(value: AssistSourceValue): AssistFormSourceKind {
-  if (value.matchedSource) return "source";
-  if (value.reusedRun) return value.reusedRun.kind;
-  return value.media.some((entry) => entry.postIndex !== undefined) ? "link" : "upload";
-}
-
-/** True when the link names where uploaded footage comes from, so it is neither fetched nor
- *  looked up and a run requires it. */
-export function assistLinkIsOrigin(value: AssistSourceValue): boolean {
-  return (
-    assistSourceKind(value) === "upload" && (value.media.length > 0 || value.reusedRun !== null)
-  );
-}
-
-type LinkIntent = "source" | "post" | "origin" | "invalid";
-
-function linkIntent(link: string): LinkIntent | null {
-  const trimmed = link.trim();
-  if (!trimmed) return null;
-  if (parseViditSourceId(trimmed)) return "source";
-  if (isImportableLink(trimmed)) return "post";
-  return parseHttp(trimmed) ? "origin" : "invalid";
-}
-
-/** The video shot detection runs on: the staged video, or the video of the matched source. */
-function shotVideo(value: AssistSourceValue) {
-  const uploadId = value.media.find((entry) => entry.upload.kind === "video")?.upload.id ?? null;
-  const sourceId =
-    value.matchedSource?.media?.kind === "video" ? value.matchedSource.id : null;
-  const mediaKey = uploadId ? `upload:${uploadId}` : sourceId ? `source:${sourceId}` : null;
-  return { uploadId, sourceId, mediaKey };
-}
-
-/** True while shot detection runs on the video. A run started now would skip the shot choice. */
-export function assistShotsPending(value: AssistSourceValue): boolean {
-  const { mediaKey } = shotVideo(value);
-  return (
-    mediaKey !== null &&
-    value.shotSelection?.mediaKey !== mediaKey &&
-    value.shotDetectionError?.mediaKey !== mediaKey
-  );
-}
-
-/** The post media a run takes: every image and the first video, up to the media limit. */
-function postMediaIndices(kinds: Upload["kind"][]): number[] {
-  const firstVideo = kinds.indexOf("video");
-  const picked = kinds.flatMap((kind, index) =>
-    index === 0 || kind === "image" || index === firstVideo ? [index] : [],
-  );
-  return (picked.length > 0 ? picked : [0]).slice(0, ASSIST_MAX_MEDIA);
-}
-
-const ONE_VIDEO_ERROR = "A run takes one video at most. Remove the staged video to use this one.";
-
-/**
- * Source section of `/assist`: one link field and one file box, with no source type to pick. The
- * link decides what happens: a social post is fetched, a Vidit source is looked up, and any other
- * page stays as the origin of the files the analyst adds. Staged media are views of the same
- * place, one `Item` row each.
- */
 export function AssistSourceCard({
   value,
   onChange,
+  onBusy,
+  reviewOpen,
   autoLookupSourceId,
   onPostTextExtracted,
 }: {
   value: AssistSourceValue;
   onChange: (next: AssistSourceValue) => void;
-  /** Optional source UUID prefilled from query params to resolve automatically once on mount. */
+  reviewOpen?: boolean;
+  onBusy?: (busy: boolean) => void;
   autoLookupSourceId?: string | null;
-  /** Called when fetching a social link returns post text so empty context can be prefilled. */
-  onPostTextExtracted?: (postText: string) => void;
+  onPostTextExtracted?: (text: string) => void;
 }) {
-  const linkInputId = useId();
-  const autoLookedUpRef = useRef<string | null>(null);
-  const valueRef = useRef(value);
+  const panel = useRef<HTMLDivElement>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const linkInput = useRef<HTMLInputElement>(null);
+  const state = useRef(value);
+  const [dialog, setDialog] = useState<"add" | "files" | "edit" | null>(null);
+  const [editing, setEditing] = useState<string>();
+  const [pending, setPending] = useState<File[]>([]);
+  const [destination, setDestination] = useState("main");
+  const targetSource = useRef<string | undefined>(undefined);
+  const request = useRef<AbortController | null>(null);
+  const revealAdded = useRef(false);
+  const lastGroup = useRef<HTMLElement>(null);
+  const [saving, setBusy] = useState(false);
+  const [lookedUp, setLookedUp] = useState<string>();
+  const busy = saving || (!!autoLookupSourceId && autoLookupSourceId !== lookedUp);
+  const [dragging, setDragging] = useState(false);
+  const [error, setError] = useState("");
+  const [draft, setDraft] = useState("");
+  const [captured, setCaptured] = useState<string>();
+  const { video, videos, photos } = inspect(value);
+  const groups = sourceGroups(value);
+  const populated = !!value.items.length || groups.length > 1 || !!value.linkOnly;
+  const capacity = ASSIST_MAX_MEDIA - photos.length - Number(!!video);
+  const { reusedRun, matchedSource: matched } = value;
+  const changeRef = useRef(onChange);
   useEffect(() => {
-    valueRef.current = value;
-  }, [value]);
-  const onChangeRef = useRef(onChange);
-  useEffect(() => {
-    onChangeRef.current = onChange;
+    changeRef.current = onChange;
   }, [onChange]);
-
-  const [shotAttempt, setShotAttempt] = useState(0);
-  const [minWarnKey, setMinWarnKey] = useState<string | null>(null);
-
-  const staged = value.media;
-  const {
-    uploadId: activeUploadId,
-    sourceId: activeSourceId,
-    mediaKey: activeMediaKey,
-  } = shotVideo(value);
-  const shotsPending = assistShotsPending(value);
-  const videoBadge = shotsPending ? (
-    <Pill tone="warning" icon={<Loader2 size={11} className="animate-spin" aria-hidden />}>
-      Detecting shots
-    </Pill>
-  ) : (
-    <Pill tone="accent">Ready</Pill>
-  );
-
+  const set = (next: AssistSourceValue) => {
+    state.current = next;
+    changeRef.current(next);
+  };
   useEffect(() => {
-    if (!activeMediaKey) return;
-    if (valueRef.current.shotSelection?.mediaKey === activeMediaKey) return;
-    const req = activeUploadId ? { upload_id: activeUploadId } : { source_id: activeSourceId };
+    state.current = value;
+    if (revealAdded.current && !dialog) {
+      revealAdded.current = false;
+      lastGroup.current?.scrollIntoView({ block: "nearest" });
+    }
+  }, [value, dialog]);
+  useEffect(() => () => request.current?.abort(), []);
+  useEffect(() => {
+    if (!autoLookupSourceId) return;
     const controller = new AbortController();
-    detectAssistShots(req, { signal: controller.signal })
-      .then((res) => {
-        if (controller.signal.aborted) return;
-        const shots = res.shots ?? [];
-        onChangeRef.current({
-          ...valueRef.current,
-          shotSelection: {
-            mediaKey: activeMediaKey,
-            shots,
-            selectedIndices: shots.map((shot) => shot.index),
-          },
-        });
+    request.current = controller;
+    matchedSource(autoLookupSourceId, controller.signal)
+      .then((result) => {
+        if (!controller.signal.aborted) changeRef.current(result);
       })
       .catch((err) => {
-        if (controller.signal.aborted) return;
-        onChangeRef.current({
-          ...valueRef.current,
-          shotDetectionError: {
-            mediaKey: activeMediaKey,
-            message: errorMessage(err, "Shot detection failed."),
-          },
-        });
-      });
-    return () => controller.abort();
-  }, [activeMediaKey, activeUploadId, activeSourceId, shotAttempt]);
-
-  const stageLinkMutation = useMutation(
-    async (url: string) => {
-      const first = await importSourceFile(url, 0, true);
-      const indices = postMediaIndices(first.post_media);
-      const media: AssistStagedMedia[] = [];
-      for (const index of indices) {
-        try {
-          const { post_media, posted_at, post_text, ...upload } =
-            index === 0 ? first : await importSourceFile(url, index);
-          media.push({ upload, postIndex: index });
-        } catch {
-          // The files that did import stay staged; the count below names the rest.
-        }
-      }
-      return { first, media, missed: indices.length - media.length };
-    },
-    {
-      fallback: "Could not import media from that link.",
-      onSuccess: ({ first, media, missed }, url) => {
-        onChange({
-          ...emptyAssistSource(url),
-          media,
-          postedAt: first.posted_at ?? null,
-          postKinds: first.post_media,
-        });
-        if (missed > 0) {
-          stageLinkMutation.setError(
-            `Could not import ${missed} of the ${media.length + missed} media files of that post.`,
-          );
-        }
-        if (first.post_text && first.post_text.trim()) {
-          onPostTextExtracted?.(first.post_text.trim());
-        }
-      },
-    },
-  );
-
-  const swapLinkVideoMutation = useMutation(
-    async (url: string, index: number) => importSourceFile(url, index),
-    {
-      fallback: "Could not import that video.",
-      onSuccess: (result, _url, index) => {
-        const { post_media, posted_at, post_text, ...upload } = result;
-        const current = valueRef.current;
-        onChange({
-          ...current,
-          shotSelection: null,
-          media: current.media.map((entry) =>
-            entry.postIndex !== undefined && entry.upload.kind === "video"
-              ? { upload, postIndex: index }
-              : entry,
-          ),
-        });
-      },
-    },
-  );
-
-  const directUploadMutation = useMutation(
-    async (file: File) => {
-      const uploads = await uploadSourceFile(file);
-      if (!uploads[0]) {
-        throw new Error("Upload did not return a staged file.");
-      }
-      return uploads[0];
-    },
-    {
-      fallback: "Could not stage that media file.",
-      onSuccess: (upload) => {
-        const current = valueRef.current;
-        if (current.media.some((entry) => entry.upload.sha256 === upload.sha256)) {
-          directUploadMutation.setError("That file is already staged.");
-          return;
-        }
-        if (
-          upload.kind === "video" &&
-          current.media.some((entry) => entry.upload.kind === "video")
-        ) {
-          directUploadMutation.setError(ONE_VIDEO_ERROR);
-          return;
-        }
-        onChange({
-          ...current,
-          reusedRun: null,
-          matchedSource: null,
-          media: [...current.media, { upload }],
-        });
-      },
-    },
-  );
-
-  const lookupSourceMutation = useMutation(
-    async (sourceId: string) =>
-      apiFetch<SourceDetail>(`/sources/${encodeURIComponent(sourceId)}`),
-    {
-      fallback: "Could not load that Vidit source.",
-      onSuccess: (detail) => {
-        if (detail.media === null && detail.links.length === 0) {
-          lookupSourceMutation.setError(
-            "This source has no media or link and cannot be used for an assist run.",
-          );
-          return;
-        }
-        onChange({ ...emptyAssistSource(valueRef.current.link), matchedSource: detail });
-      },
-    },
-  );
-
-  useEffect(() => {
-    if (!autoLookupSourceId || autoLookedUpRef.current === autoLookupSourceId) return;
-    const controller = new AbortController();
-    apiFetch<SourceDetail>(`/sources/${encodeURIComponent(autoLookupSourceId)}`, {
-      signal: controller.signal,
-    })
-      .then((detail) => {
-        if (controller.signal.aborted) return;
-        autoLookedUpRef.current = autoLookupSourceId;
-        if (detail.media !== null || detail.links.length > 0) {
-          onChangeRef.current({
-            ...emptyAssistSource(autoLookupSourceId),
-            matchedSource: detail,
-          });
-        }
+        if (!controller.signal.aborted) setError(errorMessage(err, "Could not load this Vidit source."));
       })
-      .catch(() => {
-        // Ignore prefill lookup failure; the analyst can still click Look up.
+      .finally(() => {
+        if (request.current === controller) {
+          request.current = null;
+          setLookedUp(autoLookupSourceId);
+        }
       });
     return () => controller.abort();
   }, [autoLookupSourceId]);
-
-  const reusedRun = value.reusedRun;
-  const linkIsOrigin = assistLinkIsOrigin(value);
-  const intent = linkIntent(value.link);
-  const linkBusy = stageLinkMutation.loading || lookupSourceMutation.loading;
-
-  const resetLinkErrors = () => {
-    stageLinkMutation.reset();
-    swapLinkVideoMutation.reset();
-    lookupSourceMutation.reset();
-  };
-
-  // Footage fetched or looked up belongs to the link it came from, so a new link drops it.
-  const changeLink = (link: string) => {
-    resetLinkErrors();
-    onChange(linkIsOrigin ? { ...value, link } : emptyAssistSource(link));
-  };
-
-  const submitLink = (explicitLink?: string) => {
-    if (linkIsOrigin) return;
-    const link = (explicitLink ?? value.link).trim();
-    resetLinkErrors();
-    const sourceId = parseViditSourceId(link);
-    if (sourceId) {
-      void lookupSourceMutation.run(sourceId);
-    } else if (isImportableLink(link)) {
-      directUploadMutation.reset();
-      void stageLinkMutation.run(link);
-    } else if (parseHttp(link) === null) {
-      stageLinkMutation.setError(
-        "Paste an X, Bluesky, Telegram, or TikTok post link, a Vidit source link, or the page the footage comes from.",
-      );
+  useEffect(() => {
+    onBusy?.(busy || !!dialog);
+    if (dialog === "add" || dialog === "edit" || (dialog === "files" && destination === "new")) {
+      linkInput.current?.focus();
     }
+  }, [onBusy, busy, dialog, destination]);
+
+  useEffect(() => {
+    if (!captured) return;
+    const timer = window.setTimeout(() => setCaptured(undefined), 2600);
+    return () => window.clearTimeout(timer);
+  }, [captured]);
+
+  useEffect(() => {
+    if (reviewOpen) panel.current?.querySelector("video")?.pause();
+  }, [reviewOpen]);
+
+  const pendingId = video?.status === "loading" ? video.id : null;
+  const sourceId = matched?.id;
+  useEffect(() => {
+    if (!pendingId) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    function finish(shots: Film["shots"], duration?: number, detectionError?: string) {
+      if (signal.aborted) return;
+      const current = state.current;
+      const items = current.items.map((item): Asset => {
+        if (item.id !== pendingId || item.kind !== "video") return item;
+        const length = duration || item.duration;
+        return {
+          ...item,
+          duration: length,
+          shots,
+          detectionError,
+          status: detectionError ? "failed" : "ready",
+          ranges: item.ranges.length ? item.ranges : shots.length > 1 || !length ? [] : [[0, length]],
+        };
+      });
+      state.current = { ...current, items };
+      changeRef.current(state.current);
+    }
+    void detectAssistShots(sourceId ? { source_id: sourceId } : { upload_id: pendingId }, { signal })
+      .then((result) => finish(result.shots ?? [], result.duration_s))
+      .catch((err) => finish([], undefined, errorMessage(err, "Shot detection failed.")));
+    return () => controller.abort();
+  }, [pendingId, sourceId]);
+  function updateVideo(fields: Partial<Film>) {
+    if (!video) return;
+    const current = state.current;
+    set({
+      ...current,
+      items: current.items.map((item) =>
+        item.kind === "video" && item.id === video.id ? { ...item, ...fields } : item,
+      ),
+    });
+  }
+
+  function remove(item: Asset) {
+    const current = state.current;
+    const items = current.items.filter((other) => other.id !== item.id);
+    if (matched) return set(emptyAssistSource());
+    setError("");
+    set(
+      items.length || current.extraLinks?.length
+        ? { ...current, items, current: current.current === item.id ? undefined : current.current }
+        : emptyAssistSource(current.link),
+    );
+  }
+
+  function resolveLink(raw: string) {
+    const url = validLink(raw);
+    if (!url) setError("Enter a valid http:// or https:// URL.");
+    return url;
+  }
+
+  async function saveLink(raw: string) {
+    if (busy) return;
+    const id = parseViditSourceId(raw);
+    if (id && dialog !== "edit") {
+      if (populated) {
+        setError("A Vidit source must be used on its own.");
+        return;
+      }
+      const controller = new AbortController();
+      request.current = controller;
+      setBusy(true);
+      try {
+        const result = await matchedSource(id, controller.signal);
+        if (!controller.signal.aborted) {
+          set(result);
+          cancel();
+        }
+      } catch (err) {
+        if (!controller.signal.aborted) setError(errorMessage(err, "Could not load this Vidit source."));
+      } finally {
+        if (request.current === controller) {
+          request.current = null;
+          setBusy(false);
+        }
+      }
+      return;
+    }
+    const url = resolveLink(raw);
+    if (!url) return;
+    if (populated && groups.some((g) => parseHttp(g.link)?.href === url)) {
+      setError("This link is already in use.");
+      return;
+    }
+    const current = state.current;
+    if (dialog === "edit") {
+      set({
+        ...current,
+        link: editing ? current.link : url,
+        extraLinks: current.extraLinks?.map((link) => (link === editing ? url : link)),
+        items: current.items.map((item) =>
+          item.source === editing
+            ? { ...item, source: editing ? url : undefined, imported: false, postedAt: null }
+            : item,
+        ),
+      });
+    } else if (isImportableLink(url)) {
+      await stage({ url }, populated ? url : undefined, populated ? undefined : url);
+      return;
+    } else if (populated) {
+      revealAdded.current = true;
+      set({ ...current, extraLinks: [...(current.extraLinks ?? []), url] });
+    } else set({ ...emptyAssistSource(url), linkOnly: true });
+    cancel();
+  }
+  function removeLink(link?: string) {
+    if (!link) {
+      const [next, ...rest] = value.extraLinks ?? [];
+      if (!next) {
+        set(emptyAssistSource());
+        setError("");
+        return;
+      }
+      set({
+        ...value,
+        link: next,
+        extraLinks: rest,
+
+        items: value.items.map((item) => (item.source === next ? { ...item, source: undefined } : item)),
+      });
+      setError("");
+      return;
+    }
+    const extraLinks = value.extraLinks?.filter((url) => url !== link);
+    set({ ...value, extraLinks });
+    setError("");
+  }
+
+  function chooseFiles(files: File[], target?: string) {
+    if (matched || reusedRun || !files.length || busy || dialog === "edit") return;
+    panel.current?.querySelector("video")?.pause();
+    setError("");
+    if (dialog === "files") {
+      setPending((current) => [...current, ...files]);
+      return;
+    }
+    const text = dialog === "add" ? draft.trim() : populated ? "" : value.link.trim();
+    const href = parseHttp(text)?.href;
+    const existing = href && groups.find((g) => parseHttp(g.link)?.href === href);
+    setPending(files);
+    setDestination(
+      !populated ? "new" : (target ?? (existing ? (existing.source ?? "main") : text ? "new" : "main")),
+    );
+    setDraft(text);
+    setDialog("files");
+  }
+
+  function attachPending() {
+    if (destination !== "new") {
+      void stage(pending, destination === "main" ? undefined : destination);
+      return;
+    }
+    if (!populated && !draft.trim()) {
+      void stage(pending, undefined, "");
+      return;
+    }
+    const url = resolveLink(draft);
+    if (!url) return;
+    const existing = groups.find((g) => parseHttp(g.link)?.href === url);
+    void stage(
+      pending,
+      populated ? (existing ? existing.source : url) : undefined,
+      populated ? undefined : url,
+    );
+  }
+
+  async function stage(input: File[] | { url: string }, source?: string, firstLink?: string) {
+    if (busy) return false;
+    const controller = new AbortController();
+    const { signal } = controller;
+    request.current = controller;
+    setBusy(true);
+    setError("");
+    const added: Asset[] = [];
+    const issues = new Set<string>();
+    let text = "";
+    function append(file: Asset) {
+      const current = [...state.current.items, ...added];
+      if (current.some((item) => item.id === file.id || (file.sha256 && file.sha256 === item.sha256))) {
+        issues.add("This file is already attached.");
+        return;
+      }
+      const hasVideo = current.some((item) => item.kind === "video");
+      const total = current.filter((item) => item.kind === "image").length + Number(hasVideo);
+      if (total >= ASSIST_MAX_MEDIA && (file.kind === "image" || !hasVideo)) {
+        issues.add(`Limit of ${ASSIST_MAX_MEDIA} files per run.`);
+        return;
+      }
+      added.push({ ...file, source });
+    }
+    try {
+      if (Array.isArray(input)) {
+        for (const file of input) {
+          if (signal.aborted) return false;
+          try {
+            const uploads = await uploadSourceFile(file);
+            if (!uploads.length) issues.add("No media uploaded.");
+            for (const upload of uploads) append(asset(upload));
+          } catch (err) {
+            issues.add(errorMessage(err, "Could not upload " + file.name + "."));
+          }
+        }
+      } else {
+        const first = await importSourceFile(input.url, 0, true);
+        text = first.post_text?.trim() ?? "";
+        const count = first.post_media.length;
+        for (let i = 0; i < Math.min(count, ASSIST_MAX_MEDIA); i++) {
+          if (signal.aborted) return false;
+          try {
+            const upload = i === 0 ? first : await importSourceFile(input.url, i);
+            append(asset(upload, input.url, first.posted_at));
+          } catch (err) {
+            issues.add(errorMessage(err, "Some files could not be imported."));
+          }
+        }
+        if (count > ASSIST_MAX_MEDIA) issues.add(`Only the first ${ASSIST_MAX_MEDIA} files were imported.`);
+      }
+      if (signal.aborted || !added.length) return false;
+      const current = state.current;
+      const links = current.extraLinks ?? [];
+      revealAdded.current = !!source && !links.includes(source);
+      set({
+        ...current,
+        link: firstLink ?? current.link,
+        linkOnly: false,
+        items: [...current.items, ...added],
+        extraLinks: source && !links.includes(source) ? [...links, source] : links,
+      });
+      if (text) onPostTextExtracted?.(text);
+      setPending([]);
+      setDestination("main");
+      setDraft("");
+      setDialog(null);
+      return true;
+    } catch (err) {
+      issues.add(errorMessage(err, "Could not import this post. Upload the files instead."));
+      return false;
+    } finally {
+      if (request.current === controller) {
+        request.current = null;
+        setBusy(false);
+        setError([...issues].join(" "));
+      }
+    }
+  }
+  function showAdd() {
+    setError("");
+    setDraft("");
+    targetSource.current = undefined;
+    const el = panel.current?.querySelector("video");
+    el?.pause();
+    setDialog("add");
+  }
+  async function addFrame() {
+    const el = panel.current?.querySelector("video");
+    if (!el || el.readyState < 2 || busy) return;
+    el.pause();
+    setCaptured(undefined);
+    try {
+      const time = formatShotTimecode(el.currentTime);
+      const file = await captureFrame(el);
+      if (await stage([file], video?.source)) {
+        setCaptured("Frame added · " + time);
+      }
+    } catch {
+      setError("Try pausing the video on a frame first.");
+    }
+  }
+
+  function drop(e: DragEvent) {
+    e.preventDefault();
+    e.stopPropagation();
+    setDragging(false);
+    chooseFiles(Array.from(e.dataTransfer.files));
+  }
+  const cancel = () => {
+    request.current?.abort();
+    request.current = null;
+    setBusy(false);
+    setError("");
+    setPending([]);
+    setDestination("main");
+    setDraft("");
+    setEditing(undefined);
+    setDialog(null);
   };
-
-  const originError =
-    linkIsOrigin && intent === "invalid"
-      ? "Enter a valid http:// or https:// URL where this footage was posted."
-      : null;
-  const linkError =
-    stageLinkMutation.error ??
-    swapLinkVideoMutation.error ??
-    lookupSourceMutation.error ??
-    originError;
-  const linkHint =
-    linkError || linkBusy || linkIsOrigin || staged.length > 0 || reusedRun || value.matchedSource
-      ? null
-      : intent === "post"
-        ? "Press Enter or click Fetch media to stage the footage."
-        : intent === "source"
-          ? "Press Enter or click Look up to load the source."
-          : intent === "origin"
-            ? "Nothing to fetch from this page. Add the photo or video below."
-            : null;
-
+  const border = dragging ? "border-orange-400 bg-orange-500/10" : "border-neutral-600 bg-neutral-950/30";
+  const picker = (target?: string) => (
+    <Button
+      variant="ghost"
+      action="import"
+      disabled={busy || (!capacity && !video)}
+      aria-label="Upload files"
+      className={cn(
+        "h-32 w-full flex-col gap-2 rounded-lg border border-dashed text-sm hover:border-orange-400",
+        border,
+      )}
+      onClick={() => {
+        targetSource.current = target;
+        input.current?.click();
+      }}
+    >
+      Upload files
+      <span className="text-xs font-normal text-neutral-400">or drop files here</span>
+    </Button>
+  );
+  const query = dialog ? draft : value.link;
+  const importable = isImportableLink(query) || !!parseViditSourceId(query);
+  const href = parseHttp(query)?.href;
+  const knownLink = populated && href && groups.some((group) => parseHttp(group.link)?.href === href);
+  const unchanged = dialog === "edit" && query.trim() === (editing ?? value.link);
+  const linkField = (
+    <div className="space-y-1.5">
+      <FieldLabel
+        label={dialog === "files" || dialog === "edit" ? "Source link" : "Post or Vidit source link"}
+        htmlFor="assist-source-link"
+      />
+      <div className="flex items-center gap-2">
+        <Input
+          id="assist-source-link"
+          ref={linkInput}
+          type="url"
+          icon={<Link2 size={15} />}
+          placeholder="Paste a link"
+          disabled={busy}
+          maxLength={SOURCE_URL_MAX_LEN}
+          value={query}
+          onChange={(e) => {
+            setError("");
+            if (dialog) setDraft(e.target.value);
+            else set({ ...value, link: e.target.value });
+          }}
+          onKeyDown={(e) => {
+            if (e.key !== "Enter") return;
+            e.preventDefault();
+            if (busy || unchanged || !query.trim()) return;
+            if (dialog === "files") attachPending();
+            else if (!knownLink || dialog === "edit") void saveLink(query);
+          }}
+        />
+        {dialog !== "files" && (dialog === "edit" || (query.trim() && !knownLink)) && (
+          <Button
+            action={dialog === "edit" ? "accept" : importable ? "import" : "add"}
+            className="shrink-0"
+            variant="secondary"
+            disabled={!query.trim() || busy || unchanged}
+            onClick={() => saveLink(query)}
+          >
+            {dialog === "edit"
+              ? "Save link"
+              : busy
+                ? "Importing…"
+                : parseViditSourceId(query)
+                  ? "Look up"
+                  : importable
+                    ? "Import"
+                    : "Add link"}
+          </Button>
+        )}
+      </div>
+    </div>
+  );
+  const mediaInput = (
+    <div className="space-y-4">
+      {linkField}
+      {picker()}
+    </div>
+  );
+  function gallery(photos: Extract<Asset, { kind: "image" }>[]) {
+    return (
+      photos.length > 0 && (
+        <div className="min-w-0 space-y-2.5">
+          <h3 className="text-sm font-medium text-neutral-100">
+            {photos.length} {pluralNoun(photos.length, "photo")}
+          </h3>
+          <div
+            className={cn(
+              "grid gap-2",
+              video
+                ? "grid-cols-3 @min-[450px]:grid-cols-5 @min-[700px]:grid-cols-7"
+                : photos.length === 1
+                  ? "grid-cols-1"
+                  : "grid-cols-2 sm:grid-cols-3",
+            )}
+          >
+            {photos.map((item) => (
+              <FileManager
+                key={item.id}
+                accept="image/*"
+                addLabel=""
+                item={{
+                  key: item.id,
+                  content: (
+                    /* eslint-disable-next-line @next/next/no-img-element */
+                    <img
+                      src={item.src}
+                      alt={item.name}
+                      className={cn(
+                        "size-full",
+                        !video && photos.length === 1 ? "object-contain" : "object-cover",
+                      )}
+                    />
+                  ),
+                  viewContent: (
+                    <MediaLightboxBody source={{ src: item.src, kind: "image" }} alt={item.name} />
+                  ),
+                  viewLabel: "View " + item.name,
+                  removeLabel: "Remove " + item.name,
+                  onRemove: () => remove(item),
+                }}
+              />
+            ))}
+          </div>
+        </div>
+      )
+    );
+  }
   const reusedItem = reusedRun && (
     <Item
       variant="list"
@@ -415,408 +583,310 @@ export function AssistSourceCard({
       ]}
       badge={<Pill tone="accent">Ready</Pill>}
       actions={
-        <RemoveButton
-          label="Use different media"
-          onClick={() => onChange({ ...value, reusedRun: null, shotSelection: null })}
-        />
+        <RemoveButton label="Use different media" onClick={() => set(emptyAssistSource(value.link))} />
       }
     />
   );
 
-  const postVideoIndices = value.postKinds.flatMap((kind, index) =>
-    kind === "video" ? [index] : [],
+  const player = video && (
+    <AssistClipPreview
+      key={video.id}
+      src={video.src}
+      status={video.status}
+      detectionError={video.detectionError}
+      onDuration={(duration) => {
+        if (!video.duration && duration > 0)
+          updateVideo({ duration, ...(video.status === "failed" ? { ranges: [[0, duration]] } : {}) });
+      }}
+      shots={video.shots}
+      choice={video}
+      label={
+        <span role="status" className="min-w-0 truncate text-xs text-neutral-400">
+          {captured ?? formatShotTimecode(video.duration) + (videos.length === 1 ? " · " + video.name : "")}
+        </span>
+      }
+      onCaptureFrame={!matched && capacity && !busy ? () => void addFrame() : undefined}
+      onRemove={() => remove(video)}
+      onRetry={() => updateVideo({ status: "loading", ranges: [], detectionError: undefined })}
+      onChange={(clip) => updateVideo({ ranges: clip.ranges })}
+    />
   );
-
-  const stagedList = staged.length > 0 && (
-    <div className="space-y-2">
-      {staged.map((entry) => {
-        const { upload, postIndex } = entry;
-        const title =
-          upload.original_filename ||
-          (postIndex !== undefined ? safeHostname(value.link) : "Uploaded media");
-        const videoPosition =
-          upload.kind === "video" && postIndex !== undefined
-            ? postVideoIndices.indexOf(postIndex)
-            : -1;
-        const swappable = videoPosition >= 0 && postVideoIndices.length > 1;
-        return (
-          <Item
-            key={upload.id}
-            variant="list"
-            kind="source"
-            title={title}
-            media={{ file: { storage_url: upload.storage_url, kind: upload.kind, role: "proof" } }}
-            extra={[
-              swappable
-                ? `Video ${videoPosition + 1} of ${postVideoIndices.length}`
-                : upload.kind === "video"
-                  ? "Video"
-                  : "Image",
-            ]}
-            badge={upload.kind === "video" ? videoBadge : <Pill tone="accent">Ready</Pill>}
-            actions={
-              <div className="flex items-center gap-1">
-                {swappable && (
-                  <Button
-                    action="next"
-                    variant="ghost"
-                    disabled={swapLinkVideoMutation.loading}
-                    onClick={() =>
-                      void swapLinkVideoMutation.run(
-                        value.link.trim(),
-                        postVideoIndices[(videoPosition + 1) % postVideoIndices.length],
-                      )
-                    }
-                  >
-                    Next
-                  </Button>
-                )}
-                <RemoveButton
-                  label={`Remove ${title}`}
-                  onClick={() => {
-                    directUploadMutation.reset();
-                    onChange({
-                      ...value,
-                      shotSelection: upload.kind === "video" ? null : value.shotSelection,
-                      media: staged.filter((other) => other !== entry),
-                    });
-                  }}
-                />
-              </div>
-            }
-          />
-        );
-      })}
-    </div>
-  );
-
-  const addZone = !reusedRun && !value.matchedSource && staged.length < ASSIST_MAX_MEDIA && (
-    <>
-      <FileManager
-        layout="stack"
-        accept="image/*,video/*"
-        addLabel={
-          directUploadMutation.loading
-            ? "Uploading media…"
-            : staged.length === 0
-              ? "Choose a photo or video"
-              : "Add a photo or video of the same place"
-        }
-        addHint={
-          staged.length === 0
-            ? "or drag it onto this box"
-            : `Up to ${ASSIST_MAX_MEDIA} files, one video`
-        }
-        onAddFile={(picked) => {
-          if (
-            picked.type.startsWith("video/") &&
-            staged.some((entry) => entry.upload.kind === "video")
-          ) {
-            directUploadMutation.setError(ONE_VIDEO_ERROR);
-            return;
-          }
-          directUploadMutation.reset();
-          void directUploadMutation.run(picked);
-        }}
-        item={null}
-      />
-      <FieldError alert>{directUploadMutation.error}</FieldError>
-    </>
-  );
-
   return (
     <section>
-      <SectionEyebrow title="Source" />
-
-      <Card dense>
-        <div className="space-y-3">
-          <div className="space-y-1.5">
-            <FieldLabel
-              label={
-                linkIsOrigin ? (
-                  <span>
-                    Source link <span className="text-neutral-500">(required)</span>
-                  </span>
-                ) : (
-                  "Post or Vidit source link"
-                )
-              }
-              htmlFor={linkInputId}
-              invalid={!!originError}
-            />
-            <div className="flex flex-col gap-2 sm:flex-row">
-              <Input
-                id={linkInputId}
-                type="text"
-                inputMode="url"
-                required={linkIsOrigin}
-                value={value.link}
-                onChange={(e) => changeLink(e.target.value)}
-                onPaste={(e) => {
-                  const pasted = e.clipboardData.getData("text").trim();
-                  const pastedIntent = linkIntent(pasted);
-                  if (!linkIsOrigin && (pastedIntent === "post" || pastedIntent === "source")) {
-                    e.preventDefault();
-                    onChange(emptyAssistSource(pasted));
-                    submitLink(pasted);
-                  }
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") {
-                    e.preventDefault();
-                    submitLink();
-                  }
-                }}
-                placeholder={
-                  linkIsOrigin
-                    ? "https://... (original post where the footage appeared)"
-                    : "https://x.com/user/status/..., https://t.me/..., or a Vidit source link"
+      <SectionEyebrow title={groups.length > 1 ? "Sources" : "Source"} />
+      <div
+        ref={panel}
+        onDragOver={(e) => {
+          if (e.dataTransfer.types.includes("Files")) {
+            e.preventDefault();
+            setDragging(true);
+          }
+        }}
+        onDragLeave={(e) => {
+          if (!(e.relatedTarget instanceof Node) || !e.currentTarget.contains(e.relatedTarget))
+            setDragging(false);
+        }}
+        onDrop={drop}
+        onPaste={(e) => {
+          if (e.clipboardData.files.length) {
+            e.preventDefault();
+            chooseFiles(Array.from(e.clipboardData.files));
+          }
+        }}
+      >
+        <input
+          hidden
+          ref={input}
+          type="file"
+          multiple
+          accept={accepted.join(",")}
+          aria-label="Media files"
+          onChange={(e) => {
+            const files = Array.from(e.target.files ?? []);
+            e.target.value = "";
+            chooseFiles(files, targetSource.current);
+            targetSource.current = undefined;
+          }}
+        />
+        <Card dense className={cn("@container min-w-0", dragging && "border-orange-400")}>
+          {reusedRun ? (
+            reusedItem
+          ) : matched ? (
+            <>
+              <Item
+                variant="list"
+                newTab
+                {...sourceItem(matched)}
+                actions={
+                  <RemoveButton label="Clear matched source" onClick={() => set(emptyAssistSource())} />
                 }
-                invalid={!!linkError}
               />
-              {!linkIsOrigin && (
-                <Button
-                  action={intent === "source" ? "search" : "import"}
-                  variant="secondary"
-                  disabled={linkBusy || (intent !== "post" && intent !== "source")}
-                  onClick={() => submitLink()}
-                  className="shrink-0 whitespace-nowrap"
-                >
-                  {intent === "source"
-                    ? lookupSourceMutation.loading
-                      ? "Looking up…"
-                      : "Look up"
-                    : stageLinkMutation.loading
-                      ? "Fetching…"
-                      : "Fetch media"}
-                </Button>
-              )}
-            </div>
-            <FieldError alert>{linkError}</FieldError>
-            {linkHint && <p className="text-xs text-neutral-500">{linkHint}</p>}
-          </div>
-
-          {value.matchedSource && (
-            <Item
-              variant="list"
-              newTab
-              {...sourceItem(value.matchedSource)}
-              badge={videoBadge}
-              actions={
-                <RemoveButton
-                  label="Clear matched source"
-                  onClick={() => onChange(emptyAssistSource())}
-                />
-              }
-            />
+              {player}
+            </>
+          ) : !populated ? (
+            dialog ? (
+              picker()
+            ) : (
+              mediaInput
+            )
+          ) : (
+            groups.map(({ source, link, items }, i) => (
+              <section
+                key={i}
+                ref={i === groups.length - 1 ? lastGroup : undefined}
+                className={cn("min-w-0 space-y-4 scroll-mb-8", source && "border-t border-neutral-700 pt-4")}
+                aria-label={"Source " + (i + 1)}
+                onDrop={(e) => {
+                  if (!source || dialog) return;
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setDragging(false);
+                  chooseFiles(Array.from(e.dataTransfer.files), source);
+                }}
+                onPaste={(e) => {
+                  if (!source || dialog || !e.clipboardData.files.length) return;
+                  e.preventDefault();
+                  e.stopPropagation();
+                  chooseFiles(Array.from(e.clipboardData.files), source);
+                }}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-neutral-800 pb-3">
+                  <DetailRow
+                    compact
+                    align="center"
+                    className="min-w-0 flex-1 justify-start gap-x-3 text-sm"
+                    label={groups.length > 1 ? "Source " + (i + 1) : "Link"}
+                  >
+                    <div className="flex min-w-0 items-center gap-1">
+                      {link && <SourceLabel url={link} variant="link" className="text-sm" />}
+                      <Button
+                        icon={!!link}
+                        variant="ghost"
+                        aria-label={
+                          !link
+                            ? "Add source link"
+                            : source
+                              ? "Change source " + (i + 1) + " link"
+                              : "Change source link"
+                        }
+                        disabled={busy}
+                        onClick={() => {
+                          panel.current?.querySelector("video")?.pause();
+                          setError("");
+                          setEditing(source);
+                          setDraft(link);
+                          setDialog("edit");
+                        }}
+                      >
+                        {link ? <Pencil size={14} /> : "Add source link"}
+                      </Button>
+                    </div>
+                  </DetailRow>
+                  {!source && (
+                    <Button
+                      action="add"
+                      variant="secondary"
+                      disabled={busy}
+                      className="shrink-0"
+                      onClick={showAdd}
+                    >
+                      Add media
+                    </Button>
+                  )}
+                  {!items.length && (
+                    <RemoveButton
+                      disabled={busy}
+                      label={"Remove source " + (i + 1)}
+                      onClick={() => removeLink(source)}
+                    />
+                  )}
+                </div>
+                {!items.length && picker(source ?? "main")}
+                {!source && !capacity && (
+                  <p className="text-xs text-neutral-400">File limit reached ({ASSIST_MAX_MEDIA}).</p>
+                )}
+                {video?.source !== source &&
+                  items
+                    .filter((item) => item.kind === "video")
+                    .map((item) => (
+                      <div key={item.id} className="flex items-center gap-2">
+                        <span className="min-w-0 flex-1 truncate text-sm text-neutral-300">
+                          {item.name} · Not included
+                        </span>
+                        <Button
+                          variant="secondary"
+                          action="accept"
+                          onClick={() => set({ ...value, current: item.id })}
+                        >
+                          Use video
+                        </Button>
+                        <RemoveButton label={"Remove " + item.name} onClick={() => remove(item)} />
+                      </div>
+                    ))}
+                {videos.length > 1 && video.source === source && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <FieldLabel label="Video to analyze" htmlFor="active-video" />
+                    <div className="min-w-0 max-w-full sm:w-72">
+                      <Select
+                        id="active-video"
+                        value={video.id}
+                        aria-label="Video to analyze"
+                        onChange={(e) => {
+                          setError("");
+                          set({ ...value, current: e.target.value });
+                        }}
+                      >
+                        {videos.map((v, i) => (
+                          <option key={v.id} value={v.id}>
+                            Video {i + 1} of {videos.length} · {v.name}
+                          </option>
+                        ))}
+                      </Select>
+                    </div>
+                  </div>
+                )}
+                {video?.source === source && player}
+                {video && video.source === source && video.ranges.length > ASSIST_MAX_CLIP_RANGES && (
+                  <FieldError alert>
+                    Keep up to {ASSIST_MAX_CLIP_RANGES} separate clips. Adjacent shots count as one clip.
+                  </FieldError>
+                )}
+                {gallery(photos.filter((photo) => photo.source === source))}
+              </section>
+            ))
           )}
-          {reusedItem}
-          {stagedList}
-          {addZone}
-        </div>
-
-        {activeMediaKey !== null && (
-          <ShotSelectionPanel
-            mediaKey={activeMediaKey}
-            selection={
-              value.shotSelection?.mediaKey === activeMediaKey ? value.shotSelection : null
-            }
-            loading={shotsPending}
-            error={
-              value.shotSelection?.mediaKey !== activeMediaKey &&
-              value.shotDetectionError?.mediaKey === activeMediaKey
-                ? value.shotDetectionError.message
-                : null
-            }
-            onRetry={() => {
-              onChange({ ...value, shotDetectionError: null });
-              setShotAttempt((n) => n + 1);
-            }}
-            minGuardVisible={minWarnKey === activeMediaKey}
-            onToggle={(shotIndex) => {
-              const current = value.shotSelection;
-              if (!current || current.mediaKey !== activeMediaKey) return;
-              const selectedSet = new Set(current.selectedIndices);
-              if (selectedSet.has(shotIndex)) {
-                if (selectedSet.size <= 1) {
-                  setMinWarnKey(activeMediaKey);
-                  return;
-                }
-                selectedSet.delete(shotIndex);
-              } else {
-                selectedSet.add(shotIndex);
-              }
-              setMinWarnKey(null);
-              const nextIndices = current.shots
-                .map((s) => s.index)
-                .filter((idx) => selectedSet.has(idx));
-              onChange({
-                ...value,
-                shotSelection: {
-                  ...current,
-                  selectedIndices: nextIndices,
-                },
-              });
-            }}
-            onSelectAll={() => {
-              const current = value.shotSelection;
-              if (!current || current.mediaKey !== activeMediaKey) return;
-              setMinWarnKey(null);
-              onChange({
-                ...value,
-                shotSelection: {
-                  ...current,
-                  selectedIndices: current.shots.map((s) => s.index),
-                },
-              });
-            }}
-          />
+          {!dialog && <FieldError alert>{error}</FieldError>}
+          {busy && !dialog && populated && (
+            <p className="flex items-center gap-2 text-xs text-neutral-300" role="status">
+              <Loader2 size={14} className="animate-spin" />
+              Uploading…
+            </p>
+          )}
+        </Card>
+        {dialog === "add" && (
+          <Dialog title="Add media" onClose={cancel}>
+            {mediaInput}
+            {capacity === 0 && <p className="text-xs text-neutral-400">Remove a photo to add another.</p>}
+            <FieldError alert>{error}</FieldError>
+          </Dialog>
         )}
-      </Card>
-    </section>
-  );
-}
-
-function ShotSelectionPanel({
-  mediaKey,
-  selection,
-  loading,
-  error,
-  onRetry,
-  minGuardVisible,
-  onToggle,
-  onSelectAll,
-}: {
-  mediaKey: string;
-  selection: AssistShotSelection | null;
-  loading: boolean;
-  error: string | null;
-  onRetry: () => void;
-  minGuardVisible: boolean;
-  onToggle: (shotIndex: number) => void;
-  onSelectAll: () => void;
-}) {
-  if (loading) {
-    return (
-      <div className="mt-3 space-y-2.5 border-t border-neutral-800 pt-3">
-        <div className="flex items-center gap-2 text-xs font-medium text-neutral-200">
-          <Loader2 size={14} className="shrink-0 animate-spin text-orange-400" aria-hidden />
-          Shots
-        </div>
-        <div aria-hidden className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4">
-          {[0, 1, 2, 3].map((i) => (
-            <div
-              key={i}
-              className="aspect-video animate-pulse rounded-md border border-neutral-800 bg-neutral-800/60"
-            />
-          ))}
-        </div>
-        <p role="status" className="text-xs text-neutral-400">
-          Detecting video shots. A long or high-resolution video can take up to two minutes. You
-          can start once detection ends.
-        </p>
-      </div>
-    );
-  }
-  if (error !== null) {
-    return (
-      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-neutral-800 pt-3">
-        <p role="status" className="text-xs text-neutral-400">
-          {error} The full video will be analyzed.
-        </p>
-        <Button action="retry" variant="ghost" onClick={onRetry}>
-          Retry
-        </Button>
-      </div>
-    );
-  }
-  if (!selection || selection.shots.length < 2) {
-    return null;
-  }
-
-  const selectedSet = new Set(selection.selectedIndices);
-  const selectedCount = selection.shots.filter((shot) => selectedSet.has(shot.index)).length;
-  const allSelected = selectedCount === selection.shots.length;
-
-  return (
-    <div key={mediaKey} className="mt-3 space-y-2.5 border-t border-neutral-800 pt-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <span className="text-xs font-medium text-neutral-200">Shots</span>
-          <span className="font-mono text-xs text-neutral-400">
-            {selectedCount}/{selection.shots.length}
-          </span>
-        </div>
-        <Button
-          action="accept"
-          variant="ghost"
-          disabled={allSelected}
-          onClick={onSelectAll}
-        >
-          All
-        </Button>
-      </div>
-
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4">
-        {selection.shots.map((shot) => {
-          const isSelected = selectedSet.has(shot.index);
-          const rangeLabel = formatShotRangeLabel(shot);
-          return (
-            <button
-              key={shot.index}
-              type="button"
-              aria-pressed={isSelected}
-              aria-label={`Shot ${shot.index}, ${rangeLabel}`}
-              onClick={() => onToggle(shot.index)}
-              className={cn(
-                "group min-w-0 cursor-pointer overflow-hidden rounded-md border text-left transition-colors",
-                isSelected
-                  ? "border-orange-500/50 bg-orange-500/10 hover:border-orange-500/70"
-                  : "border-neutral-700 bg-neutral-950/60 opacity-65 hover:border-orange-500/40 hover:opacity-100",
-              )}
-            >
-              <div className="relative aspect-video w-full overflow-hidden bg-neutral-950">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src={shot.thumbnail_url}
-                  alt=""
-                  className="h-full w-full object-cover"
+        {dialog === "files" && (
+          <Dialog title="Attach files" onClose={cancel}>
+            <p className="truncate text-sm text-neutral-300" title={pending.map((f) => f.name).join(", ")}>
+              {pending.length === 1 ? pending[0].name : pending.length + " files selected"}
+            </p>
+            {populated &&
+              (groups.length === 1 ? (
+                <SegmentedControl
+                  fullWidth
+                  aria-label="Source for these files"
+                  value={destination}
+                  options={[
+                    {
+                      value: "main",
+                      label: value.link ? (
+                        <SourceLabel url={value.link} variant="inline" />
+                      ) : (
+                        "Current source"
+                      ),
+                    },
+                    { value: "new", label: "New source" },
+                  ]}
+                  onChange={(option) => {
+                    setDestination(option);
+                    setError("");
+                  }}
                 />
-                <span className="absolute top-1 left-1 rounded bg-black/70 px-1.5 py-0.5 font-mono text-[10px] text-neutral-200">
-                  {shot.index}
-                </span>
-                <span
-                  aria-hidden
-                  className={cn(
-                    "absolute top-1 right-1 flex size-5 items-center justify-center rounded border transition-colors",
-                    isSelected
-                      ? "border-orange-500 bg-orange-500 text-neutral-950"
-                      : "border-neutral-500 bg-neutral-950/75 text-transparent",
-                  )}
+              ) : (
+                <Select
+                  aria-label="Choose source"
+                  value={destination}
+                  onChange={(e) => {
+                    setDestination(e.target.value);
+                    setError("");
+                  }}
                 >
-                  {isSelected && <ActionIcon action="accept" />}
-                </span>
-              </div>
-              <div className="px-2 py-1.5">
-                <span
-                  className={cn(
-                    "block truncate font-mono text-[11px] leading-tight",
-                    isSelected ? "text-neutral-200" : "text-neutral-400",
-                  )}
-                >
-                  {rangeLabel}
-                </span>
-              </div>
-            </button>
-          );
-        })}
+                  {groups.map((group, i) => (
+                    <option key={i} value={group.source ?? "main"} title={group.link}>
+                      Source {i + 1}
+                      {group.link && " · " + safeHostname(group.link)}
+                    </option>
+                  ))}
+                  <option value="new">New source</option>
+                </Select>
+              ))}
+            {destination === "new" && linkField}
+            <FieldError alert>{error}</FieldError>
+            <div className="flex justify-end">
+              <Button
+                action="accept"
+                disabled={busy || (populated && destination === "new" && !draft.trim())}
+                onClick={attachPending}
+              >
+                {busy ? "Uploading…" : pending.length === 1 ? "Add file" : "Add " + pending.length + " files"}
+              </Button>
+            </div>
+          </Dialog>
+        )}
+        {dialog === "edit" && (
+          <Dialog title={editing || value.link ? "Edit source link" : "Add source link"} onClose={cancel}>
+            {linkField}
+            <FieldError alert>{error}</FieldError>
+            {groups.length === 1 && (
+              <Button
+                variant="ghost"
+                action="remove"
+                onClick={() => {
+                  set(emptyAssistSource());
+                  cancel();
+                }}
+              >
+                Clear source
+              </Button>
+            )}
+          </Dialog>
+        )}
       </div>
-
-      {minGuardVisible && (
-        <p role="status" className="text-xs text-amber-300">
-          Keep at least one shot selected.
-        </p>
-      )}
-    </div>
+    </section>
   );
 }

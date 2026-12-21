@@ -77,18 +77,20 @@ test.describe("assist", () => {
 
     await page.goto("/assist");
     await page.getByLabel("Post or Vidit source link").fill("https://x.com/user/status/123456");
-    await page.getByRole("button", { name: "Fetch media" }).click();
+    await page.getByRole("button", { name: "Import" }).click();
 
     await expect(page.getByRole("button", { name: /Shot 1, 0:00 -> 0:04/ })).toBeVisible();
     await expect(page.getByRole("button", { name: /Shot 2, 0:04 -> 0:08/ })).toBeVisible();
     await expect(page.getByRole("button", { name: /Shot 3, 0:08 -> 0:12/ })).toBeVisible();
-    await expect(page.getByText("Shots", { exact: true })).toBeVisible();
-    await expect(page.getByText("3/3")).toBeVisible();
-
+    await expect(page.getByRole("heading", { name: /Select shots/ })).toBeVisible();
+    await expect(page.getByText("0/3")).toBeVisible();
+    const start = page.getByRole("button", { name: "Start geolocation" });
+    await expect(start).toBeDisabled();
     await page.getByRole("button", { name: /Shot 2, 0:04 -> 0:08/ }).click();
-    await expect(page.getByText("2/3")).toBeVisible();
-
-    await page.getByRole("button", { name: "All", exact: true }).click();
+    await expect(page.getByText("1/3")).toBeVisible();
+    await expect(start).toBeEnabled();
+    await page.getByRole("button", { name: "Clear", exact: true }).click();
+    await page.getByRole("button", { name: "Select all", exact: true }).click();
     await expect(page.getByText("3/3")).toBeVisible();
 
     await expectNoHorizontalOverflow(page);
