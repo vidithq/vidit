@@ -110,7 +110,7 @@ export function assistStatusBadge(
     if (outcome === "place") {
       return { label: mode === "prove" ? "Verified" : "Place found", tone: "accent" };
     }
-    if (outcome === "area") return { label: "Area only", tone: "neutral" };
+    if (outcome === "area" && mode !== "prove") return { label: "Search lead", tone: "neutral" };
     return { label: mode === "prove" ? "Unverified" : "Not found", tone: "neutral" };
   }
   if (status === "running") return { label: "Running", tone: "secondary" };

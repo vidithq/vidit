@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { signedInAs, signedOut } from "@/test/auth";
@@ -79,7 +79,12 @@ const READERS = [
 ] as const;
 
 const RETRYABLE = [
-  [{ status: "succeeded", outcome: "area" }, "Retry with narrower area"],
+  [{
+    status: "succeeded",
+    outcome: "area",
+    result_summary: { area: { lat: 48, lng: -4, radius_m: 650 } },
+  }, "Retry with this area"],
+  [{ status: "succeeded", outcome: "none" }, "Try again"],
   [{ status: "succeeded", outcome: "none", mode: "prove" }, "Retry with adjusted target"],
   [{ status: "failed", outcome: null }, "Try again"],
   [{ status: "cancelled", outcome: null }, "Try again"],
@@ -133,6 +138,52 @@ describe("AssistRunPage actions", () => {
     renderRun({ ...overrides, has_osa_archive: false });
 
     expect(retryLink()).toBeNull();
+  });
+});
+
+describe("AssistRunPage search notes", () => {
+  const candidates = [
+    { label: "North quay", lat: 48.39, lng: -4.48, rejection_reason: "The wall is straight." },
+    { label: "East quay", lat: 48.38, lng: -4.47 },
+  ];
+
+  it.each(["area", "none", "place"] as const)("separates eliminated candidates on %s", (outcome) => {
+    renderRun({ outcome, result_summary: { candidates } });
+    const ruledOut = within(screen.getByRole("region", { name: "Ruled out" }));
+    expect(ruledOut.getByText("North quay")).toBeInTheDocument();
+    expect(ruledOut.getByText("The wall is straight.")).toBeInTheDocument();
+    expect(ruledOut.queryByText("East quay")).toBeNull();
+    expect(screen.getByRole("region", { name: "Candidates considered" })).toHaveTextContent(
+      "East quay",
+    );
+  });
+
+  it("explains where to search next without offering the centre as a location", () => {
+    renderRun({
+      outcome: "area",
+      result_summary: {
+        area: { lat: 48, lng: -4, radius_m: 650 },
+        text: "Two slipways match the video.",
+        next_check: "Compare crane shadows.",
+      },
+    });
+    expect(screen.getByText("Two slipways match the video.")).toBeInTheDocument();
+    expect(screen.getByText(/Compare crane shadows/)).toBeInTheDocument();
+    const area = screen.getByRole("region", { name: "Suggested search area" });
+    expect(area).toHaveTextContent("650 m");
+    expect(area).not.toHaveTextContent("Coordinates");
+    expect(screen.queryByText("Ruled out")).toBeNull();
+  });
+
+  it("shows a previous proof run with a circle as unverified", () => {
+    renderRun({
+      mode: "prove",
+      outcome: "area",
+      result_summary: { area: { lat: 48, lng: -4, radius_m: 650 }, text: "No visual match." },
+    });
+    expect(screen.getByText("Unverified")).toBeInTheDocument();
+    expect(screen.getByText("No visual match.")).toBeInTheDocument();
+    expect(screen.queryByText("Suggested search area")).toBeNull();
   });
 });
 

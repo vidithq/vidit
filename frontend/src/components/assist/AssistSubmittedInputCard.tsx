@@ -4,6 +4,7 @@ import { useState } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 
+import { CoordinateValue } from "@/components/records/CoordinateActions";
 import { LocationCard } from "@/components/records/LocationCard";
 import { DetailCard, DetailRow } from "@/components/ui/DetailRow";
 import { MediaLightbox } from "@/components/ui/MediaLightbox";
@@ -216,4 +217,44 @@ export function AssistRunDetailsCard({
       </DetailCard>
     </section>
   );
+}
+
+export function AssistRunCandidates({ run }: { run: AssistRunRead }) {
+  const candidates = run.result_summary?.candidates ?? [];
+  if (!candidates.length) return null;
+
+  // Older providers list places considered without saying whether they were ruled out.
+  const groups = [
+    { title: "Ruled out", items: candidates.filter((c) => c.rejection_reason) },
+    { title: "Candidates considered", items: candidates.filter((c) => !c.rejection_reason) },
+  ];
+  return groups.filter(({ items }) => items.length > 0).map(({ title, items }) => (
+    <section key={title}>
+      <SectionEyebrow title={title} />
+      <DetailCard label={title}>
+        {items.map((candidate, index) => (
+          <div
+            key={`${candidate.lat}-${candidate.lng}-${index}`}
+            className="space-y-1 px-4 py-3 wrap-break-word"
+          >
+            <DetailRow
+              compact
+              label={
+                <span className="text-sm font-medium text-neutral-200">
+                  {candidate.label || `Candidate ${index + 1}`}
+                </span>
+              }
+              align="center"
+              wrapLabel
+            >
+              <CoordinateValue lat={candidate.lat} lng={candidate.lng} compact />
+            </DetailRow>
+            {candidate.rejection_reason && (
+              <p className="text-sm leading-relaxed text-neutral-400">{candidate.rejection_reason}</p>
+            )}
+          </div>
+        ))}
+      </DetailCard>
+    </section>
+  ));
 }

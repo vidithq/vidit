@@ -528,6 +528,10 @@ Every record read page follows one left-to-right header action order with no ove
 
 `/events/{id}/history` composes `<VersionHistory>` and `<VersionRow>` (each row is a single link with plain-text byline); `/events/{id}/vN` renders the canonical page fed by `EventSnapshotRead` without action controls, headed by `<VersionBanner>` (composing `<Callout>`).
 
+### Geolocation assist
+
+A search lead shows the suggested circle and estimated radius without a pin or coordinates at its center. Retry preserves the circle, including radii outside the range for a new search. The main column shows the next check with the notes and lists the places ruled out below them. Each row gives the observed contradiction and coordinates. [Assist results](data-model.md#geolocation-assist-results) defines the outcomes.
+
 ### Feed
 
 ```mermaid

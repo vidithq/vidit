@@ -696,6 +696,12 @@ A non-site source is one row, the head. The head holds the source's identity (`i
 
 Coordinates and site contours use PostGIS `GEOMETRY` columns (`POINT` SRID 4326 for `events.coords` and `sources.capture_position`; `POLYGON` SRID 4326 for `site_contours.zone`) with GIST indexes on `events.coords` and `site_contours.zone` rather than separate `lat`/`lng` float columns. PostGIS enables native bounding-box filtering, proximity sorting, and polygon overlap queries directly through GeoAlchemy2. Every coordinate passes `validate_coordinates`, and every site polygon must be closed, valid, non-self-intersecting, under 180 degrees wide, and at most 1,000 km² on the spheroid.
 
+### Geolocation assist results
+
+Only a verified `place` produces an archive and an event draft. A `geolocate` run can also return an `area` (a search lead) or `none`. A `prove` run verifies the submitted target or returns `none`. Reads treat legacy `prove` circles as unverified and keep the notes.
+
+The run stores search notes, an optional next check and candidates in `assist_runs.result_summary`. A candidate needs an explicit `rejection_reason` to count as ruled out. The run can carry these exclusions alongside a verified place without adding them to the proof or the draft.
+
 ### OSA 0.5.0 lossless extensions
 
 `events`, `cases`, `sources`, and `case_sources` include `osa_extensions` JSONB columns (and `events`, `cases`, and `sources` include nullable `osa_id` UUIDs). Passive OSA 0.5.0 fields that Vidit does not query or edit (`location.confidence`, `location.radius_m`, `location.footprint`, `time` statements, `proof.points`, `authors`, `topics`, `license`, `origin`, `publisher`, file `credit`/`license`) and unknown `prefix:key` extensions persist in `osa_extensions` so imported records round-trip losslessly on OSA export without bloating relational tables.

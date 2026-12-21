@@ -73,6 +73,7 @@ describe("<PointMap>", () => {
   it("frames the circle bounds when radiusM is provided", () => {
     render(<PointMap point={{ lat: 48.5, lng: 37.8 }} radiusM={1400} pinPreview={false} />);
     const passed = mapProps.mock.calls.at(-1)?.[0];
+    expect(passed.points).toEqual([]);
     expect(passed.fitBounds).toBeDefined();
     expect(passed.fitBounds.north).toBeGreaterThan(48.5);
     expect(passed.fitBounds.south).toBeLessThan(48.5);

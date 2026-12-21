@@ -839,6 +839,17 @@ def test_sync_place_result_public_read_list_and_osa_download(
             finished_at=datetime.now(UTC),
             duration_s=87.4,
             error=None,
+            trace={
+                "candidates": [
+                    {
+                        "lat": 48.12,
+                        "lng": 37.22,
+                        "label": "Rail bridge",
+                        "rejection_reason": "Two spans instead of three.",
+                    },
+                    {"lat": 48.13, "lng": 37.21, "label": "Unconfirmed"},
+                ]
+            },
         ),
     )
     monkeypatch.setattr(
@@ -863,6 +874,7 @@ def test_sync_place_result_public_read_list_and_osa_download(
     assert body["thumbnail_url"] is not None
     assert body["can_cancel"] is False
     summary = body["result_summary"]
+    assert [c["label"] for c in summary["candidates"] if c["rejection_reason"]] == ["Rail bridge"]
     assert summary["location"] == {
         "lat": 48.101,
         "lng": 37.201,
@@ -904,18 +916,19 @@ def test_sync_place_result_public_read_list_and_osa_download(
     assert str(other_run.id) not in ids
 
 
-def test_sync_area_result_and_failed_run(client, regular_user, db, monkeypatch):
+@pytest.mark.parametrize("mode", ["geolocate", "prove"])
+def test_sync_area_result_and_failed_run(client, regular_user, db, monkeypatch, mode):
     _enable_assist(monkeypatch)
     area_run = AssistRun(
         user_id=regular_user.id,
-        mode="geolocate",
+        mode=mode,
         status="running",
         provider_job_id="prov-area-1",
         source_kind="link",
     )
     failed_run = AssistRun(
         user_id=regular_user.id,
-        mode="geolocate",
+        mode=mode,
         status="running",
         provider_job_id="prov-fail-1",
         source_kind="link",
@@ -927,7 +940,7 @@ def test_sync_area_result_and_failed_run(client, regular_user, db, monkeypatch):
         if job_id == "prov-area-1":
             return assist_client.ProviderJobStatus(
                 job_id=job_id,
-                mode="geolocate",
+                mode=mode,
                 status="succeeded",
                 stage="verify",
                 stage_detail=None,
@@ -941,7 +954,7 @@ def test_sync_area_result_and_failed_run(client, regular_user, db, monkeypatch):
             )
         return assist_client.ProviderJobStatus(
             job_id=job_id,
-            mode="geolocate",
+            mode=mode,
             status="failed",
             stage="search",
             stage_detail=None,
@@ -964,6 +977,7 @@ def test_sync_area_result_and_failed_run(client, regular_user, db, monkeypatch):
                 "outcome": "area",
                 "text": "Narrowed to the northern valley; no single structure proven.",
                 "area": {"lat": 14.224, "lng": -4.4922, "radius_m": 1500},
+                "next_check": "Compare the windows.",
                 "candidates": [
                     {
                         "lat": 14.2265,
@@ -979,9 +993,20 @@ def test_sync_area_result_and_failed_run(client, regular_user, db, monkeypatch):
     assert r_area.status_code == 200
     body = r_area.json()
     assert body["status"] == "succeeded"
-    assert body["outcome"] == "area"
+    assert body["outcome"] == ("area" if mode == "geolocate" else "none")
     assert body["has_osa_archive"] is False
-    assert body["result_summary"]["area"] == {"lat": 14.224, "lng": -4.4922, "radius_m": 1500.0}
+    circle = {"lat": 14.224, "lng": -4.4922, "radius_m": 1500.0}
+    assert body["result_summary"]["area"] == (circle if mode == "geolocate" else None)
+    assert body["result_summary"]["next_check"] == "Compare the windows."
+    assert body["result_summary"]["candidates"][0]["rejection_reason"] is None
+    if mode == "prove":
+        area_run.outcome = "area"
+        area_run.result_summary = {"area": circle, "text": "No match."}
+        db.commit()
+        legacy = client.get(f"/api/v1/assist/runs/{area_run.id}").json()
+        assert legacy["outcome"] == "none"
+        assert legacy["result_summary"]["area"] is None
+        assert legacy["result_summary"]["text"] == "No match."
     assert len(body["result_summary"]["candidates"]) == 1
     assert body["result_summary"]["candidates"][0]["label"] == "Walled compound north of village"
 
@@ -1652,6 +1677,7 @@ def test_assist_strips_prompt_delimiters_source_filenames_and_output_urls(
             outcome="area",
             json_body={
                 "outcome": "area",
+                "next_check": "Check the roof https://spam.example/roof",
                 "text": "Buy now at https://spam.example/promo or www.scam.test " + ("a" * 2000),
                 "area": {"lat": 48.2, "lng": 37.2, "radius_m": 1200},
                 "candidates": [
@@ -1659,7 +1685,10 @@ def test_assist_strips_prompt_delimiters_source_filenames_and_output_urls(
                         "lat": 48.21,
                         "lng": 37.21,
                         "label": "Depot https://phish.example/click",
-                    }
+                        "rejection_reason": "No chimney https://phish.example/click",
+                    },
+                    {"lat": 48.21, "lng": 37.21, "label": "Duplicate"},
+                    {"lat": 91, "lng": 37.21, "label": "Invalid"},
                 ],
             },
         ),
@@ -1670,7 +1699,10 @@ def test_assist_strips_prompt_delimiters_source_filenames_and_output_urls(
     assert "spam.example" not in summary["text"]
     assert "scam.test" not in summary["text"]
     assert len(summary["text"]) <= 1500
+    assert summary["next_check"] == "Check the roof"
+    assert len(summary["candidates"]) == 1
     assert summary["candidates"][0]["label"] == "Depot"
+    assert summary["candidates"][0]["rejection_reason"] == "No chimney"
 
 
 def test_private_step_metrics_stripped_and_admin_assist_stats(

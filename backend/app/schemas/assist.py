@@ -211,6 +211,7 @@ class AssistCandidateRead(BaseModel):
     lat: float
     lng: float
     label: str | None = None
+    rejection_reason: str | None = None
 
 
 class AssistResultSummary(BaseModel):
@@ -219,6 +220,7 @@ class AssistResultSummary(BaseModel):
     landmarks: list[AssistPointRead] = Field(default_factory=list)
     proof_text: str | None = None
     text: str | None = None
+    next_check: str | None = None
     area: AssistAreaRead | None = None
     candidates: list[AssistCandidateRead] = Field(default_factory=list)
 

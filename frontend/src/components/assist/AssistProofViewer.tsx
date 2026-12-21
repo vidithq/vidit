@@ -5,6 +5,7 @@ import { Expand } from "lucide-react";
 
 import { AssistStepsLog } from "@/components/assist/AssistStepsLog";
 import {
+  AssistRunCandidates,
   AssistRunDetailsCard,
   AssistRunSourceCard,
 } from "@/components/assist/AssistSubmittedInputCard";
@@ -105,6 +106,7 @@ export function AssistProofViewer({
             </section>
           )}
 
+          <AssistRunCandidates run={run} />
           <AssistRunSourceCard run={run} wide />
 
           <AssistStepsLog run={run} collapsible defaultOpen={false} />

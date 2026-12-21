@@ -36,6 +36,7 @@ export function AssistStatsPanel({
   stats: AssistStats | null;
   error: ReadableError | null;
 }) {
+  const leads = stats ? `${stats.month_area_runs} ${pluralNoun(stats.month_area_runs, "search lead")}` : "";
   const finishedMonth = stats
     ? stats.month_place_runs +
       stats.month_area_runs +
@@ -122,7 +123,7 @@ export function AssistStatsPanel({
               hint={
                 stats.month_avg_cost_usd !== null && stats.month_avg_cost_usd !== undefined
                   ? `${stats.month_place_runs}/${finishedMonth} · avg ${formatUsd(stats.month_avg_cost_usd)}`
-                  : `${stats.month_place_runs} place, ${stats.month_area_runs} area, ${stats.month_failed_runs} failed`
+                  : `${stats.month_place_runs} place, ${leads}, ${stats.month_failed_runs} failed`
               }
             />
           </div>
@@ -136,8 +137,8 @@ export function AssistStatsPanel({
             <Stat value={String(stats.month_place_runs)} label="Place found" />
             <Stat
               value={String(stats.month_area_runs + stats.month_none_runs)}
-              label="Area / not found"
-              hint={`${stats.month_area_runs} area, ${stats.month_none_runs} none`}
+              label="Search lead / not found"
+              hint={`${leads}, ${stats.month_none_runs} none`}
             />
             <Stat
               value={String(stats.month_failed_runs)}
