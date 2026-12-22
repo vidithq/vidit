@@ -300,6 +300,10 @@ class AssistRunRead(AssistRunListItem):
     source_posted_at: datetime | None = None
     context: str | None = None
     search_area: AssistSearchArea | None = None
+    clip_ranges: list[AssistClipRange] | None = Field(
+        default=None,
+        description="Selected clips of the video. Null when the run uses the full video.",
+    )
     target_lat: float | None = None
     target_lng: float | None = None
     result_summary: AssistResultSummary | None = None

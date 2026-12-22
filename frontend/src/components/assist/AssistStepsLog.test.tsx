@@ -63,8 +63,8 @@ describe("AssistStepsLog", () => {
               status: "completed",
               started_at: "2026-12-17T12:00:01Z",
               duration_s: 0.6,
-              detail: "Prepared 2 selected shot(s)",
-              metrics: { shots: 2 },
+              detail: "Prepared 2 clips",
+              metrics: { clips: 2 },
             },
             {
               id: "geolocate",
@@ -97,7 +97,7 @@ describe("AssistStepsLog", () => {
     );
 
     expect(screen.getByText("Prepare media")).toBeInTheDocument();
-    expect(screen.getByText("Prepared 2 selected shot(s)")).toBeInTheDocument();
+    expect(screen.getByText("Prepared 2 clips")).toBeInTheDocument();
     expect(screen.getByText("Geolocate footage")).toBeInTheDocument();
     expect(screen.getByText("Comparing footage with reference imagery")).toBeInTheDocument();
     expect(screen.getByText("Compose visual proof")).toBeInTheDocument();
@@ -183,7 +183,7 @@ describe("AssistStepsLog", () => {
               label: "Prepare media",
               status: "completed",
               duration_s: 13,
-              detail: "Prepared 1 selected shot(s)",
+              detail: "Prepared 1 clip",
               metrics: {},
             },
             {

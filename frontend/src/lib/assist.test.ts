@@ -16,8 +16,9 @@ import {
   detectAssistShots,
   formatAssistDuration,
   formatQuotaResetUtc,
+  formatClip,
   formatShotRangeLabel,
-  formatShotTimecode,
+  formatTimecode,
   handoffAssistRunToSubmit,
   mergePostTextWithContext,
   parseViditSourceId,
@@ -268,12 +269,13 @@ describe("assist API calls and Submit handoff", () => {
   });
 
   it("formats shot timecodes and posts /assist/shots", async () => {
-    expect(formatShotTimecode(0)).toBe("0:00");
-    expect(formatShotTimecode(4.2)).toBe("0:04");
-    expect(formatShotTimecode(75)).toBe("1:15");
-    expect(formatShotTimecode(3665)).toBe("1:01:05");
+    expect(formatTimecode(0)).toBe("0:00");
+    expect(formatTimecode(4.2)).toBe("0:04");
+    expect(formatTimecode(75)).toBe("1:15");
+    expect(formatTimecode(3665)).toBe("1:01:05");
     expect(formatShotRangeLabel({ start_s: 0, end_s: 4.1 })).toBe("0:00 -> 0:04");
     expect(formatShotRangeLabel({ start_s: 0.1, end_s: 0.4 })).toBe("0.1s -> 0.4s");
+    expect(formatClip({ start_s: 21, end_s: 59.97 })).toBe("0:21.0 -> 1:00.0");
 
     const shots = [
       { index: 1, start_s: 0, end_s: 4, duration_s: 4, thumbnail_url: "data:image/jpeg;base64,AA==" },

@@ -29,4 +29,26 @@ describe("AssistRunSourceCard", () => {
     fireEvent.click(screen.getByRole("button", { name: "View source media 3" }));
     expect(screen.getByRole("dialog", { name: "Source media" })).toBeInTheDocument();
   });
+
+  it("lists the selected clips, and nothing when the run uses the full video", () => {
+    const video = run([{ url: "https://media.example/clip.mp4", kind: "video" }]);
+    const { rerender } = render(
+      <AssistRunSourceCard
+        run={{
+          ...video,
+          clip_ranges: [
+            { start_s: 0, end_s: 3.2 },
+            { start_s: 66, end_s: 69.5 },
+          ],
+        }}
+      />,
+    );
+    expect(screen.getAllByRole("listitem").map((item) => item.textContent)).toEqual([
+      "0:00.0 -> 0:03.2",
+      "1:06.0 -> 1:09.5",
+    ]);
+
+    rerender(<AssistRunSourceCard run={{ ...video, clip_ranges: null }} />);
+    expect(screen.queryByText("Clips")).not.toBeInTheDocument();
+  });
 });

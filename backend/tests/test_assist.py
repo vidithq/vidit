@@ -1222,11 +1222,11 @@ def test_upload_source_kind_trace_auto_draft_and_idempotent_draft(
         {
             "id": "prepare_media",
             "stage": "prepare",
-            "label": "Extract video shots and key frames",
+            "label": "Prepare media",
             "status": "completed",
             "duration_s": 1.2,
-            "detail": "1 shot(s), 4 candidate frame(s)",
-            "metrics": {"shots": 1, "frames": 4, "cost_usd": 0.01},
+            "detail": "Prepared 1 clip",
+            "metrics": {"clips": 1, "frames": 4, "cost_usd": 0.01},
         },
         {
             "id": "investigate",
@@ -1281,7 +1281,7 @@ def test_upload_source_kind_trace_auto_draft_and_idempotent_draft(
     assert body["outcome"] == "place"
     assert len(body["steps"]) == 2
     assert "cost_usd" not in body
-    assert "cost_usd" not in body["steps"][0]["metrics"]
+    assert body["steps"][0]["metrics"] == {"clips": 1}
     assert body["metrics"]["landmarks_matched"] == 2
     assert body["metrics"]["imagery_layers"] == ["esri_world", "wayback"]
 
@@ -2347,6 +2347,9 @@ def test_create_assist_run_validates_and_forwards_clip_ranges(client, regular_us
         {"start_s": 0.0, "end_s": 3.2},
         {"start_s": 6.0, "end_s": 9.5},
     ]
+    run_id = ok_resp.json()["id"]
+    read = client.get(f"/api/v1/assist/runs/{run_id}", headers=headers)
+    assert read.json()["clip_ranges"] == submitted[0]["clip_ranges"]
 
 
 def test_video_place_run_keeps_source_media_separate_from_proof(
@@ -2675,8 +2678,9 @@ def test_retry_proof_reuses_owned_input_before_deadline(
         json={
             "mode": "geolocate",
             "source_kind": "link",
-            "upload_id": _stage_image_upload(client, regular_user),
+            "upload_id": _stage_video_upload(client, regular_user),
             "source_url": "https://example.com/post/88",
+            "clip_ranges": [{"start_s": 0.0, "end_s": 1.0}],
         },
     )
     run = db.get(AssistRun, uuid.UUID(response.json()["id"]))
@@ -2731,6 +2735,7 @@ def test_retry_proof_reuses_owned_input_before_deadline(
     retry = client.post(route, headers=login_as(client, regular_user))
     assert retry.status_code == 201, retry.text
     assert retry.json()["id"] != str(run.id)
+    assert retry.json()["clip_ranges"] == [{"start_s": 0.0, "end_s": 1.0}]
     assert submitted == [
         submitted[0],
         ({"mode": "geolocate", "proof_retry_of": "job-1"}, submitted[0][1]),

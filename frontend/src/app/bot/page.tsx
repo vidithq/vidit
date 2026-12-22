@@ -196,19 +196,19 @@ export default function BotGuidePage() {
           </div>
         </div>
         <div className={TILE}>
-          <h3 id="segments" className={TILE_TITLE}>
-            Select video segments
+          <h3 id="clips" className={TILE_TITLE}>
+            Select clips
           </h3>
           <p className={`mt-1.5 mb-3 ${NOTE}`}>
-            For compilation videos or long clips, add one or more{" "}
-            <span className={TERM}>MM:SS-MM:SS</span> ranges after geolocate or
-            prove (for example <span className={TERM}>0:12-0:24</span> or{" "}
+            For compilations or long videos, add one or more clips as{" "}
+            <span className={TERM}>MM:SS-MM:SS</span> after geolocate or prove
+            (for example <span className={TERM}>0:12-0:24</span> or{" "}
             <span className={TERM}>0:12-0:24, 0:40-0:52</span>). Written forms
             such as <span className={TERM}>between 0:12 and 0:24</span> or{" "}
             <span className={TERM}>from 0:12 to 0:24</span> also work.
           </p>
           <p className={`mb-4 ${NOTE}`}>
-            The bot trims the video to those segments and starts the run
+            The bot trims the video to those clips and starts the run
             directly. Any other text in the same reply reaches the run as your
             note.
           </p>
@@ -295,7 +295,7 @@ export default function BotGuidePage() {
               Geolocation run started, Proof run started:
             </span>{" "}
             the run is on Vidit, at the link. When you gave timestamps, the
-            status line lists the trimmed segments.
+            status line lists the clips.
           </li>
           <li>
             <span className={TERM}>Several shots detected:</span> no timestamps

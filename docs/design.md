@@ -530,9 +530,11 @@ Every record read page follows one left-to-right header action order with no ove
 
 ### Geolocation assist
 
-The source editor keeps the original video beside the detected shots. Select several shots by dragging across them, or set start and end times in **Edit clips**. Adjacent shots form one clip. Multiple shots require an explicit selection. If detection fails or finds no cuts, the full video stays selected and the analyst can still trim it.
+A shot is a part of the video that detection finds between two cuts. A clip is a part of the video that the analyst keeps for the run: one or more adjacent shots, or a start and end time set by hand.
 
-**Upload files** uses the link already entered. Each group of files keeps its own link. A run includes all attached photos and one active video. Switching videos preserves each selection. The confirmation shows which media and time ranges will be submitted.
+The source editor keeps the original video beside the detected shots. Select several shots by dragging across them, or set start and end times in **Edit clips**. Multiple shots require an explicit selection. If detection fails or finds no cuts, the full video stays selected and the analyst can still trim it.
+
+**Upload files** uses the link already entered. Each group of files keeps its own link. A run includes all attached photos and one active video. Switching videos preserves each selection. The confirmation shows which media and clips will be submitted. The run page lists the clips in the **Source** card.
 
 A search lead shows the suggested circle and estimated radius without a pin or coordinates at its center. Retry preserves the circle, including radii outside the range for a new search. The main column shows the next check with the notes and lists the places ruled out below them. Each row gives the observed contradiction and coordinates. [Assist results](data-model.md#geolocation-assist-results) defines the outcomes.
 

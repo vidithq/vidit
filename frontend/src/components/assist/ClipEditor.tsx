@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/Input";
 import { RemoveButton } from "@/components/ui/RemoveButton";
 import { VideoPlayer } from "@/components/ui/VideoPlayer";
 import { ASSIST_MAX_CLIP_RANGES } from "@/lib/api-constants";
-import { formatShotTimecode } from "@/lib/assist";
+import { formatTimecode } from "@/lib/assist";
 import { cn } from "@/lib/cn";
 
 export type Range = [number, number];
@@ -17,7 +17,7 @@ function clock(value: number) {
   const fraction = String(ms % 1000)
     .padStart(3, "0")
     .replace(/0{1,2}$/, "");
-  return formatShotTimecode(Math.floor(ms / 1000)) + "." + fraction;
+  return formatTimecode(Math.floor(ms / 1000)) + "." + fraction;
 }
 
 function seconds(text: string) {
@@ -25,10 +25,6 @@ function seconds(text: string) {
   if (!match) return NaN;
   const sec = Number(match[2].replace(",", "."));
   return match[1] && sec >= 60 ? NaN : Number(match[1] ?? 0) * 60 + sec;
-}
-
-export function describeClip([a, b]: Range) {
-  return clock(a) + " – " + clock(b);
 }
 
 function focusRange([a, b]: Range, duration: number): Range {
@@ -399,7 +395,7 @@ export function ClipEditor({
                 className={cn("absolute -translate-x-1/2", i % 2 && "max-sm:hidden")}
                 style={{ left: i * 25 + "%" }}
               >
-                {formatShotTimecode(lo + (i * span) / 4)}
+                {formatTimecode(lo + (i * span) / 4)}
               </span>
             ))}
           </div>
