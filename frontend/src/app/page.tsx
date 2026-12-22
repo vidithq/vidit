@@ -182,6 +182,9 @@ export default function LandingPage() {
               <Link href="/legal" className={TEXT_LINK}>
                 Legal notice
               </Link>
+              <Link href="/terms" className={TEXT_LINK}>
+                Terms of Service
+              </Link>
               <Link href="/privacy" className={TEXT_LINK}>
                 Privacy policy
               </Link>

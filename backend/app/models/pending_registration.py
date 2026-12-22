@@ -4,6 +4,7 @@ from datetime import datetime
 from sqlalchemy import ForeignKey, Index, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
+from app.core.terms import VERSION_MAX_LENGTH
 from app.database import Base, CreatedAt
 
 
@@ -19,6 +20,8 @@ class PendingRegistration(Base):
     )
     token_hash: Mapped[str] = mapped_column(Text)
     expires_at: Mapped[datetime]
+    terms_version: Mapped[str | None] = mapped_column(String(VERSION_MAX_LENGTH))
+    terms_accepted_at: Mapped[datetime | None]
     created_at: Mapped[CreatedAt]
 
     __table_args__ = (

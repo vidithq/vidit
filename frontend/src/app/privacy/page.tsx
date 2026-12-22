@@ -15,7 +15,7 @@ import { staticPageMetadata } from "../_og/metadata";
 // Public privacy policy (see `PUBLIC_PREFIXES` in `proxy.ts`). Every claim is checked against the code that writes the data:
 // `models/user.py`, `models/auth_event.py` + `services/audit.py` (connection log, no IP or user agent),
 // `models/pending_registration.py` + `services/registration.py` (sign-up TTL), `services/maintenance.py` (sweeps),
-// `models/content_report.py`. Change the code, change this page.
+// `models/content_report.py`, `models/assist_run.py`, `services/terms.py`. Change the code, change this page.
 
 const TITLE = "Privacy policy";
 const DESCRIPTION =
@@ -54,6 +54,16 @@ export default function PrivacyPage() {
               your username. EXIF metadata is stripped from images on receipt.
             </li>
             <li>
+              <span className="text-neutral-100">Assist runs</span>: the source,
+              media, context, search area or target, steps and result of each
+              run you start on the site or with a bot. A run is public under
+              your username as soon as it starts.
+            </li>
+            <li>
+              <span className="text-neutral-100">Terms of Service</span>: the
+              version you accepted and the date.
+            </li>
+            <li>
               <span className="text-neutral-100">Authentication log</span>:
               account identifier, event type (login, failed login, logout,
               password reset request, completed reset, password change and
@@ -90,6 +100,10 @@ export default function PrivacyPage() {
               Publish the content you submit and attribute it to its author.
             </li>
             <li>
+              Run the Assist analyses you start, and monitor their quality and
+              misuse.
+            </li>
+            <li>
               Handle reports and moderate content that is illegal or was not
               flagged as sensitive.
             </li>
@@ -123,6 +137,16 @@ export default function PrivacyPage() {
               account exists, so it can show when you gave and withdrew it.
             </li>
             <li>
+              Closing an account leaves its Assist runs readable at their
+              address. Permanent deletion of the account erases them, and you
+              can ask for the removal of a run at any time. The Assist service
+              can keep a technical trace of a run without a time limit.
+            </li>
+            <li>
+              The record of the Terms of Service you accepted is kept for as
+              long as the account exists.
+            </li>
+            <li>
               The authentication log and the reports are kept without a time
               limit: they are the records that establish what happened on an
               account and what was decided about a content item.
@@ -145,10 +169,19 @@ export default function PrivacyPage() {
         <Card as="section">
           <SectionEyebrow title="Recipients" margin="none" />
           <p className={PARAGRAPH}>
-            Data is neither sold nor transferred. It is processed by the
-            technical providers the site needs to run: application and database
-            hosting, file storage, service email delivery and operational logs.
-            The content you publish is, by nature, public.
+            Data is not sold. It is processed by the technical providers the
+            site needs to run: application and database hosting, file storage,
+            service email delivery and operational logs. The content you
+            publish is, by nature, public.
+          </p>
+          <p className={PARAGRAPH}>
+            When you start an Assist run, its media and context are sent to
+            providers of artificial intelligence models, which can be outside
+            the European Union. The{" "}
+            <Link href="/terms" className={TEXT_LINK}>
+              Terms of Service
+            </Link>{" "}
+            name the service they go through.
           </p>
         </Card>
 

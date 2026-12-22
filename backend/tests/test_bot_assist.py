@@ -285,7 +285,7 @@ def test_x_bot_prove_unlinked_silence_and_quota_preflight(db, regular_user, monk
     # The unlinked author is told where to ask for an account; the linked one gets the run.
     assert len(replies) == 2
     assert replies[0] == bot.compose_no_account_reply(mention_id=unlinked_id)
-    assert "Proof run started" in replies[1]
+    assert "Public proof run started" in replies[1]
 
     run = db.query(AssistRun).filter(AssistRun.user_id == regular_user.id).one()
     assert run.mode == "prove"
@@ -474,7 +474,7 @@ def test_a_one_shot_or_uncut_video_starts_the_run_on_the_whole_file(
 
     run = db.query(AssistRun).filter(AssistRun.user_id == regular_user.id).one()
     assert replies == [
-        f"✅ Geolocation run started\n{settings.frontend_url.rstrip('/')}/assist/{run.id}"
+        f"✅ Public geolocation run started\n{settings.frontend_url.rstrip('/')}/assist/{run.id}"
     ]
 
 
@@ -493,7 +493,7 @@ def test_a_bare_tag_under_another_authors_post_starts_a_geolocation_run(
     assert run.mode == "geolocate"
     assert run.source_url == "https://x.com/osint_feed/status/1867868440123456789"
     assert replies == [
-        f"✅ Geolocation run started\n{settings.frontend_url.rstrip('/')}/assist/{run.id}"
+        f"✅ Public geolocation run started\n{settings.frontend_url.rstrip('/')}/assist/{run.id}"
     ]
 
 
@@ -791,7 +791,7 @@ def test_video_with_explicit_timestamps_skips_shot_detection_and_trims(
     assert "0:12" not in run.context
     assert "0:40" not in run.context
     assert replies == [
-        f"✅ Geolocation run started (0:12 -> 0:24, 0:40 -> 0:52)\n"
+        f"✅ Public geolocation run started (0:12 -> 0:24, 0:40 -> 0:52)\n"
         f"{settings.frontend_url.rstrip('/')}/assist/{run.id}"
     ]
 
@@ -863,7 +863,7 @@ def test_compose_assist_reply_summarizes_three_or_more_clips():
         AssistClipRange(start_s=20.0, end_s=25.0),
     )
     reply = bot.compose_assist_reply("run-1", mode="geolocate", clip_ranges=ranges)
-    assert reply.startswith("✅ Geolocation run started (3 clips)\n")
+    assert reply.startswith("✅ Public geolocation run started (3 clips)\n")
 
 
 def test_compose_context_preserves_long_analyst_note():

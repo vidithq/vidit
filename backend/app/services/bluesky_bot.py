@@ -40,6 +40,7 @@ from app.services.row_locks import claim_retryable_job
 from app.services.tweet_ingest import (
     POST_UNREADABLE,
     REFUSAL_MESSAGES,
+    TERMS_NOT_ACCEPTED,
     WARNING_MESSAGES,
     ParsedMedia,
     TweetNotAccessible,
@@ -264,6 +265,8 @@ def _process_mention(
     pds_client: httpx.Client | None,
     reply_allowed: bool,
 ) -> tuple[BotMentionOutcome, int, str | None, str | None]:
+    if owner is not None and owner.needs_terms_acceptance:
+        return "no_detection", 0, None, TERMS_NOT_ACCEPTED
     parsed = parse_at_uri(mention.uri)
     if parsed is None:
         return "no_detection", 0, None, POST_UNREADABLE

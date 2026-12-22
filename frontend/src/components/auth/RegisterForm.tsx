@@ -1,12 +1,14 @@
 "use client";
 
 import { useState } from "react";
+import { useApiResource } from "@/hooks/useApiResource";
 import { useMutation } from "@/hooks/useMutation";
 import Link from "next/link";
 import { AuthCard } from "@/components/auth/AuthCard";
 import { TEXT_LINK } from "@/components/ui/styles";
 import { ApiError } from "@/lib/api";
 import { PASSWORD_MAX_BYTES, validateNewPassword } from "@/lib/auth";
+import { TERMS_PATH, type Terms } from "@/lib/terms";
 import { USERNAME_RE, register } from "@/lib/users";
 import { Button } from "@/components/ui/Button";
 import { IncompleteFormAnnouncer } from "@/components/ui/IncompleteFormAnnouncer";
@@ -33,14 +35,25 @@ export default function RegisterForm({
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [inviteCode, setInviteCode] = useState(initialInviteCode);
+  const { data: terms, error: termsError, loading: termsLoading, refetch: retryTerms } =
+    useApiResource<Terms | null>(TERMS_PATH);
+  const [acceptedVersion, setAcceptedVersion] = useState<string | null>(null);
   const inviteCodeLocked = initialInviteCode.length > 0;
-  const incomplete = useIncompleteForm<"invite_code" | "username" | "email" | "password">();
+  const incomplete = useIncompleteForm<
+    "invite_code" | "username" | "email" | "password" | "terms"
+  >();
   const { invalidKeys } = incomplete;
 
   const submitRegister = useMutation(
     async () => {
       try {
-        const result = await register({ username, email, password, invite_code: inviteCode });
+        const result = await register({
+          username,
+          email,
+          password,
+          invite_code: inviteCode,
+          terms_version: acceptedVersion,
+        });
         return result.email;
       } catch (err) {
         // Already registered but unconfirmed: recoverable, so route to the pending screen's Resend rather
@@ -53,6 +66,7 @@ export default function RegisterForm({
         ) {
           return email;
         }
+        if (err instanceof ApiError && err.code === "terms_outdated") retryTerms();
         throw err;
       }
     },
@@ -71,6 +85,11 @@ export default function RegisterForm({
       { key: "username", label: "Username", value: username },
       { key: "email", label: "Email", value: email },
       { key: "password", label: "Password", value: password },
+      {
+        key: "terms",
+        label: "Terms of Service",
+        value: !terms || acceptedVersion === terms.version ? "accepted" : "",
+      },
     ]);
     if (missing.length) {
       setError(null);
@@ -186,12 +205,32 @@ export default function RegisterForm({
           />
         </div>
 
+        {terms && (
+          <label className="flex cursor-pointer items-start gap-2 text-xs text-neutral-300">
+            <input
+              type="checkbox"
+              className="mt-0.5 accent-orange-400"
+              aria-invalid={invalidKeys.has("terms") || undefined}
+              checked={acceptedVersion === terms.version}
+              onChange={(e) => setAcceptedVersion(e.target.checked ? terms.version : null)}
+            />
+            <span className={invalidKeys.has("terms") ? "text-red-400" : undefined}>
+              I have read and accept the{" "}
+              <Link href="/terms" target="_blank" className={TEXT_LINK}>
+                Terms of Service
+              </Link>
+              .
+            </span>
+          </label>
+        )}
+        {termsError && <ErrorNotice error={termsError} onRetry={retryTerms} />}
+
         <Button
           action="continue"
           variant="primary"
           fullWidth
           type="submit"
-          disabled={submitting}
+          disabled={submitting || termsLoading || termsError !== null}
         >
           {submitting ? "Sending confirmation..." : "Continue"}
         </Button>

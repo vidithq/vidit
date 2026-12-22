@@ -5,6 +5,8 @@ from urllib.parse import urlparse
 from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings
 
+from app.core.terms import TermsDocument, read_terms_document
+
 DEFAULT_JWT_SECRET = "changeme-in-production"
 DEFAULT_CORS_ORIGIN_REGEX = r"^https?://localhost:\d+$"
 DEFAULT_RESET_LINK_TTL_MINUTES = 15
@@ -110,6 +112,10 @@ class Settings(BaseSettings):
     # email. The registration confirmation TTL is in services/registration.py.
     password_reset_token_minutes: int = DEFAULT_RESET_LINK_TTL_MINUTES
 
+    # Markdown file of the instance's Terms of Service, its version in the front matter. Empty:
+    # the instance has no terms and asks nobody to accept any.
+    terms_file: str = ""
+
     # Comma-separated emails auto-promoted to is_admin on login/register. Empty
     # promotes nobody.
     admin_emails: str = ""
@@ -160,6 +166,10 @@ class Settings(BaseSettings):
     geolocation_assist_monthly_budget_usd: float = 0.0
 
     model_config = {"env_file": ".env"}
+
+    @property
+    def terms(self) -> TermsDocument | None:
+        return read_terms_document(self.terms_file) if self.terms_file else None
 
     @property
     def admin_emails_list(self) -> list[str]:
@@ -251,6 +261,12 @@ class Settings(BaseSettings):
                 f"API_URL must name the public API when COOKIE_SECURE is true (got "
                 f"{self.api_url!r}): the unsubscribe links in emails post to it."
             )
+        return self
+
+    @model_validator(mode="after")
+    def _validate_terms_file(self) -> "Settings":
+        if self.terms_file:
+            read_terms_document(self.terms_file)
         return self
 
     @model_validator(mode="after")

@@ -113,6 +113,27 @@ To move an existing instance from one media host to another without breaking sto
 3. Switch the backend to the new storage host (`MEDIA_PUBLIC_HOST`, plus `S3_ENDPOINT_URL` if moving S3 providers) and backfill stored media URLs.
 4. Remove `MEDIA_LEGACY_HOSTS` from the backend, remove `NEXT_PUBLIC_LEGACY_MEDIA_HOST` from the frontend environment, and restart the frontend once no stored records reference the previous host.
 
+## Terms of Service
+
+To make analysts accept Terms of Service, write them in a Markdown file that opens with its version:
+
+```markdown
+---
+version: "1.0"
+---
+
+## Purpose
+
+Your text.
+```
+
+1. Mount the file in every backend role, and set `TERMS_FILE` to its path inside the container.
+2. Restart `api` and `worker`. Both read the file once, at startup.
+
+`/terms` displays the text, and [`api.md`](api.md#terms-of-service) describes what an account can do before it accepts. To ask every analyst again, publish a file with a new `version`. Keep the earlier files as the record of what analysts accepted.
+
+The text accepts the Markdown that a proof accepts, without images. Links must be absolute `http` or `https` URLs.
+
 ## Environment variables by role
 
 All four backend roles (`api`, `migrate`, `worker`, `sync-conflicts`) import `app.config.settings` at startup and run the same deployment validators. Pass the shared backend environment to every backend role.
@@ -125,6 +146,7 @@ All four backend roles (`api`, `migrate`, `worker`, `sync-conflicts`) import `ap
 | `JWT_SECRET` | Yes (non-local DB) | `changeme-in-production` | Random secret (`openssl rand -hex 32`) signing session JWTs and email unsubscribe tokens. Startup fails if left at default on a non-local database. |
 | `COOKIE_SECURE` | Yes (`true` on non-local DB) | `false` | Marks session and CSRF cookies `Secure`. Startup fails if `false` on a non-local database. |
 | `API_URL` | Yes (when `COOKIE_SECURE=true`) | `http://localhost:8000/api/v1` | Public API base URL including `/api/v1`, used for one-click `List-Unsubscribe` headers. Startup fails if it points to localhost when `COOKIE_SECURE=true`. |
+| `TERMS_FILE` | No | Empty | Path of the [Terms of Service](#terms-of-service) file inside the container. Startup fails if the file is missing or malformed. Empty means the instance has no terms. |
 | `LOG_LEVEL` | No | `INFO` | Application logger threshold: `DEBUG`, `INFO`, `WARNING`, `ERROR`, or `CRITICAL`. |
 
 ### `api` role

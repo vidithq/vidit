@@ -262,6 +262,19 @@ def _x_bearer_token(monkeypatch):
 
 
 @pytest.fixture
+def terms_file(monkeypatch, tmp_path):
+    """Put an instance with Terms of Service in force: ``terms_file(version)`` replaces them."""
+
+    def publish(version: str) -> None:
+        path = tmp_path / f"terms-{version}.md"
+        path.write_text(f'---\nversion: "{version}"\n---\n\n## Rules\n\nBe kind.\n')
+        monkeypatch.setattr(settings, "terms_file", str(path))
+
+    publish("1.0")
+    return publish
+
+
+@pytest.fixture
 def client() -> TestClient:
     return shared_client
 

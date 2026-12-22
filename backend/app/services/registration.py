@@ -38,6 +38,7 @@ from app.services.security import (
     maybe_promote_admin,
     mint_token,
 )
+from app.services.terms import record_acceptance
 from app.services.users import is_bluesky_did_taken, is_bluesky_handle_taken, is_x_handle_taken
 
 logger = logging.getLogger(__name__)
@@ -158,6 +159,7 @@ def create_pending_registration(
     username: str,
     password: str,
     invite_code: str,
+    terms_version: str | None = None,
 ) -> PendingMint:
     """Stage a registration. Returns the raw token to email.
 
@@ -200,6 +202,8 @@ def create_pending_registration(
         invite_code_id=invite.id,
         token_hash=token_hash,
         expires_at=datetime.now(UTC) + timedelta(minutes=CONFIRMATION_TOKEN_MINUTES),
+        terms_version=terms_version,
+        terms_accepted_at=datetime.now(UTC) if terms_version else None,
     )
     db.add(row)
     try:
@@ -261,6 +265,8 @@ def confirm_pending_registration(db: Session, raw_token: str) -> User:
             PendingRegistration.username,
             PendingRegistration.password_hash,
             PendingRegistration.invite_code_id,
+            PendingRegistration.terms_version,
+            PendingRegistration.terms_accepted_at,
         )
     )
     claimed = db.execute(stmt).first()
@@ -273,6 +279,8 @@ def confirm_pending_registration(db: Session, raw_token: str) -> User:
         claimed_username,
         claimed_password_hash,
         claimed_invite_id,
+        claimed_terms_version,
+        claimed_terms_accepted_at,
     ) = claimed
 
     # Another path may have created a colliding user since create-pending.
@@ -380,6 +388,10 @@ def confirm_pending_registration(db: Session, raw_token: str) -> User:
         db.rollback()
         raise InvalidInviteError("Invite code has already been used.")
 
+    if claimed_terms_version is not None:
+        record_acceptance(
+            db, user, version=claimed_terms_version, accepted_at=claimed_terms_accepted_at
+        )
     maybe_promote_admin(user)
     db.flush()
     db.refresh(user)

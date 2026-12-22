@@ -7,6 +7,8 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from app.config import settings
+from app.core.terms import VERSION_MAX_LENGTH
 from app.database import Base, CreatedAt
 
 
@@ -29,6 +31,9 @@ class User(Base):
     bio: Mapped[str | None] = mapped_column(Text)
     avatar_url: Mapped[str | None] = mapped_column(Text)
     external_links: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, server_default="{}")
+
+    terms_version: Mapped[str | None] = mapped_column(String(VERSION_MAX_LENGTH))
+    terms_accepted_at: Mapped[datetime | None]
 
     is_invite_minting_enabled: Mapped[bool] = mapped_column(
         Boolean, default=True, server_default=text("true")
@@ -55,6 +60,10 @@ class User(Base):
             postgresql_using="gin",
         ),
     )
+
+    @property
+    def needs_terms_acceptance(self) -> bool:
+        return settings.terms is not None and self.terms_version != settings.terms.version
 
     @hybrid_property
     def is_live(self) -> bool:

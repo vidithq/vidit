@@ -21,6 +21,7 @@ resolved_by_id  # app/models/content_report.py, stamped by services/moderation.r
 finished_at  # app/models/archive_import_job.py, stamped by services/archive_jobs
 added_at  # app/models/case.py CaseEvent, stamped when an event joins
 redacted_by_id  # app/models/event.py EventVersion, stamped by services/versions.redact_version
+terms_accepted_at  # app/models/user.py, stamped by services/terms.record_acceptance
 
 # ASGI middleware override
 # Starlette calls dispatch(); never referenced by name.

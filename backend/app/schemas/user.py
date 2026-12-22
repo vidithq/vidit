@@ -181,6 +181,7 @@ class UserRead(BaseModel):
     x_handle: str | None
     bluesky_handle: str | None = None
     bluesky_did: str | None = None
+    needs_terms_acceptance: bool
 
     model_config = ConfigDict(from_attributes=True)
 

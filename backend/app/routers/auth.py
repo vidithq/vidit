@@ -52,6 +52,7 @@ def register(
         username=body.username,
         password=body.password,
         invite_code=body.invite_code,
+        terms_version=body.terms_version,
         background_tasks=background_tasks,
     )
     return RegisterResponse(email=email_address)

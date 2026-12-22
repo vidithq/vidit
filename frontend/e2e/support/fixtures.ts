@@ -47,6 +47,7 @@ export const SIGNED_IN_USER: User = {
   external_links: {},
   created_at: "2025-01-04T09:00:00Z",
   is_admin: false,
+  needs_terms_acceptance: false,
   x_handle: "osint_hawk_2024",
 };
 

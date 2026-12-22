@@ -25,7 +25,7 @@ from app.models.audit_log import (
     ACTION_REGISTER_RESENT,
 )
 from app.models.user import User
-from app.services import api_tokens, audit, email, password_reset_tokens, registration
+from app.services import api_tokens, audit, email, password_reset_tokens, registration, terms
 from app.services.email_layout import app_url
 from app.services.row_locks import lock_row
 from app.services.security import (
@@ -94,14 +94,17 @@ def register(
     username: str,
     password: str,
     invite_code: str,
+    terms_version: str | None,
     background_tasks: BackgroundTasks,
 ) -> str:
+    terms.check_version(terms_version)
     mint = registration.create_pending_registration(
         db,
         email=email_address,
         username=username,
         password=password,
         invite_code=invite_code,
+        terms_version=terms_version if settings.terms else None,
     )
     audit.log_auth_event(db, action=ACTION_REGISTER_PENDING)
     db.commit()

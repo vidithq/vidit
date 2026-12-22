@@ -325,7 +325,7 @@ The bot layers mention delivery and capped replies onto the shared engine. Manag
 | Open detection updated | `✅` reading *updated*, warnings, link | Within reply caps (`updated`) |
 | Refusal or write failure | `❌ Nothing saved`, one `⚠` line (refusal code or admin contact), guide link | Linked author and not a reply to the bot |
 | `no_account` | `❌ No Vidit account linked to this handle`, one `⚠` line (admin contact to ask for one), guide link | First `no_account` reply to the handle, no account carries the handle, not a reply to the bot, within reply caps |
-| Assist run started | `✅ Geolocation run started` or `✅ Proof run started` (with the clips when provided), run link | Within reply caps (`created`) |
+| Assist run started | `✅ Public geolocation run started` or `✅ Public proof run started` (with the clips when provided), run link | Within reply caps (`created`) |
 | Assist footage with several shots | `⚠ Several shots detected`, prefilled assist form link | Within reply caps (`skipped`) |
 | Assist command refused | `❌ Assist run not started`, one `⚠` line with the reason, guide link | Within reply caps (`skipped`) |
 | `inherited`, `skipped` detection, repeated `no_account` | None | Silent |

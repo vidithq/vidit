@@ -15,6 +15,7 @@ import {
   Import,
   FileLock,
   Scale,
+  ScrollText,
   type LucideIcon,
 } from "lucide-react";
 import { PageShell } from "@/components/ui/PageShell";
@@ -111,6 +112,12 @@ const LEGAL = [
     label: "Legal notice",
     value: "Publisher, hosts and contact",
     href: "/legal",
+  },
+  {
+    icon: ScrollText,
+    label: "Terms of Service",
+    value: "Rules for using Vidit",
+    href: "/terms",
   },
   {
     icon: FileLock,
