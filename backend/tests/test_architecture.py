@@ -4,7 +4,8 @@ Pure static checks requiring no database session:
 1. Acyclic module dependency graph (Tarjan SCCs of size 1 only).
 2. Unidirectional layer DAG: core -> models -> schemas -> services -> routers.
 3. No ``points_cache`` or ``SessionLocal`` imports/references inside ``app/routers/``.
-4. No ``asyncio.run`` or ``asyncio.to_thread`` calls in ``app/``.
+4. No ``asyncio.run`` or ``asyncio.to_thread`` calls in ``app/``, except the ``asyncio.run`` of
+   ``telegram_api``.
 5. Every concrete ``CodedError`` declares a code; the HTTP-layer codes and the typed error body are in OpenAPI.
 6. ``EventVersionRead.snapshot``, ``/api/v1/events/points``, and ``external_links`` are typed in OpenAPI.
 """
@@ -167,6 +168,9 @@ def test_routers_never_import_points_cache_or_session_local() -> None:
 
 def test_no_asyncio_run_or_to_thread_in_app() -> None:
     banned = {"run", "to_thread"}
+    # Telethon has no synchronous client, so this module runs a loop of its own in the
+    # caller's worker thread.
+    allowed = {("app.services.tweet_ingest.telegram_api", "asyncio.run")}
     offenders: list[tuple[str, int, str]] = []
     for mod, path in _discover_modules().items():
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
@@ -180,6 +184,7 @@ def test_no_asyncio_run_or_to_thread_in_app() -> None:
                 and node.attr in banned
                 and isinstance(node.value, ast.Name)
                 and node.value.id == "asyncio"
+                and (mod, f"asyncio.{node.attr}") not in allowed
             ):
                 offenders.append((mod, node.lineno, f"asyncio.{node.attr}"))
     assert offenders == [], f"Forbidden asyncio.run / asyncio.to_thread in app/: {offenders}"

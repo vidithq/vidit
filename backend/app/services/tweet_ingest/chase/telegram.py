@@ -1,9 +1,11 @@
 """Chase a Telegram post: its public embed, for the date, the text and any served media.
 
 The auth-less embed (``https://t.me/<channel>/<id>?embed=1&mode=tme``) almost
-always carries the post date and text, and only sometimes the footage (a
-sensitive post serves no media). The result is a link with a date, stored by
-the resolution as off-platform footage.
+always carries the post date and text, and only sometimes the footage (an
+oversized or sensitive post serves no media). When the instance holds a
+Telegram account (:mod:`telegram_api`), the API supplies the media that the
+embed withholds. Otherwise the result is a link with a date, stored by the
+resolution as off-platform footage.
 
 Unexpected HTML yields a footage-less :class:`ChaseResult` naming the failure.
 A date without media is a valid result.
@@ -16,11 +18,19 @@ redirects are not followed, and every extracted media URL is re-checked with
 from __future__ import annotations
 
 import html
+import logging
 import re
 from collections.abc import Callable
 
+from app.services.storage import scrub_log
+
+from .. import telegram_api
+from ..errors import TweetImportError
 from ..records import ChaseResult, ParsedMedia
+from ..retry import is_transient
 from ..urls import is_trusted_media_url, telegram_post_url
+
+logger = logging.getLogger(__name__)
 
 # ``mode=tme`` is the bare single-post view.
 _EMBED_QUERY = "?embed=1&mode=tme"
@@ -57,6 +67,10 @@ _CLIENT_FALLBACK_RE = re.compile(
 )
 
 
+def _withholds_media(embed_html: str) -> bool:
+    return _MEDIA_WITHHELD_RE.search(_CLIENT_FALLBACK_RE.sub("", embed_html)) is not None
+
+
 def _extract_media(embed_html: str) -> list[ParsedMedia]:
     """The footage the embed serves: the inlined mp4, else the wrapper photo(s).
 
@@ -72,13 +86,32 @@ def _extract_media(embed_html: str) -> list[ParsedMedia]:
     ]
     if videos:
         return videos
-    if _MEDIA_WITHHELD_RE.search(_CLIENT_FALLBACK_RE.sub("", embed_html)) is not None:
+    if _withholds_media(embed_html):
         return []
     return [
         ParsedMedia(kind="image", remote_url=src, origin="quote")
         for src in (html.unescape(m.group(1)) for m in _PHOTO_RE.finditer(embed_html))
         if is_trusted_media_url(src)
     ]
+
+
+def _read_media(post_url: str, embed_html: str) -> list[ParsedMedia]:
+    """The embed's media, or the API's when the embed withholds some.
+
+    A throttled API raises, so the caller can try again. On any other API failure the
+    embed's answer stands.
+    """
+    if telegram_api.enabled() and _withholds_media(embed_html):
+        try:
+            media = telegram_api.read_media(post_url)
+        except TweetImportError as exc:
+            if is_transient(exc):
+                raise
+            logger.warning("No API read of %s: %s", scrub_log(post_url), scrub_log(str(exc)))
+        else:
+            if media:
+                return media
+    return _extract_media(embed_html)
 
 
 def _extract_text(embed_html: str) -> str:
@@ -109,4 +142,6 @@ def chase(
         return ChaseResult(outcome="not_accessible")
     time_match = _TIME_RE.search(embed_html)
     posted_at = html.unescape(time_match.group(1)) if time_match is not None else None
-    return embed_result(target, posted_at, _extract_media(embed_html), _extract_text(embed_html))
+    return embed_result(
+        target, posted_at, _read_media(post_url, embed_html), _extract_text(embed_html)
+    )

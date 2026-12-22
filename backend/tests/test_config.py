@@ -48,6 +48,9 @@ def _settings(monkeypatch, env: dict[str, str | None]) -> Settings:
         "BLUESKY_BOT_HANDLE",
         "BLUESKY_BOT_APP_PASSWORD",
         "BLUESKY_PDS_URL",
+        "TELEGRAM_API_ID",
+        "TELEGRAM_API_HASH",
+        "TELEGRAM_SESSION",
     ):
         monkeypatch.delenv(var, raising=False)
     monkeypatch.setenv("API_URL", "https://api.vidit.example/api/v1")
@@ -259,6 +262,16 @@ def test_settings_accept(monkeypatch, env, field, value):
             {"BLUESKY_BOT_APP_PASSWORD": "app-password"},
             "BLUESKY_BOT_HANDLE and BLUESKY_BOT_APP_PASSWORD must be set together",
             id="bluesky-password-without-handle",
+        ),
+        pytest.param(
+            {"TELEGRAM_API_ID": "1", "TELEGRAM_API_HASH": "hash"},
+            "TELEGRAM_API_ID, TELEGRAM_API_HASH and TELEGRAM_SESSION must be set together",
+            id="telegram-without-session",
+        ),
+        pytest.param(
+            {"TELEGRAM_API_ID": "one", "TELEGRAM_API_HASH": "hash", "TELEGRAM_SESSION": "s"},
+            "TELEGRAM_API_ID must be a number",
+            id="telegram-invalid-api-id",
         ),
         pytest.param(
             {"BLUESKY_PDS_URL": "not-a-url"},

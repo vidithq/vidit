@@ -145,6 +145,13 @@ class Settings(BaseSettings):
     bluesky_bot_app_password: str = ""
     bluesky_pds_url: str = "https://bsky.social"
 
+    # Optional Telegram account (docs/ingestion.md) that reads the media the public embed
+    # withholds. ``scripts/create_telegram_session.py`` prints the session, which grants full
+    # access to the account. Set all three or none.
+    telegram_api_id: str = ""
+    telegram_api_hash: str = ""
+    telegram_session: str = ""
+
     # Optional external geolocation assist provider. Both URL and secret must be
     # set together; empty leaves the integration disabled. When
     # geolocation_assist_allowed_usernames is non-empty, only site admins and
@@ -291,6 +298,22 @@ class Settings(BaseSettings):
             raise ValueError(
                 f"BLUESKY_PDS_URL must be an http or https URL with a hostname (got {pds!r})"
             )
+        return self
+
+    @model_validator(mode="after")
+    def _validate_telegram_config(self) -> "Settings":
+        telegram = (
+            self.telegram_api_id.strip(),
+            self.telegram_api_hash.strip(),
+            self.telegram_session.strip(),
+        )
+        if any(telegram) and not all(telegram):
+            raise ValueError(
+                "TELEGRAM_API_ID, TELEGRAM_API_HASH and TELEGRAM_SESSION must be set together; "
+                "refusing a half-configured Telegram account."
+            )
+        if telegram[0] and not (telegram[0].isascii() and telegram[0].isdigit()):
+            raise ValueError("TELEGRAM_API_ID must be a number.")
         return self
 
     @model_validator(mode="after")
