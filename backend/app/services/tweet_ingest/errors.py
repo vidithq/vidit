@@ -36,4 +36,4 @@ class TweetUpstreamUnreachable(TweetFetchFailed):
 
 
 class MediaTooLarge(TweetImportError):
-    """A CDN media body ran past ``archive.MEDIA_FETCH_MAX_BYTES``: dropped, never buffered."""
+    """A media body is over the fetch cap: dropped, never buffered whole."""

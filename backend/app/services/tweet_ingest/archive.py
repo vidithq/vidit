@@ -18,6 +18,7 @@ import httpx
 
 from app.services.storage import safe_local_path
 
+from . import telegram_api
 from .errors import MediaTooLarge, TweetImportError, TweetNotAccessible
 from .extract import is_retweet
 from .http import raise_if_busy, upstream_unreachable
@@ -30,7 +31,7 @@ from .records import (
     extract_source_links,
 )
 from .retry import retrying
-from .urls import is_trusted_media_url
+from .urls import is_trusted_media_url, telegram_post_url
 
 # Byte cap on one remote-media fetch, streamed into memory: the upload ceilings
 # (10 MB image / 95 MiB video) plus framing overhead. Larger is hostile or
@@ -183,12 +184,15 @@ def read_tweets(archive_dir: Path, *, handle: str) -> list[TweetRecord]:
 
 
 def download_cdn_media(parsed: ParsedMedia, *, client: httpx.Client | None = None) -> bytes:
-    """The bytes of a chased source media on a CDN (absolute ``remote_url``).
+    """The bytes of a chased source media (absolute ``remote_url``).
 
+    A Telegram post URL is a file of :func:`telegram_api.read_media`; anything else is on a CDN.
     SSRF-guarded by ``is_trusted_media_url``. Streamed under
     ``MEDIA_FETCH_MAX_BYTES`` so a CDN lying about size cannot OOM the worker.
     A throttled or unreachable CDN is retried (:mod:`tweet_ingest.retry`) first.
     """
+    if telegram_api.enabled() and telegram_post_url(parsed.remote_url) is not None:
+        return telegram_api.download(parsed.remote_url)
     if not is_trusted_media_url(parsed.remote_url):
         raise TweetNotAccessible("media URL is not on a trusted CDN")
     return retrying(

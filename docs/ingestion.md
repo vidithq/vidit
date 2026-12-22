@@ -124,13 +124,23 @@ Live entries share [`acquire.py`](../backend/app/services/tweet_ingest/acquire.p
 |---|---|---|
 | X status | [`x_post.py`](../backend/app/services/tweet_ingest/x_post.py) | Author, post date, media |
 | Bluesky post (`bsky.app/profile/<actor>/post/<rkey>`) | [`chase/bluesky.py`](../backend/app/services/tweet_ingest/chase/bluesky.py) | Author, post date, images (`cdn.bsky.app`) and allowlisted PDS video blobs |
-| Public `t.me/<channel>/<id>` | [`chase/telegram.py`](../backend/app/services/tweet_ingest/chase/telegram.py) | Post date, text and media (sensitive posts return no media) |
+| Public `t.me/<channel>/<id>` | [`chase/telegram.py`](../backend/app/services/tweet_ingest/chase/telegram.py) | Post date, text and media (see [Withheld Telegram media](#withheld-telegram-media)) |
 | TikTok post (`/video/<id>`, `/photo/<id>`) or short link (`vm.tiktok.com`, `vt.tiktok.com`, `tiktok.com/t/`) | [`chase/tiktok.py`](../backend/app/services/tweet_ingest/chase/tiktok.py) (reads redirect without following non-post targets) | Post date plus video or photo images (never audio) |
 | Other hosts | None | `source_url` (link-only) |
 
 `POST /uploads/from-link` ([OpenAPI contract](api.md#openapi-contract)) shares this dispatcher. Chases are fail-soft (`chased`, `not_accessible`, `transient_failure`, `no_target`); only `transient_failure` yields `source_fetch_failed`. [`retry.py`](../backend/app/services/tweet_ingest/retry.py) retries throttled/unreachable fetches up to 3 attempts (1 s then 3 s backoff, 6 s total cap, honoring `Retry-After` within budget).
 
 **Named posts:** With `named_posts`, `POST /uploads/from-link` appends to `post_text` the text of the posts that the pasted post names. `chase.named_post_texts` reads the post it quotes, then its first two links that a chaser reads. It reads one hop only, cuts each text at 1,000 characters (`POST_TEXT_MAX`), and skips a post that cannot be read or holds no text. Each named X post costs one billed read. The assist form sends `named_posts` to fill its context field, and the [assist commands](#assist-commands) call the same function.
+
+### Withheld Telegram media
+
+The public embed of a Telegram post serves no file when the video is large, when the post is sensitive, or when the post uses a format that the embed does not draw. An instance can read these files with a Telegram user account through [`telegram_api.py`](../backend/app/services/tweet_ingest/telegram_api.py).
+
+- **When it runs:** The chaser reads the embed first. It calls the API only when the embed carries the withheld-media notice.
+- **What it returns:** Every photo and MP4 video of the post and its album, videos first. `MAX_VIDEO_SIZE` applies before the transfer.
+- **What it can read:** Public channels and groups, resolved from the username in the link. The account does not join them. The account's own chats are never read.
+- **Failures:** A throttled API reads as `transient_failure`. On any other failure, the answer of the embed stands.
+- **Configuration:** Set `TELEGRAM_API_ID`, `TELEGRAM_API_HASH` and `TELEGRAM_SESSION` on the `api` and `worker` roles. Leave all three empty to read the embed only. [Self-hosting](self-hosting.md#telegram-account) describes how to create the session.
 
 ### Mirrors and context links
 

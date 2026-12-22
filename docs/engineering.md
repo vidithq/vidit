@@ -37,7 +37,7 @@ flowchart TB
 
 ### Backend layering
 
-Backend dependencies flow strictly upward through a five-layer acyclic DAG: `core` -> `models` -> `schemas` -> `services` -> `routers`. [`backend/tests/test_architecture.py`](../backend/tests/test_architecture.py) enforces structural checks via AST and OpenAPI inspection: Tarjan SCC cycle detection (every SCC has size 1), the unidirectional layer DAG, no `asyncio.run` or `asyncio.to_thread` in `app/`, no `SessionLocal` or `points_cache` in `routers/`, and complete `ErrorCode` plus typed OpenAPI schemas (`EventSnapshotRead`, `MapPointItem`, `ExternalLinksRead`).
+Backend dependencies flow strictly upward through a five-layer acyclic DAG: `core` -> `models` -> `schemas` -> `services` -> `routers`. [`backend/tests/test_architecture.py`](../backend/tests/test_architecture.py) enforces structural checks via AST and OpenAPI inspection: Tarjan SCC cycle detection (every SCC has size 1), the unidirectional layer DAG, no `asyncio.run` or `asyncio.to_thread` in `app/` (except the `asyncio.run` of `tweet_ingest/telegram_api.py`, because the Telegram client library is asynchronous only), no `SessionLocal` or `points_cache` in `routers/`, and complete `ErrorCode` plus typed OpenAPI schemas (`EventSnapshotRead`, `MapPointItem`, `ExternalLinksRead`).
 
 | Layer | Responsibility | Invariant |
 |---|---|---|

@@ -193,6 +193,9 @@ In addition to the shared startup variables, `api` uses the variables below. Obj
 | `MAX_VIDEO_SIZE` | No | `99614720` | Maximum video upload size in bytes (95 MiB). |
 | `MAX_PROOF_IMAGES_PER_EVENT` | No | `10` | Maximum inline proof images per event. |
 | `APPROVAL_REQUEST_DAILY_CAP` | No | `20` | Maximum approval requests per analyst in a trailing 24-hour window. |
+| `TELEGRAM_API_ID` | Optional | Empty | API ID of the [Telegram account](#telegram-account) that reads withheld post media (also read by `worker`). |
+| `TELEGRAM_API_HASH` | Optional | Empty | API hash of the Telegram account (also read by `worker`). |
+| `TELEGRAM_SESSION` | Optional | Empty | Signed-in session of the Telegram account (also read by `worker`). Set all three Telegram variables together or leave all three empty. |
 | `GEOLOCATION_ASSIST_URL` | Optional | Empty | Base URL of an external geolocation assist service. Must be set together with `GEOLOCATION_ASSIST_SECRET`. |
 | `GEOLOCATION_ASSIST_SECRET` | Optional | Empty | Shared secret for geolocation assist requests. Must be set together with `GEOLOCATION_ASSIST_URL`. |
 | `GEOLOCATION_ASSIST_ALLOWED_USERNAMES` | Optional | Empty | Comma-separated case-insensitive usernames allowed to run and view assist runs (empty allows all authenticated users). |
@@ -248,6 +251,19 @@ The frontend reads instance configuration from its runtime environment and injec
 | `NEXT_PUBLIC_BUILD_VERSION` | Build | No | `git describe` or `dev` | Version string shown in the application version badge. |
 | `PORT` | Runtime | No | `3000` | Listen port for the standalone Node.js server (`server.js`). |
 | `HOSTNAME` | Runtime | No | `0.0.0.0` | Bind address for the standalone Node.js server. |
+
+## Telegram account
+
+Without an account, Vidit imports only the files that the public embed of a Telegram post serves. An account adds the files that the embed withholds, such as large videos. [Withheld Telegram media](ingestion.md#withheld-telegram-media) describes what the account reads.
+
+1. Create a Telegram account with a dedicated phone number. Telegram can ban an account that it considers automated, so do not use a personal account.
+2. Open `https://my.telegram.org/apps`, sign in with that number, and create an application to get the API ID and the API hash.
+3. Run `uv run python scripts/create_telegram_session.py` in `backend/`, and answer the prompts.
+4. Set `TELEGRAM_API_ID`, `TELEGRAM_API_HASH` and `TELEGRAM_SESSION` on the `api` and `worker` roles, and restart them.
+
+`TELEGRAM_SESSION` grants full access to the account, so store it as a secret. Create one session per deployment, because Telegram can revoke a session that connects from two IP addresses. If Telegram refuses the session, Vidit logs an error and imports only the files that the embed serves. To restore the account, create a new session.
+
+An import of a large video holds the request open until the download ends. Set the read timeout of the reverse proxy to at least 120 seconds.
 
 ## Deploy with Docker Compose
 
