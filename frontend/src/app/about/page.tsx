@@ -40,8 +40,8 @@ const COMMITMENTS = [
     body: "Vidit will always be free for analysts. No ads, no paywalls, no subscription, no upsell, ever. The people doing the work shouldn't be the ones funding the platform. That is a hard constraint, not a launch promotion.",
   },
   {
-    title: "Attribution we can enforce",
-    body: "Twitter and Telegram can't help you when a media outlet reuses your geolocation without crediting you. Vidit will. We'll formalise the licence terms before open registration and pursue uncredited reuse as a project commitment. As the legal entity hosting the work, the platform can give the community a piece of standing it doesn't get from social media.",
+    title: "Attribution you can point to",
+    body: "Every geolocation you publish carries your name, its date and its sources, on a public page that anyone can link to. When a media outlet reuses your work without crediting you, that page shows who published it and when.",
   },
   {
     title: "Your work, kept safe and verifiable",
@@ -259,10 +259,10 @@ export default function AboutPage() {
           work; the platform is built around that.
         </p>
         <p className="text-sm text-neutral-300 leading-relaxed">
-          We don&apos;t share user data with third parties, we don&apos;t run
-          ads or cross-site trackers, we don&apos;t build user profiles, and
-          we don&apos;t resell data. To delete your account and your
-          submissions, email{" "}
+          We don&apos;t run ads or cross-site trackers, we don&apos;t build
+          user profiles, and we don&apos;t sell data. When you start an Assist
+          run, its media and context go to AI model providers, which can be
+          outside Europe. To delete your account and your submissions, email{" "}
           <a
             href="mailto:contact@vidit.app"
             className={TEXT_LINK}
