@@ -3619,6 +3619,11 @@ export interface components {
              * @default false
              */
             can_cancel: boolean;
+            /**
+             * Clip Ranges
+             * @description Selected clips of the video. Null when the run uses the full video.
+             */
+            clip_ranges?: components["schemas"]["AssistClipRange"][] | null;
             /** Context */
             context?: string | null;
             /**

@@ -53,6 +53,7 @@ from app.schemas.assist import (
     AssistAreaRead,
     AssistCandidateRead,
     AssistCircleArea,
+    AssistClipRange,
     AssistConfigRead,
     AssistDraftCreateRead,
     AssistLocationRead,
@@ -134,7 +135,7 @@ _VALID_STATUSES: frozenset[str] = frozenset(
 _ALLOWED_STEP_METRIC_KEYS: frozenset[str] = frozenset(
     {
         "frames_kept",
-        "shots",
+        "clips",
         "candidates",
         "landmarks_matched",
         "media_kind",
@@ -1188,6 +1189,11 @@ def _to_run_read(db: Session, run: AssistRun, *, viewer: User | None) -> AssistR
         source_posted_at=run.source_posted_at,
         context=run.context,
         search_area=search_area,
+        clip_ranges=(
+            [AssistClipRange.model_validate(r) for r in run.clip_ranges]
+            if run.clip_ranges is not None
+            else None
+        ),
         target_lat=run.target_lat,
         target_lng=run.target_lng,
         result_summary=summary,
@@ -1224,6 +1230,7 @@ def retry_proof(db: Session, *, user: User, run_id: uuid.UUID) -> AssistRunRead:
             "target": {"lat": prev.target_lat, "lng": prev.target_lng}
             if prev.mode == "prove"
             else None,
+            "clip_ranges": prev.clip_ranges,
         }
     )
     return create_run(db, user=user, payload=payload, proof_retry_of=prev.provider_job_id)
@@ -1281,6 +1288,11 @@ def create_run(
     lock_row(db, User, User.id == user.id).first()
     _enforce_quotas(db, user=user, mode=payload.mode, now=now)
 
+    clip_ranges = (
+        [r.model_dump(mode="json") for r in payload.clip_ranges]
+        if payload.clip_ranges is not None
+        else None
+    )
     run_id = uuid.uuid4()
     uploaded_keys: list[str] = []
     thumbnail_key: str | None = None
@@ -1340,6 +1352,7 @@ def create_run(
         search_area=(
             payload.search_area.model_dump(mode="json") if payload.search_area is not None else None
         ),
+        clip_ranges=clip_ranges,
         target_lat=payload.target.lat if payload.target is not None else None,
         target_lng=payload.target.lng if payload.target is not None else None,
         thumbnail_key=thumbnail_key,
@@ -1362,10 +1375,9 @@ def create_run(
         provider_request["search_area"] = payload.search_area.model_dump(mode="json")
     if payload.target is not None:
         provider_request["target"] = payload.target.model_dump(mode="json")
-    if payload.clip_ranges is not None:
-        provider_request["clip_ranges"] = [
-            {"start_s": r.start_s, "end_s": r.end_s} for r in payload.clip_ranges
-        ]
+    # A proof retry reuses the provider's stored ranges, and the provider rejects them if resent.
+    if clip_ranges is not None and not proof_retry_of:
+        provider_request["clip_ranges"] = clip_ranges
 
     try:
         receipt = assist_client.submit_job(provider_request, prepared.osa_zip_bytes)

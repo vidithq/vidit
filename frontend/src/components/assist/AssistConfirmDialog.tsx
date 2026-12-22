@@ -3,11 +3,10 @@
 import { Button } from "@/components/ui/Button";
 import { Dialog } from "@/components/ui/Dialog";
 import { ErrorNotice } from "@/components/ui/ErrorNotice";
-import { type AssistMode } from "@/lib/assist";
+import { formatClip, type AssistMode } from "@/lib/assist";
 import { pluralNoun } from "@/lib/format";
 import { SourceLabel } from "@/components/ui/SourceLabel";
 import { inspect, sourceGroups, type AssistSourceValue } from "./assistMedia";
-import { describeClip } from "./ClipEditor";
 
 function Selection({ source }: { source: AssistSourceValue }) {
   const { video } = inspect(source);
@@ -27,7 +26,9 @@ function Selection({ source }: { source: AssistSourceValue }) {
                   video.ranges[0][0] === 0 &&
                   video.ranges[0][1] === video.duration)
                   ? "Full video"
-                  : video.ranges.map(describeClip).join(" · ")}
+                  : video.ranges
+                      .map(([start_s, end_s]) => formatClip({ start_s, end_s }))
+                      .join(" · ")}
               </div>
             )}
             {photos.length > 0 && (

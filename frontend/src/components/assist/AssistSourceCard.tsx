@@ -27,7 +27,7 @@ import {
   ASSIST_MAX_CLIP_RANGES,
   SOURCE_URL_MAX_LEN,
 } from "@/lib/api-constants";
-import { detectAssistShots, formatShotTimecode, parseViditSourceId } from "@/lib/assist";
+import { detectAssistShots, formatTimecode, parseViditSourceId } from "@/lib/assist";
 import { parseHttp, pluralNoun, safeHostname } from "@/lib/format";
 import { importSourceFile, isImportableLink, uploadSourceFile, type SourceDetail } from "@/lib/sources";
 import { AssistClipPreview } from "./AssistClipPreview";
@@ -412,7 +412,7 @@ export function AssistSourceCard({
     el.pause();
     setCaptured(undefined);
     try {
-      const time = formatShotTimecode(el.currentTime);
+      const time = formatTimecode(el.currentTime);
       const file = await captureFrame(el);
       if (await stage([file], video?.source)) {
         setCaptured("Frame added · " + time);
@@ -602,7 +602,7 @@ export function AssistSourceCard({
       choice={video}
       label={
         <span role="status" className="min-w-0 truncate text-xs text-neutral-400">
-          {captured ?? formatShotTimecode(video.duration) + (videos.length === 1 ? " · " + video.name : "")}
+          {captured ?? formatTimecode(video.duration) + (videos.length === 1 ? " · " + video.name : "")}
         </span>
       }
       onCaptureFrame={!matched && capacity && !busy ? () => void addFrame() : undefined}

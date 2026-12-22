@@ -119,7 +119,7 @@ def format_timecode(seconds: float) -> str:
 
 
 def format_clip_ranges_summary(ranges: Sequence[AssistClipRange]) -> str:
-    """Compact summary of trimmed video ranges for the bot's reply line."""
+    """Compact summary of the clips for the bot's reply line."""
     if not ranges:
         return ""
     if len(ranges) <= 2:

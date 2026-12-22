@@ -38,6 +38,7 @@ class AssistRun(Base):
     title: Mapped[str | None] = mapped_column(String(255))
     context: Mapped[str | None] = mapped_column(Text)
     search_area: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    clip_ranges: Mapped[list[dict[str, Any]] | None] = mapped_column(JSONB)
     target_lat: Mapped[float | None] = mapped_column(Float)
     target_lng: Mapped[float | None] = mapped_column(Float)
     result_summary: Mapped[dict[str, Any] | None] = mapped_column(JSONB)

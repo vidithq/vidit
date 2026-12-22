@@ -15,6 +15,7 @@ import { VideoPlayer } from "@/components/ui/VideoPlayer";
 import {
   ASSIST_MODE_LABELS,
   ASSIST_SOURCE_KIND_LABELS,
+  formatClip,
   type AssistRunRead,
 } from "@/lib/assist";
 import { formatDate, formatDistance } from "@/lib/format";
@@ -26,7 +27,7 @@ const MEDIA_TILE = "overflow-hidden rounded-lg border border-neutral-700";
 
 /**
  * Source card on `/assist/[id]`, displaying only the submitted source media (one tile each),
- * link or Vidit source reference, and source publication date.
+ * link or Vidit source reference, source publication date, and the selected clips of the video.
  */
 export function AssistRunSourceCard({
   run,
@@ -118,6 +119,15 @@ export function AssistRunSourceCard({
 
         {run.source_posted_at && (
           <DetailRow label="Posted" value={formatDate(run.source_posted_at)} />
+        )}
+        {!!run.clip_ranges?.length && (
+          <DetailRow label="Clips" align="start">
+            <ul className="text-right text-sm tabular-nums text-neutral-200">
+              {run.clip_ranges.map((clip) => (
+                <li key={clip.start_s}>{formatClip(clip)}</li>
+              ))}
+            </ul>
+          </DetailRow>
         )}
       </DetailCard>
       {viewing && (

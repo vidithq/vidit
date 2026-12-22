@@ -8,7 +8,7 @@ import { Dialog } from "@/components/ui/Dialog";
 import { RemoveButton } from "@/components/ui/RemoveButton";
 import { FieldError } from "@/components/ui/ErrorNotice";
 import { VideoPlayer } from "@/components/ui/VideoPlayer";
-import { formatShotTimecode, formatShotRangeLabel, type AssistShotRead } from "@/lib/assist";
+import { formatTimecode, formatShotRangeLabel, type AssistShotRead } from "@/lib/assist";
 import { cn } from "@/lib/cn";
 
 import { ClipEditor, INSIDE, type Range } from "./ClipEditor";
@@ -19,7 +19,7 @@ export interface ClipChoice {
 
 function durationLabel(ranges: Range[]) {
   const seconds = ranges.reduce((sum, [a, b]) => sum + b - a, 0);
-  return seconds < 1 ? seconds.toFixed(1) + " s" : formatShotTimecode(seconds);
+  return seconds < 1 ? seconds.toFixed(1) + " s" : formatTimecode(seconds);
 }
 
 function merge(ranges: Range[]) {
@@ -324,7 +324,7 @@ export function AssistClipPreview({
             >
               {shots.map((shot, i) => {
                 const selected = picked.has(shot.index);
-                const time = formatShotTimecode(shot.start_s);
+                const time = formatTimecode(shot.start_s);
                 return (
                   <button
                     key={shot.index}

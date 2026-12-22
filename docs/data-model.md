@@ -536,6 +536,7 @@ erDiagram
         UUID source_id FK "nullable, SET NULL"
         UUID published_event_id FK "nullable, SET NULL"
         JSONB search_area "nullable"
+        JSONB clip_ranges "nullable, start_s and end_s per clip"
         JSONB result_summary "nullable"
         JSONB steps "nullable"
         JSONB metrics "nullable"
