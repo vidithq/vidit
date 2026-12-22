@@ -74,6 +74,9 @@ def _withholds_media(embed_html: str) -> bool:
 def _extract_media(embed_html: str) -> list[ParsedMedia]:
     """The footage the embed serves: the inlined mp4, else the wrapper photo(s).
 
+    The embed names a portrait video twice, once as its blurred backdrop, so
+    repeated URLs count once.
+
     Order matters: an inlined video is real footage and wins; only without one
     does the withheld marker suppress the poster photo. Every URL is re-checked
     with :func:`is_trusted_media_url`, so a tampered embed cannot redirect the
@@ -81,7 +84,7 @@ def _extract_media(embed_html: str) -> list[ParsedMedia]:
     """
     videos = [
         ParsedMedia(kind="video", remote_url=src, origin="quote")
-        for src in (html.unescape(m.group(1)) for m in _VIDEO_RE.finditer(embed_html))
+        for src in dict.fromkeys(html.unescape(m.group(1)) for m in _VIDEO_RE.finditer(embed_html))
         if is_trusted_media_url(src)
     ]
     if videos:

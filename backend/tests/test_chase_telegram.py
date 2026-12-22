@@ -224,6 +224,12 @@ def test_video_preferred_over_poster_photo() -> None:
     assert embed.media[0].remote_url == "https://cdn4.cdn-telegram.org/file/video1.mp4"
 
 
+def test_a_video_named_twice_counts_once() -> None:
+    embed = _fetch(_VIDEO_HTML + _VIDEO_HTML)
+    assert embed is not None
+    assert [m.kind for m in embed.media] == ["video"]
+
+
 def test_telesco_pe_media_is_trusted() -> None:
     embed = _fetch(_TELESCO_HTML)
     assert embed is not None
