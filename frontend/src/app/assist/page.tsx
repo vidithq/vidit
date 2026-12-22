@@ -34,7 +34,6 @@ import {
   assistRunsPath,
   createAssistRun,
   mergePostTextWithContext,
-  parseViditSourceId,
   type AssistRunCreate,
   type AssistRunListItem,
   type AssistRunRead,
@@ -87,14 +86,12 @@ function AssistWorkspace() {
     prefillLat !== null && prefillLng !== null && inBounds(prefillLat, prefillLng)
       ? pairInputs({ lat: prefillLat, lng: prefillLng })
       : null;
-  const prefillSourceId = parseViditSourceId(searchParams.get("source_id") ?? "");
   const prefillNote = (searchParams.get("note") ?? "").trim().slice(0, ASSIST_CONTEXT_MAX_LEN);
   const fromRunId = searchParams.get("from_run")?.trim() || null;
 
   const [source, setSource] = useState<AssistSourceValue>(() =>
-    emptyAssistSource(prefillSourceId ?? searchParams.get("source_url") ?? ""),
+    emptyAssistSource(searchParams.get("source_url") ?? ""),
   );
-  const [autoLookupSourceId, setAutoLookupSourceId] = useState<string | null>(prefillSourceId);
   const [context, setContext] = useState(prefillNote);
   const [shape, setShape] = useState<ZoneShape>(
     searchParams.get("mode") === "prove" ? "point" : "circle",
@@ -124,23 +121,15 @@ function AssistWorkspace() {
         hydratedFromRunRef.current = fromRunId;
         if (prev.context) setContext(prev.context);
 
-        if (prev.source_id) {
-          setSource(emptyAssistSource(prev.source_id));
-          setAutoLookupSourceId(prev.source_id);
-        } else {
-          const kind = prev.source_kind === "upload" ? "upload" : "link";
-          setSource({
-            ...emptyAssistSource(prev.source_url ?? ""),
-            reusedRun: {
-              postedAt: kind === "link" ? (prev.source_posted_at ?? null) : null,
-              runId: prev.id,
-              kind,
-              label: assistRunDisplayTitle(prev),
-              preview: assistRunPreview(prev),
-              mediaCount: prev.source_media?.length ?? 0,
-            },
-          });
-        }
+        setSource({
+          ...emptyAssistSource(prev.source_url ?? ""),
+          reusedRun: {
+            runId: prev.id,
+            label: assistRunDisplayTitle(prev),
+            preview: assistRunPreview(prev),
+            mediaCount: prev.source_media?.length ?? 0,
+          },
+        });
 
         const leadArea = prev.outcome === "area" ? prev.result_summary?.area : null;
         const circle =
@@ -317,7 +306,6 @@ function AssistWorkspace() {
         onBusy={setBusy}
         reviewOpen={confirmOpen}
         onChange={setSource}
-        autoLookupSourceId={autoLookupSourceId}
         onPostTextExtracted={(postText) => {
           setContext((prev) => mergePostTextWithContext(prev, postText, prefillNote));
         }}

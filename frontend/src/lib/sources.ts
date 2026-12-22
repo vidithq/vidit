@@ -790,6 +790,14 @@ export async function uploadSourceFile(file: File): Promise<Upload[]> {
   return apiFetch<Upload[]>("/uploads", { method: "POST", body: fd });
 }
 
+/** `POST /uploads` with `frame_of`: stage an image captured from the staged video `videoId`. */
+export async function uploadVideoFrame(file: File, videoId: string): Promise<Upload[]> {
+  const fd = new FormData();
+  fd.append("file", file);
+  fd.append("frame_of", videoId);
+  return apiFetch<Upload[]>("/uploads", { method: "POST", body: fd });
+}
+
 /** `POST /uploads` with `purpose=proof`: stage one proof image before the event write that
  *  references its `storage_url`. A GIF stages one PNG per frame, in frame order. */
 export async function uploadProofImage(file: File): Promise<Upload[]> {
@@ -830,6 +838,13 @@ export function isImportableLink(url: string): boolean {
   if (TIKTOK_SHORT_HOST_RE.test(host)) return TIKTOK_SHORT_PATH_RE.test(path);
   if (TIKTOK_HOST_RE.test(host)) return TIKTOK_POST_PATH_RE.test(path) || TIKTOK_T_PATH_RE.test(path);
   return false;
+}
+
+/** Matches backend `tweet_ingest/urls.assist_post_url`: the posts an assist run takes files from. */
+export function isAssistLink(url: string): boolean {
+  if (!isImportableLink(url)) return false;
+  const host = new URL(url.trim()).hostname;
+  return X_HOST_RE.test(host) || TELEGRAM_HOST_RE.test(host);
 }
 
 /** `namedPosts` adds the text of the posts the post quotes and links to `post_text`. */

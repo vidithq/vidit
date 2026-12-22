@@ -6,7 +6,9 @@ Offline: every upstream answers through one ``httpx.MockTransport`` handler rout
 from __future__ import annotations
 
 import json
+import uuid
 from collections.abc import Callable, Iterator
+from datetime import datetime
 from types import SimpleNamespace
 
 import httpx
@@ -14,6 +16,7 @@ import pytest
 
 import app.services.tweet_ingest.archive as archive_mod
 from app.config import settings
+from app.models.upload import Upload
 from app.services import uploads as uploads_service
 from tests._fixtures import (
     TINY_JPEG,
@@ -171,13 +174,16 @@ def test_an_x_post_file_is_staged_like_an_upload_and_taken_by_the_event_write(
     ids=["telegram", "telegram-offset", "telegram-undated", "tiktok", "x-index"],
 )
 def test_the_file_at_the_index_is_staged(
-    upstream, author, host, route, url, index, kind, post_media, posted_at
+    db, upstream, author, host, route, url, index, kind, post_media, posted_at
 ):
     upstream.routes[host] = route
     response = _import(author, url, index=index)
     assert response.status_code == 201, response.text
     body = response.json()
     assert (body["kind"], body["post_media"], body["posted_at"]) == (kind, post_media, posted_at)
+    row = db.get(Upload, uuid.UUID(body["id"]))
+    assert row.source_url == url
+    assert row.source_posted_at == (datetime.fromisoformat(posted_at) if posted_at else None)
     assert "pbs.twimg.com" not in upstream.seen
 
 

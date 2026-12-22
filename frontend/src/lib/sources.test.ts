@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { ApiError } from "./api";
 import {
   blankLink,
+  isAssistLink,
   isImportableLink,
   capturePositionInvalid,
   duplicatedDraft,
@@ -542,6 +543,19 @@ describe("isImportableLink", () => {
     ["not a url", false],
   ])("%s is %s", (url, importable) => {
     expect(isImportableLink(url)).toBe(importable);
+  });
+});
+
+describe("isAssistLink", () => {
+  it.each([
+    ["https://twitter.com/someone/status/1790000000000000000?s=20", true],
+    ["https://t.me/somechannel/12345?single", true],
+    ["https://t.me/c/1234567890/42", false],
+    ["https://tiktok.com/@some.one_2/photo/7400000000000000001/", false],
+    ["https://bsky.app/profile/someone.bsky.social/post/3kabc", false],
+    ["https://example.com/article", false],
+  ])("%s is %s", (url, accepted) => {
+    expect(isAssistLink(url)).toBe(accepted);
   });
 });
 

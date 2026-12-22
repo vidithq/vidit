@@ -122,7 +122,7 @@ def test_the_hidden_verdict_withholds_the_run_from_every_reader_but_an_admin(
     headers = login_as(client, regular_user)
     retry = client.post(
         "/api/v1/assist/runs",
-        json={"mode": "geolocate", "source_kind": "link", "retry_from_run_id": str(run.id)},
+        json={"mode": "geolocate", "retry_from_run_id": str(run.id)},
         headers=headers,
     )
     assert retry.status_code == 422

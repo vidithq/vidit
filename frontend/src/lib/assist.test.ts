@@ -21,7 +21,6 @@ import {
   formatTimecode,
   handoffAssistRunToSubmit,
   mergePostTextWithContext,
-  parseViditSourceId,
   type AssistRunCreate,
 } from "./assist";
 import { assistHref, assistRunHref } from "./routes";
@@ -184,26 +183,14 @@ describe("assist display and parsing helpers", () => {
     expect(assistActiveStepIndex("package", "running")).toBe(3);
     expect(assistActiveStepIndex(null, "succeeded")).toBe(4);
   });
-
-  it("extracts Vidit source UUIDs from bare UUIDs and source URLs", () => {
-    const id = "550e8400-e29b-41d4-a716-446655440000";
-    expect(parseViditSourceId(id)).toBe(id);
-    expect(parseViditSourceId(`https://example.org/sources/${id}`)).toBe(id);
-    expect(parseViditSourceId(`/sources/${id}?tab=1`)).toBe(id);
-    expect(parseViditSourceId("not-a-uuid")).toBeNull();
-  });
 });
 
 describe("assist API calls and Submit handoff", () => {
-  it("posts JSON for link/source runs and FormData for OSA runs", async () => {
+  it("posts a run as JSON", async () => {
     apiMocks.apiFetch.mockResolvedValue({ id: "r1" });
     const linkPayload: AssistRunCreate = {
       mode: "geolocate",
-      source_kind: "link",
-      source_url: "https://x.com/a/status/1",
-      source_posted_at: null,
       upload_id: "u1",
-      source_id: null,
       retry_from_run_id: null,
       title: null,
       context: "Near river",
@@ -217,20 +204,6 @@ describe("assist API calls and Submit handoff", () => {
       method: "POST",
       body: JSON.stringify(linkPayload),
     });
-
-    const osaPayload: AssistRunCreate = {
-      ...linkPayload,
-      source_kind: "osa",
-      source_url: null,
-      upload_id: null,
-    };
-    const file = new File(["{}"], "clip.osa.json", { type: "application/json" });
-    await createAssistRun(osaPayload, file);
-
-    const [, init] = apiMocks.apiFetch.mock.calls[1];
-    expect(init.body).toBeInstanceOf(FormData);
-    expect((init.body as FormData).get("request")).toBe(JSON.stringify(osaPayload));
-    expect((init.body as FormData).get("file")).toBe(file);
   });
 
   it("downloads, parses, stages, and stores Submit handoff for a run", async () => {

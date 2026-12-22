@@ -15,13 +15,13 @@ function Selection({ source }: { source: AssistSourceValue }) {
   const { video } = inspect(source);
   return (
     <div className="space-y-2 text-sm">
-      {sourceGroups(source).map(({ link, items }, index) => {
+      {sourceGroups(source).map(({ link, items }) => {
         const film = items.find((item) => item === video);
         const photos = items.filter((item) => item.kind === "image");
         if (!film && !photos.length) return null;
         return (
-          <div className="space-y-1" key={index}>
-            {link && <SourceLabel url={link} variant="link" />}
+          <div className="space-y-1" key={link}>
+            <SourceLabel url={link} variant="link" />
             {film && video && (
               <div className="text-xs tabular-nums text-neutral-300">
                 {video.ranges.length === 0 ||

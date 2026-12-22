@@ -464,27 +464,23 @@ def handle_assist_mention(
     ):
         return AssistMentionResult(shots_source_url=post.source_url)
 
+    source_url = post.source_url
     try:
         upload = uploads_service.stage_source_bytes(
             db,
             uploader=owner,
             data=raw_bytes,
             content_type=content_type,
+            source_url=source_url,
+            source_posted_at=x_status_posted_at(source_url),
         )
     except CodedError as exc:
         return AssistMentionResult(refusal=str(exc))
 
-    source_url = post.source_url
-    title = _source_title(post)
-    posted_at = x_status_posted_at(source_url)
-
     payload = AssistRunCreate(
         mode=command.mode,
-        source_kind="link",
         upload_id=upload.id,
-        source_url=source_url,
-        source_posted_at=posted_at,
-        title=title,
+        title=_source_title(post),
         context=_compose_context(post, command.note, client=ingest_client),
         target=command.target,
         clip_ranges=list(command.clip_ranges) or None,

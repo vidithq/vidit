@@ -15,7 +15,6 @@ from app.models.assist_run import (
     AssistStatus,
 )
 from app.models.event import LAT_MAX, LAT_MIN, LNG_MAX, LNG_MIN, TITLE_MAX_LENGTH
-from app.models.source import SOURCE_URL_MAX_LENGTH
 
 ASSIST_CONTEXT_MAX_LENGTH = 3000
 ASSIST_MAX_CLIP_RANGES = 20
@@ -119,14 +118,7 @@ class AssistClipRange(BaseModel):
 class AssistShotsRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    upload_id: uuid.UUID | None = None
-    source_id: uuid.UUID | None = None
-
-    @model_validator(mode="after")
-    def _exactly_one_target(self) -> Self:
-        if (self.upload_id is None) == (self.source_id is None):
-            raise ValueError("Provide exactly one of upload_id or source_id.")
-        return self
+    upload_id: uuid.UUID
 
 
 class AssistShotRead(BaseModel):
@@ -146,26 +138,20 @@ class AssistRunCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     mode: AssistMode
-    source_kind: AssistSourceKind
-    source_url: str | None = Field(default=None, max_length=SOURCE_URL_MAX_LENGTH)
-    source_posted_at: datetime | None = None
-    upload_id: uuid.UUID | None = None
+    upload_id: uuid.UUID | None = Field(
+        default=None,
+        description="File staged from an X or Telegram post link by `POST /uploads/from-link`.",
+    )
     additional_upload_ids: list[uuid.UUID] = Field(
         default_factory=list,
         max_length=ASSIST_MAX_MEDIA - 1,
         description=(
-            "Staged uploads that show the same place as `upload_id`. A run takes one video at most."
+            "Staged files that show the same place as `upload_id`. A run takes one video at most."
         ),
     )
-    additional_upload_urls: dict[
-        uuid.UUID, Annotated[str, Field(min_length=1, max_length=SOURCE_URL_MAX_LENGTH)]
-    ] = Field(
-        default_factory=dict,
-        max_length=ASSIST_MAX_MEDIA - 1,
-        description="Source URL by additional upload ID. Other files use source_url.",
+    retry_from_run_id: uuid.UUID | None = Field(
+        default=None, description="Previous run whose media the new run reuses."
     )
-    source_id: uuid.UUID | None = None
-    retry_from_run_id: uuid.UUID | None = None
     title: str | None = Field(default=None, max_length=TITLE_MAX_LENGTH)
     context: str | None = Field(default=None, max_length=ASSIST_CONTEXT_MAX_LENGTH)
     search_area: AssistSearchArea | None = None
@@ -187,6 +173,14 @@ class AssistRunCreate(BaseModel):
                 raise ValueError("clip_ranges must be ordered and non-overlapping")
             prev_end = item.end_s
         return ranges
+
+    @model_validator(mode="after")
+    def _one_media_input(self) -> Self:
+        if (self.upload_id is None) == (self.retry_from_run_id is None):
+            raise ValueError("Provide exactly one of upload_id or retry_from_run_id.")
+        if self.additional_upload_ids and self.upload_id is None:
+            raise ValueError("additional_upload_ids requires upload_id.")
+        return self
 
 
 class AssistRunAuthorRead(BaseModel):

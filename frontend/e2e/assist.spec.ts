@@ -76,7 +76,7 @@ test.describe("assist", () => {
     });
 
     await page.goto("/assist");
-    await page.getByLabel("Post or Vidit source link").fill("https://x.com/user/status/123456");
+    await page.getByLabel("X or Telegram post link").fill("https://x.com/user/status/123456");
     await page.getByRole("button", { name: "Import" }).click();
 
     await expect(page.getByRole("button", { name: /Shot 1, 0:00 -> 0:04/ })).toBeVisible();
