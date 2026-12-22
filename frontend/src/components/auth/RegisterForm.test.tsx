@@ -7,7 +7,13 @@ vi.mock("@/lib/users", async (importOriginal) => ({
   register: (body: unknown) => register(body),
 }));
 
+vi.mock("@/hooks/useApiResource", () => import("@/test/apiResourceStub"));
+
+import { useApiResource } from "@/test/apiResourceStub";
 import RegisterForm from "./RegisterForm";
+
+const terms = (data: { version: string; html: string } | null) =>
+  useApiResource.mockReturnValue({ data, error: null, loading: false, refetch: vi.fn() });
 
 function fill() {
   fireEvent.change(screen.getByLabelText("Username"), { target: { value: "ana" } });
@@ -17,6 +23,8 @@ function fill() {
 
 describe("RegisterForm", () => {
   beforeEach(() => {
+    register.mockClear();
+    terms(null);
     register.mockResolvedValue({ status: "pending_confirmation", email: "ana@example.test" });
   });
 
@@ -33,7 +41,26 @@ describe("RegisterForm", () => {
         email: "ana@example.test",
         password: "validpass123",
         invite_code: "code",
+        terms_version: null,
       }),
+    );
+  });
+
+  it("asks to accept the Terms of Service, unticked, and sends the version read", async () => {
+    terms({ version: "1.0", html: "" });
+    render(<RegisterForm onSuccess={vi.fn()} initialInviteCode="code" />);
+    fill();
+    const box = screen.getByRole("checkbox", { name: /accept the Terms of Service/ });
+    expect(box).not.toBeChecked();
+
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    expect(screen.getByText(/^Fill in the required fields/)).toHaveTextContent("Terms of Service");
+    expect(register).not.toHaveBeenCalled();
+
+    fireEvent.click(box);
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    await waitFor(() =>
+      expect(register).toHaveBeenCalledWith(expect.objectContaining({ terms_version: "1.0" })),
     );
   });
 

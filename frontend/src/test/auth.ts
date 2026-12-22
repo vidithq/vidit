@@ -15,6 +15,7 @@ export const userRow = (overrides: Partial<User> = {}): User => ({
   created_at: "2026-01-01T00:00:00Z",
   is_admin: false,
   x_handle: null,
+  needs_terms_acceptance: false,
   ...overrides,
 });
 

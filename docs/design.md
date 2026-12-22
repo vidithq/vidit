@@ -269,7 +269,7 @@ Each UI job has one primitive. Use it everywhere; lint fails on raw HTML control
 | `<IconTile>` | Tile with icon, note, and preview | `IconTile.tsx` |
 | `<OutboundLink>`, `AppLink` | Leave the site | `OutboundLink.tsx` |
 | `<SourceLabel>` | Source URL as its host | `SourceLabel.tsx` |
-| `<LegalLinks>` | Legal notice and privacy links | `LegalLinks.tsx` |
+| `<LegalLinks>` | Legal notice, terms and privacy links | `LegalLinks.tsx` |
 | `<Avatar>` | User picture | `Avatar.tsx` |
 | `<AvatarStack>` | Overlapping pictures | `AvatarStack.tsx` |
 | `<AuthorByline>` | Author line | `AuthorByline.tsx` |

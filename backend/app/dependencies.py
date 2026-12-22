@@ -11,7 +11,7 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from app.database import SessionLocal
-from app.errors import CodedError, NotAuthenticatedError
+from app.errors import CodedError, NotAuthenticatedError, TermsNotAcceptedError
 from app.models.user import User
 from app.services import api_tokens
 from app.services.auth_cookies import SESSION_COOKIE, TOKEN_USER_ID_ATTR, extract_bearer_token
@@ -82,6 +82,21 @@ API_TOKEN_ALLOWED_ROUTES: frozenset[tuple[str, str]] = frozenset(
         ("GET", "/api/v1/search/authors"),
     }
 )
+
+
+# State-changing routes open to an account that has not accepted the Terms of Service in force:
+# accept them, secure the account, and quiet its notifications.
+TERMS_EXEMPT_ROUTES: frozenset[tuple[str, str]] = frozenset(
+    {
+        ("POST", "/api/v1/terms/acceptance"),
+        ("POST", "/api/v1/auth/change-password"),
+        ("DELETE", "/api/v1/auth/tokens/{token_id}"),
+        ("PATCH", "/api/v1/users/me/preferences"),
+        ("POST", "/api/v1/notifications/read"),
+        ("DELETE", "/api/v1/notifications/{notification_id}"),
+    }
+)
+_SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 
 
 class LockTimeoutError(CodedError):
@@ -173,11 +188,20 @@ def _resolve_bearer_user(request: Request, db: Session, raw: str) -> User:
     return _token_user(db, raw)
 
 
-def get_current_user(
+def _route_key(request: Request) -> tuple[str, str]:
+    return request.method.upper(), getattr(request.scope.get("route"), "path", "")
+
+
+def _require_terms(user: User) -> None:
+    if user.needs_terms_acceptance:
+        raise TermsNotAcceptedError("Accept the Terms of Service on the site to keep contributing.")
+
+
+def _authenticate(
     request: Request,
-    db: DB,
-    session_cookie: str | None = Cookie(default=None, alias=SESSION_COOKIE),
-    bearer: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+    db: Session,
+    session_cookie: str | None,
+    bearer: HTTPAuthorizationCredentials | None,
 ) -> User:
     # ``CSRFMiddleware`` refuses a request that carries both, so at most one is set here.
     if bearer is not None:
@@ -208,6 +232,19 @@ def get_current_user(
     return user
 
 
+def get_current_user(
+    request: Request,
+    db: DB,
+    session_cookie: str | None = Cookie(default=None, alias=SESSION_COOKIE),
+    bearer: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+) -> User:
+    user = _authenticate(request, db, session_cookie, bearer)
+    key = _route_key(request)
+    if key[0] not in _SAFE_METHODS and key not in TERMS_EXEMPT_ROUTES:
+        _require_terms(user)
+    return user
+
+
 def get_current_user_optional(
     request: Request,
     db: DB,
@@ -221,7 +258,7 @@ def get_current_user_optional(
     if bearer is not None:
         return _resolve_bearer_user(request, db, bearer.credentials)
     try:
-        return get_current_user(request, db, session_cookie, None)
+        return _authenticate(request, db, session_cookie, None)
     except (NotAuthenticatedError, InvalidSessionError):
         return None
 
@@ -249,15 +286,14 @@ def enforce_api_token_allowlist(request: Request) -> None:
     token management routes return 403 ``token_cannot_manage_tokens``, any
     other route outside :data:`API_TOKEN_ALLOWED_ROUTES` returns 403
     ``token_not_allowed``, and allowlisted routes authenticate the token right
-    away so a bad token returns 401 ``invalid_token`` even on public reads.
+    away so a bad token returns 401 ``invalid_token`` even on public reads. A token whose
+    account has not accepted the Terms of Service in force reads only ``GET /auth/me``.
     """
     credentials = extract_bearer_token(request.headers.get("Authorization"))
     if credentials is None:
         return
 
-    route = request.scope.get("route")
-    path = getattr(route, "path", "")
-    key = (request.method.upper(), path)
+    key = _route_key(request)
 
     if key in API_TOKEN_MANAGEMENT_ROUTES:
         raise TokenCannotManageTokensError("Manage API tokens from a signed-in session.")
@@ -267,6 +303,8 @@ def enforce_api_token_allowlist(request: Request) -> None:
     with SessionLocal() as db:
         user = _token_user(db, credentials)
         setattr(request.state, TOKEN_USER_ID_ATTR, user.id)
+        if key != ("GET", "/api/v1/auth/me"):
+            _require_terms(user)
 
 
 def require_admin(current_user: CurrentUser) -> User:

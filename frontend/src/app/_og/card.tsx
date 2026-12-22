@@ -187,7 +187,7 @@ export function OgDefaultBody() {
         }}
       >
         The open source platform where OSINT and GEOINT analysts publish,
-        archive, and share geolocated events from armed conflicts.
+        archive, and share geolocated events from conflicts.
       </div>
     </div>
   );

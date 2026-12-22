@@ -153,8 +153,8 @@ export default function BotGuidePage() {
         </h2>
         <p className={BODY}>
           When Assist shows in your sidebar, the bot starts a run on the footage
-          of a post, yours or anyone&apos;s. It publishes nothing: you review
-          the run on Vidit.
+          of a post, yours or anyone&apos;s. The run is public as soon as it
+          starts. Nothing is published as a geolocation until you review it.
         </p>
         <ul className={LIST}>
           <li>
@@ -221,7 +221,7 @@ export default function BotGuidePage() {
             </MockPost>
             <div className="pl-6">
               <MockPost {...MOCK_BOT} replyingTo={MOCK_ANALYST.handle}>
-                {"✅ Geolocation run started (0:12 -> 0:24, 0:40 -> 0:52)\n"}
+                {"✅ Public geolocation run started (0:12 -> 0:24, 0:40 -> 0:52)\n"}
                 <MockPostLink>…/assist/3f2a9c1e</MockPostLink>
               </MockPost>
             </div>
@@ -259,7 +259,7 @@ export default function BotGuidePage() {
         </p>
         <div className="sm:max-w-md">
           <MockPost {...MOCK_BOT} replyingTo={MOCK_ANALYST.handle}>
-            {"✅ Geolocation run started\n"}
+            {"✅ Public geolocation run started\n"}
             <MockPostLink>…/assist/3f2a9c1e</MockPostLink>
           </MockPost>
         </div>
@@ -282,7 +282,8 @@ export default function BotGuidePage() {
           </li>
           <li>
             <span className={TERM}>Nothing saved:</span> nothing was
-            imported. The next line names why, and the link opens this guide.
+            imported. The next line names why, such as Terms of Service you
+            have not accepted yet, and the link opens this guide.
           </li>
           <li>
             <span className={TERM}>
@@ -292,10 +293,10 @@ export default function BotGuidePage() {
           </li>
           <li>
             <span className={TERM}>
-              Geolocation run started, Proof run started:
+              Public geolocation run started, Public proof run started:
             </span>{" "}
-            the run is on Vidit, at the link. When you gave timestamps, the
-            status line lists the clips.
+            the run is on Vidit, at the link, and everyone can read it. When
+            you gave timestamps, the status line lists the clips.
           </li>
           <li>
             <span className={TERM}>Several shots detected:</span> no timestamps

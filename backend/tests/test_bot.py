@@ -743,6 +743,16 @@ def test_deactivated_linked_owner_records_no_account(db, linked_owner):
     assert posted == []
 
 
+def test_a_linked_owner_who_has_not_accepted_the_terms_is_told_to(db, linked_owner, terms_file):
+    fetched: list[str] = []
+    outcome, _, posted = _run(db, [TAGGED_ID], fetched=fetched)
+
+    assert outcome.created_event_count == 0
+    assert _ledger(db, TAGGED_ID).outcome == "no_detection"
+    (payload,) = posted
+    assert REFUSAL_MESSAGES["terms_not_accepted"] in payload["text"]
+
+
 def test_compose_no_account_reply_names_the_contact_and_stays_in_the_cap():
     first, warning, footer = compose_no_account_reply(mention_id="123456789").splitlines()
     assert first == "❌ No Vidit account linked to this handle"

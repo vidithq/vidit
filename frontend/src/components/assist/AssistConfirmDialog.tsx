@@ -1,11 +1,14 @@
 "use client";
 
+import Link from "next/link";
+
 import { Button } from "@/components/ui/Button";
 import { Dialog } from "@/components/ui/Dialog";
 import { ErrorNotice } from "@/components/ui/ErrorNotice";
 import { formatClip, type AssistMode } from "@/lib/assist";
 import { pluralNoun } from "@/lib/format";
 import { SourceLabel } from "@/components/ui/SourceLabel";
+import { TEXT_LINK } from "@/components/ui/styles";
 import { inspect, sourceGroups, type AssistSourceValue } from "./assistMedia";
 
 function Selection({ source }: { source: AssistSourceValue }) {
@@ -52,8 +55,8 @@ function Selection({ source }: { source: AssistSourceValue }) {
 }
 
 /**
- * Confirmation modal before starting a public geolocation or proof run. States visibility,
- * verification guidance, and daily quota usage in three structured rows.
+ * Confirmation modal before starting a public geolocation or proof run. States visibility, the
+ * analyst's responsibility, verification guidance, and daily quota usage in structured rows.
  */
 export function AssistConfirmDialog({
   source,
@@ -87,6 +90,16 @@ export function AssistConfirmDialog({
         <div className="space-y-1 px-3.5 py-2.5">
           <p className="text-xs font-medium text-neutral-200">Public on Vidit</p>
           <p className="text-xs text-neutral-400">{visibilityCopy}</p>
+        </div>
+        <div className="space-y-1 px-3.5 py-2.5">
+          <p className="text-xs font-medium text-neutral-200">Your responsibility</p>
+          <p className="text-xs text-neutral-400">
+            Send only footage that the{" "}
+            <Link href="/terms" target="_blank" className={TEXT_LINK}>
+              Terms of Service
+            </Link>{" "}
+            accept. Never use Assist to locate a private person or to prepare an attack.
+          </p>
         </div>
         <div className="space-y-1 px-3.5 py-2.5">
           <p className="text-xs font-medium text-neutral-200">Automated analysis</p>

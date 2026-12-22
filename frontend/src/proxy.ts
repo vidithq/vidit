@@ -30,6 +30,8 @@ const PUBLIC_PREFIXES = [
   "/legal",
   // Privacy policy, read before signing up as often as after.
   "/privacy",
+  // Terms of Service, read and accepted at sign-up.
+  "/terms",
   "/methodology",
   "/map",
   // A case reads anonymously on its owner's public profile, like the events it holds.

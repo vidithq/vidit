@@ -42,6 +42,7 @@ from app.services.row_locks import claim_retryable_job
 from app.services.tweet_ingest import (
     POST_UNREADABLE,
     REFUSAL_MESSAGES,
+    TERMS_NOT_ACCEPTED,
     WARNING_MESSAGES,
     ParsedMedia,
     TweetNotAccessible,
@@ -326,7 +327,7 @@ def compose_assist_reply(
     clip_ranges: Sequence[AssistClipRange] = (),
 ) -> str:
     """Single in-thread reply when an assist run starts from an X mention."""
-    label = "Geolocation run started" if mode == "geolocate" else "Proof run started"
+    label = "Public geolocation run started" if mode == "geolocate" else "Public proof run started"
     summary = format_clip_ranges_summary(clip_ranges)
     head = f"✅ {label} ({summary})" if summary else f"✅ {label}"
     return _within_reply_cap(f"{head}\n{app_url(f'/assist/{run_id}')}")
@@ -442,6 +443,8 @@ def _process_mention(
     x_write_client: httpx.Client | None,
     reply_allowed: bool,
 ) -> tuple[BotMentionOutcome, int, str | None, str | None]:
+    if owner is not None and owner.needs_terms_acceptance:
+        return "no_detection", 0, None, TERMS_NOT_ACCEPTED
     assist_cmd = parse_assist_command(
         mention.text, settings.x_bot_handle
     ) or implicit_geolocate_command(mention, bot_user_id=settings.x_bot_user_id)

@@ -114,6 +114,8 @@ erDiagram
         TEXT bio "nullable, profile blurb"
         TEXT avatar_url "nullable"
         JSONB external_links "default {}, linktree-style"
+        VARCHAR terms_version "nullable, latest accepted Terms of Service"
+        TIMESTAMPTZ terms_accepted_at "nullable"
         BOOLEAN is_invite_minting_enabled "admin switch over sponsored invites"
         TIMESTAMPTZ created_at
     }
@@ -122,7 +124,7 @@ erDiagram
         UUID id PK
         UUID actor_id FK "nullable, the acting account"
         TEXT action
-        JSONB target "nullable, NULL for an action on one's own account"
+        JSONB target "nullable, NULL for most actions on one's own account"
         TIMESTAMPTZ created_at
     }
 
@@ -167,6 +169,8 @@ erDiagram
         UUID invite_code_id FK
         TEXT token_hash UK
         TIMESTAMPTZ expires_at
+        VARCHAR terms_version "nullable, copied to the account at confirmation"
+        TIMESTAMPTZ terms_accepted_at "nullable"
         TIMESTAMPTZ created_at
     }
 

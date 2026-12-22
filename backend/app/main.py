@@ -37,6 +37,7 @@ from app.routers import (
     social,
     sources,
     tags,
+    terms,
     uploads,
     users,
     webhooks,
@@ -330,6 +331,7 @@ app.include_router(sites.router, prefix="/api/v1/sites", tags=["sites"])
 app.include_router(social.router, prefix="/api/v1", tags=["social"])
 app.include_router(sources.router, prefix="/api/v1/sources", tags=["sources"])
 app.include_router(tags.router, prefix="/api/v1/tags", tags=["tags"])
+app.include_router(terms.router, prefix="/api/v1/terms", tags=["terms"])
 app.include_router(uploads.router, prefix="/api/v1/uploads", tags=["uploads"])
 app.include_router(users.router, prefix="/api/v1/users", tags=["users"])
 app.include_router(webhooks.router, prefix="/api/v1/webhooks", tags=["webhooks"])

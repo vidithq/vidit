@@ -5,6 +5,7 @@ from typing import Annotated, Literal
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints
 from pydantic_core import PydanticCustomError
 
+from app.core.terms import VERSION_MAX_LENGTH
 from app.models.api_token import LABEL_MAX_LENGTH
 from app.schemas import NormalizedEmail, Username
 
@@ -43,6 +44,8 @@ class RegisterRequest(BaseModel):
     email: NormalizedEmail
     password: NewPassword
     invite_code: str = Field(min_length=1, max_length=64)
+    # The Terms of Service version the person accepted; required on an instance with terms.
+    terms_version: str | None = Field(default=None, max_length=VERSION_MAX_LENGTH)
 
 
 class RegisterResponse(BaseModel):

@@ -5,6 +5,7 @@ import { Providers } from "./providers";
 import Sidebar from "@/components/Sidebar";
 import BetaBanner from "@/components/BetaBanner";
 import SessionEndedNotice from "@/components/SessionEndedNotice";
+import TermsDialog from "@/components/terms/TermsDialog";
 import { readServerRuntimeConfig, serializeRuntimeConfig } from "@/lib/runtimeConfig";
 
 export const dynamic = "force-dynamic";
@@ -65,6 +66,7 @@ export default function RootLayout({
           <Sidebar />
           <BetaBanner />
           <SessionEndedNotice />
+          <TermsDialog />
           {children}
         </Providers>
       </body>

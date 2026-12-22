@@ -43,6 +43,7 @@ COORDS_MISSING = "coords_missing"
 COORDS_INVALID = "coords_invalid"
 POST_UNREADABLE: Final = "post_unreadable"
 THREAD_TRUNCATED = "thread_truncated"
+TERMS_NOT_ACCEPTED = "terms_not_accepted"
 
 # The first three are raised by the engine, the last five by ``detection.persist_detections``.
 SOURCE_AMBIGUOUS = "source_ambiguous"
@@ -72,6 +73,7 @@ REFUSAL_MESSAGES: dict[str, str] = {
     COORDS_INVALID: "The coordinate is out of range (latitude ±90, longitude ±180)",
     POST_UNREADABLE: "Post not readable (age-restricted, withheld or gone)",
     THREAD_TRUNCATED: "Could not read the whole thread. Try again from the coordinate post",
+    TERMS_NOT_ACCEPTED: "Sign in to Vidit and accept the Terms of Service, then tag again",
 }
 
 

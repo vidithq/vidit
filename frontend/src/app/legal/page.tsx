@@ -10,7 +10,7 @@ import { getLegalHosts } from "@/lib/legalHosts";
 import { staticPageMetadata } from "../_og/metadata";
 
 // Public legal notice (see `PUBLIC_PREFIXES` in `proxy.ts`). The publisher is non-professional under LCEN article
-// 6-III-2, so only the hosting providers are named, plus a contact address; the maintainer's identity is held by the hosts.
+// 1-1, II, so only the hosting providers are named, plus a contact address; the maintainer's identity is held by the hosts.
 
 const TITLE = "Legal notice";
 const DESCRIPTION =
@@ -35,7 +35,7 @@ export default function LegalPage() {
           <SectionEyebrow title="Site publisher" margin="none" />
           <p className={PARAGRAPH}>
             Vidit is published on a non-professional basis by a private
-            individual. In accordance with article 6-III-2 of French law
+            individual. In accordance with article 1-1, II of French law
             no. 2004-575 of 21 June 2004 on confidence in the digital economy
             (LCEN), the publisher has chosen not to make their identity public.
             The publisher&apos;s identifying details are held by the hosting
@@ -51,8 +51,8 @@ export default function LegalPage() {
           <SectionEyebrow title="Hosting providers" margin="none" />
           {hosts.length === 0 ? (
             <p className={PARAGRAPH}>
-              Hosting provider details are configured by the instance operator
-              via NEXT_PUBLIC_LEGAL_HOSTS.
+              The operator of this instance has not listed its hosting
+              providers. Write to the contact address below to ask for them.
             </p>
           ) : (
             hosts.map((host, index) => (
@@ -77,15 +77,25 @@ export default function LegalPage() {
         <Card as="section">
           <SectionEyebrow title="Contact and reports" margin="none" />
           <p className={PARAGRAPH}>
-            Any request, notice of illegal content or intellectual property
-            complaint can be sent to{" "}
+            Single point of contact for users and for the authorities, under
+            articles 11 and 12 of Regulation (EU) 2022/2065 (Digital Services
+            Act):{" "}
             <a href={`mailto:${CONTACT_EMAIL}`} className={TEXT_LINK}>
               {CONTACT_EMAIL}
             </a>
-            . Every published content item can also be reported from its own
+            . Write in English or French.
+          </p>
+          <p className={PARAGRAPH}>
+            Send any request, notice of illegal content or intellectual property
+            complaint to the same address. Every published content item can also be reported from its own
             page, without an account, using the red &quot;Report&quot; button.
             Reports are reviewed by an administrator, who can remove the
             content from public view.
+          </p>
+          <p className={PARAGRAPH}>
+            Anyone named or identifiable in a publication has a right of reply.
+            Send the request to the contact address, or to the hosting provider
+            of the site, which forwards it to the publisher.
           </p>
         </Card>
 
@@ -93,8 +103,13 @@ export default function LegalPage() {
           <SectionEyebrow title="Content and liability" margin="none" />
           <p className={PARAGRAPH}>
             The geolocations, media and analyses published on Vidit are
-            submitted by their authors, who remain responsible for them. Each
-            publication shows its author and its original source. The publisher
+            submitted by their authors, who remain responsible for them and for
+            the Assist runs they start. The{" "}
+            <Link href="/terms" className={TEXT_LINK}>
+              Terms of Service
+            </Link>{" "}
+            set the rules they accept. Each publication shows its author and
+            its original source. The publisher
             acts promptly to remove manifestly illegal content notified under
             the conditions set by law.
           </p>

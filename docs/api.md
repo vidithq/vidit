@@ -89,6 +89,15 @@ Protected endpoints accept either a browser session cookie or a personal API tok
 - **Admin access:** Routes under `/api/v1/admin` layer `require_admin` over `get_current_user` and return `403` to non-admin accounts.
 - **Password and username rules:** New passwords must contain at least 8 characters and at most 72 UTF-8 bytes (the bcrypt input cap); sign-in never rejects a password for length. Registered usernames hold 1 to 50 characters from `[A-Za-z0-9_-]`.
 
+### Terms of Service
+
+An instance publishes Terms of Service with `TERMS_FILE` ([`self-hosting.md`](self-hosting.md#terms-of-service)). `GET /terms` returns the version in force and its HTML, or `null` on an instance without terms.
+
+- **Registration:** `POST /auth/register` requires `terms_version` equal to the version in force, and returns `409 terms_outdated` otherwise. The confirmed account keeps the date of the registration request as its acceptance date.
+- **Existing accounts:** `needs_terms_acceptance` on `GET /auth/me` is true until the account accepts the version in force with `POST /terms/acceptance`.
+- **Gate:** Until then, every state-changing request that requires a session returns `403 terms_not_accepted`, except the routes in `TERMS_EXEMPT_ROUTES` ([`dependencies.py`](../backend/app/dependencies.py)). An API token of the account reads only `GET /auth/me`. The bots save nothing and reply with the reason.
+- **Record:** `users` holds the latest accepted version and its date. `audit_log` holds one `terms_accepted` row per accepted version.
+
 ### API tokens
 
 An API client authenticates with a personal API token in `Authorization: Bearer vdt_...` without a CSRF header. Mint and manage tokens from a signed-in session via `/auth/tokens`, and verify a token with `GET /auth/me`.
@@ -105,6 +114,7 @@ An API client authenticates with a personal API token in `Authorization: Bearer 
 | 401 | `invalid_token` | Token is malformed, unknown, or revoked, or its account is not live |
 | 403 | `token_cannot_manage_tokens` | Bearer request to `POST /auth/tokens`, `GET /auth/tokens`, or `DELETE /auth/tokens/{id}` |
 | 403 | `token_not_allowed` | Bearer request to any other route outside the allowlist |
+| 403 | `terms_not_accepted` | The token's account has not accepted the [Terms of Service](#terms-of-service) in force |
 
 #### Allowed endpoints
 

@@ -60,6 +60,11 @@ class NotAuthorizedError(CodedError):
     status_code = 403
 
 
+class TermsNotAcceptedError(CodedError):
+    code = "terms_not_accepted"
+    status_code = 403
+
+
 class VersionNotFoundError(CodedError):
     code = "version_not_found"
     status_code = 404
