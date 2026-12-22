@@ -27,6 +27,9 @@ class Upload(Base):
     original_sha256: Mapped[str | None] = mapped_column(String(64))
     mime: Mapped[str | None] = mapped_column(String(100))
     original_filename: Mapped[str | None] = mapped_column(Text)
+    # The post the file was imported from, null for a picked file.
+    source_url: Mapped[str | None] = mapped_column(Text)
+    source_posted_at: Mapped[datetime | None]
     created_at: Mapped[CreatedAt]
     expires_at: Mapped[datetime]
 

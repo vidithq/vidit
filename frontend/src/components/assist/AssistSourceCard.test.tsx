@@ -3,28 +3,21 @@ import { useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { AssistShotsRead } from "@/lib/assist";
-import type { SourceDetail } from "@/lib/sources";
 import { AssistSourceCard } from "./AssistSourceCard";
 import { asset, assistInput, inspect, emptyAssistSource, type AssistSourceValue } from "./assistMedia";
 
 const apiMocks = vi.hoisted(() => ({
-  apiFetch: vi.fn(),
   importSourceFile: vi.fn(),
-  uploadSourceFile: vi.fn(),
+  uploadVideoFrame: vi.fn(),
   detectAssistShots: vi.fn(),
 }));
-
-vi.mock("@/lib/api", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/lib/api")>();
-  return { ...actual, apiFetch: apiMocks.apiFetch };
-});
 
 vi.mock("@/lib/sources", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/sources")>();
   return {
     ...actual,
     importSourceFile: apiMocks.importSourceFile,
-    uploadSourceFile: apiMocks.uploadSourceFile,
+    uploadVideoFrame: apiMocks.uploadVideoFrame,
   };
 });
 
@@ -36,7 +29,8 @@ vi.mock("@/lib/assist", async (importOriginal) => {
   };
 });
 
-const LINK_LABEL = "Post or Vidit source link";
+const LINK_LABEL = "X or Telegram post link";
+const POST = "https://x.com/user/status/1";
 
 function initialSourceValue(overrides?: Partial<AssistSourceValue>): AssistSourceValue {
   return { ...emptyAssistSource(), ...overrides };
@@ -106,9 +100,8 @@ function stagedUpload(id: string, kind: "image" | "video", post: ("image" | "vid
 }
 
 beforeEach(() => {
-  apiMocks.apiFetch.mockReset();
   apiMocks.importSourceFile.mockReset();
-  apiMocks.uploadSourceFile.mockReset();
+  apiMocks.uploadVideoFrame.mockReset();
   apiMocks.detectAssistShots.mockReset();
 });
 
@@ -171,16 +164,14 @@ describe("AssistSourceCard shot selection", () => {
     click("Select all");
     expect(screen.getByText("3/3")).toBeInTheDocument();
     expect(assistInput(latest.current!)).toMatchObject({
-      source_kind: "link",
+      upload_id: "upload-vid-1",
       clip_ranges: null,
-      source_posted_at: "2026-12-01T10:00:00Z",
     });
   });
 
   it("edits a missed cut and submits precise disjoint ranges on the original timeline", async () => {
     const initial = initialSourceValue({
-      link: "https://example.org/post",
-      items: [asset(stagedUpload("vid", "video"))],
+      items: [asset(stagedUpload("vid", "video"), POST)],
     });
     let last = initial;
     apiMocks.detectAssistShots.mockResolvedValue({ duration_s: 12, shots: [] });
@@ -260,7 +251,7 @@ describe("AssistSourceCard shot selection", () => {
         resolveShots = resolve;
       }),
     );
-    const initial = initialSourceValue({ items: [asset(stagedUpload("vid", "video"))] });
+    const initial = initialSourceValue({ items: [asset(stagedUpload("vid", "video"), POST)] });
     const latest = { current: initial };
     render(
       <Harness
@@ -336,69 +327,6 @@ describe("AssistSourceCard shot selection", () => {
     expect(apiMocks.importSourceFile).toHaveBeenLastCalledWith("https://x.com/user/status/888", 0, true);
     expect(apiMocks.detectAssistShots).not.toHaveBeenCalled();
   });
-
-  it("detects shots when looking up an existing Vidit video source", async () => {
-    const srcId = "550e8400-e29b-41d4-a716-446655440000";
-    const sourceDetail = {
-      id: srcId,
-      title: "Bridge drone footage",
-      links: [
-        {
-          url: "https://x.com/user/status/777",
-          posted_at: null,
-          posted_at_precision: "instant",
-          archived: null,
-        },
-      ],
-      media: {
-        id: "m1",
-        role: "source",
-        kind: "video",
-        storage_url: "https://media.example/src.mp4",
-        original_filename: "src.mp4",
-        sha256: "d".repeat(64),
-      },
-      tags: [],
-      role: null,
-      capture_device: "drone",
-      captured_at: null,
-      capture_position: null,
-      is_graphic: false,
-      warnings: [],
-      version_no: 1,
-      is_draft: false,
-      head_id: null,
-      current_version_no: null,
-      owner: { id: "u1", username: "analyst", avatar_url: null },
-      citing_events: [],
-    } as unknown as SourceDetail;
-
-    apiMocks.apiFetch.mockResolvedValue(sourceDetail);
-    apiMocks.detectAssistShots.mockResolvedValue(THREE_SHOTS);
-
-    const latest: { current: AssistSourceValue | null } = { current: null };
-    render(
-      <Harness
-        onValue={(v) => {
-          latest.current = v;
-        }}
-      />,
-    );
-    fireEvent.change(screen.getByLabelText(LINK_LABEL), {
-      target: { value: srcId },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Look up" }));
-
-    await waitFor(() => {
-      expect(apiMocks.detectAssistShots).toHaveBeenCalledWith(
-        { source_id: srcId },
-        expect.objectContaining({ signal: expect.any(AbortSignal) }),
-      );
-    });
-    expect(await screen.findByRole("button", { name: "Shot 2, 0:04 -> 0:09" })).toBeInTheDocument();
-    expect(assistInput(latest.current!).source_kind).toBe("source");
-    expect(screen.queryByLabelText(/Choose a photo or video/)).not.toBeInTheDocument();
-  });
 });
 
 describe("AssistSourceCard several media", () => {
@@ -439,106 +367,85 @@ describe("AssistSourceCard several media", () => {
   });
 });
 
-const first = "https://example.org/post";
-const second = "https://example.net/post";
 function typeLink(value: string) {
-  fireEvent.change(screen.getByLabelText("Post or Vidit source link"), { target: { value } });
-}
-
-function upload(...names: string[]) {
-  const files = names.map((name) => new File(["image"], name, { type: "image/jpeg" }));
-  fireEvent.change(screen.getByLabelText("Media files"), { target: { files } });
+  fireEvent.change(screen.getByLabelText(LINK_LABEL), { target: { value } });
 }
 
 function click(name: string) {
   fireEvent.click(screen.getByRole("button", { name }));
 }
 
-describe("Upload files", () => {
+describe("Post links", () => {
+  const telegram = "https://t.me/channel/42";
   let latest: AssistSourceValue;
-  beforeEach(() => {
-    const scroll = HTMLElement.prototype.scrollIntoView;
-    HTMLElement.prototype.scrollIntoView = vi.fn();
-    apiMocks.uploadSourceFile.mockImplementation(async (file: File) => [
-      stagedUpload(file.name.split(".")[0], file.type.startsWith("video") ? "video" : "image"),
-    ]);
+
+  function renderCard(initial = initialSourceValue()) {
+    latest = initial;
     render(
       <Harness
+        initial={initial}
         onValue={(next) => {
           latest = next;
         }}
       />,
     );
+  }
+
+  beforeEach(() => {
+    const scroll = HTMLElement.prototype.scrollIntoView;
+    HTMLElement.prototype.scrollIntoView = vi.fn();
     return () => {
       HTMLElement.prototype.scrollIntoView = scroll;
     };
   });
-  it("keeps the upload block when a link is entered and attaches a batch to it", async () => {
-    const picker = screen.getByRole("button", { name: "Upload files" });
-    typeLink(first);
-    expect(screen.getByRole("button", { name: "Upload files" })).toBe(picker);
-    upload("a.jpg", "b.jpg");
-    expect(screen.getByLabelText("Source link")).toHaveValue(first);
-    click("Add 2 files");
-    expect(await screen.findByRole("link", { name: "example.org" })).toHaveAttribute("href", first);
-    click("Remove a.jpg");
-    expect(screen.getByText("1 photo")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
-    expect(assistInput(latest)).toMatchObject({ source_kind: "upload", upload_id: "b", source_url: first });
-  });
 
-  it("preselects the typed source in Add media, whether it exists or is new", async () => {
-    typeLink(first);
-    upload("a.jpg");
-    click("Add file");
-    await screen.findByText("1 photo");
-    click("Add media");
-    const picker = screen.getByRole("button", { name: "Upload files" });
-    typeLink(second);
-    expect(screen.getByRole("button", { name: "Upload files" })).toBe(picker);
-    upload("b.jpg");
-    expect(screen.getByRole("button", { name: "New source" })).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByLabelText("Source link")).toHaveValue(second);
-    click("Add file");
-    const group = await screen.findByRole("region", { name: "Source 2" });
-    click("Add media");
-    typeLink(second);
-    upload("c.jpg");
-    expect(screen.getByLabelText("Choose source")).toHaveValue(second);
-    click("Add file");
-    expect(await within(group).findByText("2 photos")).toBeInTheDocument();
-    expect(screen.getAllByRole("link")).toHaveLength(2);
-    expect(assistInput(latest)).toMatchObject({
-      source_url: first,
-      additional_upload_urls: { b: second, c: second },
-    });
-  });
-
-  it("retains a failed post URL for a direct upload", async () => {
-    const url = "https://x.com/user/status/123";
-    apiMocks.importSourceFile.mockRejectedValue(new Error("Post unavailable"));
-    typeLink(url);
+  it.each([
+    "https://example.org/clip.mp4",
+    "https://www.tiktok.com/@user/video/7400000000000000001",
+    "https://bsky.app/profile/a.bsky.social/post/3k",
+    "https://vidit.example/sources/550e8400-e29b-41d4-a716-446655440000",
+    "https://t.me/c/123/4",
+  ])("refuses %s", (link) => {
+    renderCard();
+    expect(screen.queryByLabelText("Media files")).toBeNull();
+    typeLink(link);
     click("Import");
-    await screen.findByRole("alert");
-    upload("crop.jpg");
-    expect(screen.getByLabelText("Source link")).toHaveValue(url);
-    click("Add file");
-    await screen.findByText("1 photo");
-    expect(assistInput(latest)).toMatchObject({ source_kind: "upload", source_url: url });
+    expect(screen.getByRole("alert")).toHaveTextContent("X post or a public Telegram post");
+    expect(apiMocks.importSourceFile).not.toHaveBeenCalled();
   });
 
-  it("lets a file arrive before its source link", async () => {
-    upload("a.jpg");
-    click("Add file");
+  it("groups the files of several posts and removes a post with its files", async () => {
+    apiMocks.importSourceFile.mockImplementation(async (url: string) =>
+      stagedUpload(url === telegram ? "b" : "a", "image", ["image"]),
+    );
+    renderCard();
+    typeLink(POST);
+    click("Import");
     await screen.findByText("1 photo");
-    click("Add source link");
-    fireEvent.change(screen.getByLabelText("Source link"), { target: { value: "bad" } });
-    click("Save link");
-    expect(screen.getByRole("alert")).toHaveTextContent("Enter a valid");
-    fireEvent.change(screen.getByLabelText("Source link"), { target: { value: first } });
-    click("Save link");
-    expect(screen.getByRole("link", { name: "example.org" })).toHaveAttribute("href", first);
-    expect(screen.getByText("1 photo")).toBeInTheDocument();
-    expect(apiMocks.importSourceFile).not.toHaveBeenCalled();
+
+    click("Add post");
+    typeLink(POST);
+    click("Import");
+    expect(screen.getByRole("alert")).toHaveTextContent("already in use");
+    typeLink(telegram);
+    click("Import");
+    const group = await screen.findByRole("region", { name: "Source 2" });
+    expect(within(group).getByRole("link")).toHaveAttribute("href", telegram);
+    expect(assistInput(latest)).toMatchObject({ upload_id: "a", additional_upload_ids: ["b"] });
+
+    click("Remove source 1");
+    expect(assistInput(latest)).toMatchObject({ upload_id: "b", additional_upload_ids: [] });
+    click("Remove source 1");
+    expect(screen.getByLabelText(LINK_LABEL)).toHaveValue("");
+    expect(inspect(latest).missing).toBe("Source media");
+  });
+
+  it("keeps the link when the import fails", async () => {
+    apiMocks.importSourceFile.mockRejectedValue(new Error("The post serves no file."));
+    renderCard();
+    typeLink(telegram);
+    click("Import");
+    expect(await screen.findByRole("alert")).toHaveTextContent("The post serves no file.");
+    expect(screen.getByLabelText(LINK_LABEL)).toHaveValue(telegram);
   });
 });

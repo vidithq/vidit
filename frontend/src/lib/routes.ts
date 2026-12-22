@@ -46,7 +46,6 @@ export interface AssistPrefillParams {
   lng?: number;
   radiusM?: number;
   sourceUrl?: string | null;
-  sourceId?: string | null;
   fromRun?: string | null;
 }
 
@@ -61,7 +60,6 @@ export function assistHref(params?: AssistPrefillParams): string {
     qs.set("radius_m", String(Math.round(params.radiusM)));
   }
   if (params.sourceUrl) qs.set("source_url", params.sourceUrl);
-  if (params.sourceId) qs.set("source_id", params.sourceId);
   if (params.fromRun) qs.set("from_run", params.fromRun);
   const query = qs.toString();
   return query ? `/assist?${query}` : "/assist";

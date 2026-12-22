@@ -447,7 +447,7 @@ export interface paths {
         put?: never;
         /**
          * Create Assist Run
-         * @description Submit a geolocation assist run from a staged link upload, OSA file, or Vidit source.
+         * @description Submit a geolocation assist run on files imported from X or Telegram post links.
          */
         post: operations["create_assist_run_api_v1_assist_runs_post"];
         delete?: never;
@@ -551,7 +551,7 @@ export interface paths {
         put?: never;
         /**
          * Detect Assist Shots
-         * @description Detect shots in a staged video upload or Vidit source via the assist provider.
+         * @description Detect shots in a video imported from an X or Telegram post link.
          */
         post: operations["detect_assist_shots_api_v1_assist_shots_post"];
         delete?: never;
@@ -2255,7 +2255,8 @@ export interface paths {
          *
          *     ``purpose="source"`` (default) stages a source file referenced by ``id`` in ``sources``.
          *     ``purpose="proof"`` stages an image referenced by ``storage_url`` in an event's ``proof``
-         *     HTML, with no derivatives.
+         *     HTML, with no derivatives. ``frame_of`` names the staged video that a source image is a
+         *     frame of.
          */
         post: operations["create_upload_api_v1_uploads_post"];
         delete?: never;
@@ -3514,16 +3515,9 @@ export interface components {
         AssistRunCreate: {
             /**
              * Additional Upload Ids
-             * @description Staged uploads that show the same place as `upload_id`. A run takes one video at most.
+             * @description Staged files that show the same place as `upload_id`. A run takes one video at most.
              */
             additional_upload_ids?: string[];
-            /**
-             * Additional Upload Urls
-             * @description Source URL by additional upload ID. Other files use source_url.
-             */
-            additional_upload_urls?: {
-                [key: string]: string;
-            };
             /**
              * Clip Ranges
              * @default null
@@ -3541,6 +3535,7 @@ export interface components {
             mode: "geolocate" | "prove";
             /**
              * Retry From Run Id
+             * @description Previous run whose media the new run reuses.
              * @default null
              */
             retry_from_run_id: string | null;
@@ -3549,26 +3544,6 @@ export interface components {
              * @default null
              */
             search_area: (components["schemas"]["AssistCircleArea"] | components["schemas"]["AssistPolygonArea"]) | null;
-            /**
-             * Source Id
-             * @default null
-             */
-            source_id: string | null;
-            /**
-             * Source Kind
-             * @enum {string}
-             */
-            source_kind: "link" | "upload" | "osa" | "source";
-            /**
-             * Source Posted At
-             * @default null
-             */
-            source_posted_at: string | null;
-            /**
-             * Source Url
-             * @default null
-             */
-            source_url: string | null;
             /** @default null */
             target: components["schemas"]["AssistTarget"] | null;
             /**
@@ -3578,6 +3553,7 @@ export interface components {
             title: string | null;
             /**
              * Upload Id
+             * @description File staged from an X or Telegram post link by `POST /uploads/from-link`.
              * @default null
              */
             upload_id: string | null;
@@ -3768,10 +3744,11 @@ export interface components {
         };
         /** AssistShotsRequest */
         AssistShotsRequest: {
-            /** Source Id */
-            source_id?: string | null;
-            /** Upload Id */
-            upload_id?: string | null;
+            /**
+             * Upload Id
+             * Format: uuid
+             */
+            upload_id: string;
         };
         /** AssistStepRead */
         AssistStepRead: {
@@ -3834,6 +3811,8 @@ export interface components {
         Body_create_upload_api_v1_uploads_post: {
             /** File */
             file: string;
+            /** Frame Of */
+            frame_of?: string | null;
             /**
              * Purpose
              * @default source
@@ -8038,15 +8017,6 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["AssistRunCreate"];
-                "multipart/form-data": {
-                    /**
-                     * Format: binary
-                     * @description OSA 0.5.0 .osa.zip archive or .osa.json document.
-                     */
-                    file?: string;
-                    /** @description JSON-encoded AssistRunCreate payload. */
-                    request: string;
-                };
             };
         };
         responses: {

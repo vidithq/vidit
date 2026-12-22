@@ -53,6 +53,7 @@ from .resolve import (
 )
 from .stitch import stitch
 from .urls import (
+    assist_post_url,
     is_bluesky_post_url,
     is_importable_link,
     is_trusted_media_url,
@@ -94,6 +95,7 @@ __all__ = [
     "acquire_from_post",
     "acquire_thread",
     "archive_media_fetcher",
+    "assist_post_url",
     "chase_post",
     "chase_thread",
     "clean_proof_text",

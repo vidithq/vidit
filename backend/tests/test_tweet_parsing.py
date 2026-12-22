@@ -27,6 +27,7 @@ from app.services.tweet_ingest import (
 )
 from app.services.tweet_ingest.extract import scan_coords
 from app.services.tweet_ingest.urls import (
+    assist_post_url,
     canonical_tweet_url,
     is_importable_link,
     x_status_handle,
@@ -624,3 +625,17 @@ def test_cache_ttl_evicts_expired_on_get(monkeypatch):
 
     _t.sleep(0.05)
     assert cache.get("a") is None
+
+
+@pytest.mark.parametrize(
+    ("url", "expected"),
+    [
+        ("https://twitter.com/user/status/123?s=20", "https://x.com/user/status/123"),
+        ("https://www.t.me/channel/42?single", "https://t.me/channel/42"),
+        ("https://www.tiktok.com/@user/video/7400000000000000001", None),
+        ("https://bsky.app/profile/vidit.example/post/3kxyz", None),
+        ("https://example.com/clip.mp4", None),
+    ],
+)
+def test_assist_post_url_names_x_and_telegram_posts_only(url: str, expected: str | None) -> None:
+    assert assist_post_url(url) == expected

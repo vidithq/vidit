@@ -29,7 +29,7 @@ type AssistPolygonArea = components["schemas"]["AssistPolygonArea"];
 export type AssistSearchArea = AssistCircleArea | AssistPolygonArea;
 
 export type AssistMode = AssistRunCreate["mode"];
-export type AssistSourceKind = AssistRunCreate["source_kind"];
+export type AssistSourceKind = AssistRunRead["source_kind"];
 export type AssistStatus = AssistRunRead["status"];
 export type AssistOutcome = NonNullable<AssistRunRead["outcome"]>;
 
@@ -258,18 +258,6 @@ export function assistActiveStepIndex(
   return 1;
 }
 
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const SOURCE_PATH_RE = /\/sources\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:\/|$|\?|#)/i;
-
-/** Parse a bare Vidit source UUID or a `/sources/<uuid>` URL into the source UUID. */
-export function parseViditSourceId(input: string): string | null {
-  const trimmed = input.trim();
-  if (!trimmed) return null;
-  if (UUID_RE.test(trimmed)) return trimmed.toLowerCase();
-  const match = SOURCE_PATH_RE.exec(trimmed);
-  return match ? match[1].toLowerCase() : null;
-}
-
 const ASSIST_ERROR_MESSAGES: Partial<Record<ErrorCode, string>> = {
   assist_quota_exceeded: "You have reached your daily limit for this mode. Quota resets at 00:00 UTC.",
   assist_not_configured: "Geolocation assist is not enabled on this instance.",
@@ -302,19 +290,7 @@ export function detectAssistShots(
 
 export function createAssistRun(
   payload: AssistRunCreate,
-  osaFile?: File | null,
 ): Promise<AssistRunRead> {
-  if (payload.source_kind === "osa" || osaFile) {
-    const form = new FormData();
-    form.append("request", JSON.stringify(payload));
-    if (osaFile) {
-      form.append("file", osaFile);
-    }
-    return apiFetch<AssistRunRead>(assistRunsPath(), {
-      method: "POST",
-      body: form,
-    });
-  }
   return apiFetch<AssistRunRead>(assistRunsPath(), {
     method: "POST",
     body: JSON.stringify(payload),

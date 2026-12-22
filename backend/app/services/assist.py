@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import io
-import ipaddress
 import json
 import logging
 import math
@@ -16,7 +15,6 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlparse
 
 import osa
 from botocore.exceptions import ClientError
@@ -25,7 +23,6 @@ from sqlalchemy.orm import Session, joinedload
 
 from app.config import settings
 from app.core.constants import ALLOWED_IMAGE_TYPES
-from app.core.urls import safe_link_href
 from app.errors import (
     AssistAccessDeniedError,
     AssistInvalidInputError,
@@ -39,6 +36,7 @@ from app.errors import (
 from app.models.assist_run import (
     AssistMode,
     AssistRun,
+    AssistSourceKind,
     AssistSourceMediaKind,
     AssistStatus,
 )
@@ -71,7 +69,7 @@ from app.schemas.assist import (
     AssistShotsRequest,
     AssistStepRead,
 )
-from app.schemas.osa import OSA_MIME_PATTERN, OSA_SHA256_PATTERN, OSA_URL_PATTERN
+from app.schemas.osa import OSA_MIME_PATTERN, OSA_SHA256_PATTERN
 from app.services import assist_client
 from app.services import cases as cases_service
 from app.services import osa as osa_service
@@ -94,7 +92,6 @@ from app.services.evidence_processing import (
 from app.services.osa.errors import (
     InvalidOsaArchiveError,
     InvalidOsaDocumentError,
-    SourceNotExportableError,
 )
 from app.services.osa.export import (
     OSA_DOCUMENT_SCHEMA,
@@ -103,7 +100,6 @@ from app.services.osa.export import (
     format_instant,
 )
 from app.services.osa.package import (
-    MAX_OSA_JSON_BYTES,
     MediaStreamError,
     OsaArchiveTooLargeError,
     ParsedOsaInput,
@@ -122,6 +118,7 @@ from app.services.storage import (
     sweep_keys,
     upload_bytes_with_optional_strip,
 )
+from app.services.tweet_ingest import assist_post_url
 
 logger = logging.getLogger(__name__)
 
@@ -164,6 +161,7 @@ class _PreparedMedia:
 @dataclass(frozen=True)
 class _PreparedAssistInput:
     osa_zip_bytes: bytes
+    source_kind: AssistSourceKind
     source_url: str | None
     source_posted_at: datetime | None
     source_id: uuid.UUID | None
@@ -310,7 +308,6 @@ _INTERNAL_TELEMETRY_RE = re.compile(
     r"^\s*\d+\s+tool\s+call\(s\)\s*$)",
     re.IGNORECASE,
 )
-_BLOCKED_HOST_SUFFIXES = (".localhost", ".local", ".internal")
 _PROOF_TEXT_MAX_LEN = 2000
 _SUMMARY_TEXT_MAX_LEN = 1500
 
@@ -397,69 +394,10 @@ def _strip_trace_from_result_zip(raw_zip: bytes) -> bytes:
     return buf_out.getvalue()
 
 
-def _neutralize_osa_zip_for_provider(raw_zip: bytes) -> bytes:
-    """Replace user-chosen filenames and sanitize titles inside an input .osa.zip before sending."""
-    buf_in = io.BytesIO(raw_zip)
-    buf_out = io.BytesIO()
-    with (
-        zipfile.ZipFile(buf_in, "r") as zin,
-        zipfile.ZipFile(buf_out, "w", compression=zipfile.ZIP_DEFLATED) as zout,
-    ):
-        for info in zin.infolist():
-            data = zin.read(info.filename)
-            if info.filename == "document.osa.json":
-                doc = json.loads(data.decode("utf-8"))
-                if isinstance(doc, dict):
-                    for src in doc.get("sources") or ():
-                        if not isinstance(src, dict):
-                            continue
-                        if isinstance(src.get("title"), str):
-                            clean_title = _clean_context_text(src["title"])
-                            if clean_title:
-                                src["title"] = clean_title[:255]
-                            else:
-                                src.pop("title", None)
-                        media = src.get("media")
-                        if isinstance(media, dict):
-                            mime = media.get("mime") if isinstance(media.get("mime"), str) else None
-                            fallback = "video" if (mime or "").startswith("video/") else "image"
-                            media["filename"] = _neutral_media_filename(mime, fallback)
-                data = json.dumps(doc, ensure_ascii=False).encode("utf-8")
-            zout.writestr(info, data)
-    return buf_out.getvalue()
-
-
 def _normalize_utc(value: datetime | None) -> datetime | None:
     if value is None:
         return None
     return value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
-
-
-def _validate_optional_url(value: str | None) -> str | None:
-    if value is None:
-        return None
-    cleaned = value.strip()
-    if not cleaned:
-        return None
-    if _CONTROL_AND_BIDI_RE.search(cleaned) or any(ch.isspace() for ch in cleaned):
-        raise AssistInvalidInputError("source_url contains invalid characters.")
-    if not OSA_URL_PATTERN.fullmatch(cleaned) or safe_link_href(cleaned) is None:
-        raise AssistInvalidInputError("source_url must be a valid http or https URL.")
-    parsed = urlparse(cleaned)
-    if parsed.username is not None or parsed.password is not None:
-        raise AssistInvalidInputError("source_url must not include embedded credentials.")
-    host = (parsed.hostname or "").strip().lower().rstrip(".")
-    if not host or host == "localhost" or host.endswith(_BLOCKED_HOST_SUFFIXES):
-        raise AssistInvalidInputError("source_url must point to a public host.")
-    try:
-        ip = ipaddress.ip_address(host)
-    except ValueError:
-        if "." not in host:
-            raise AssistInvalidInputError("source_url must point to a public host.") from None
-    else:
-        if not ip.is_global:
-            raise AssistInvalidInputError("source_url must point to a public host.")
-    return cleaned
 
 
 def _make_thumb_jpeg(data: bytes, content_type: str | None) -> bytes | None:
@@ -512,34 +450,18 @@ def _build_zip_bytes(
 
 
 def _prepare_retry_input(
-    db: Session,
-    *,
-    user: User,
-    payload: AssistRunCreate,
-    reuse_archive: bool = False,
+    db: Session, *, user: User, run_id: uuid.UUID, title: str | None
 ) -> _PreparedAssistInput:
-    if payload.retry_from_run_id is None:
-        raise AssistInvalidInputError("retry_from_run_id is required.")
-    prev = (
-        db.query(AssistRun)
-        .filter(AssistRun.id == payload.retry_from_run_id, *visible_runs(user))
-        .first()
-    )
+    prev = db.query(AssistRun).filter(AssistRun.id == run_id, *visible_runs(user)).first()
     if prev is None or prev.user_id != user.id:
         raise AssistInvalidInputError("Previous assist run not found.")
 
-    if prev.source_id is not None and reuse_archive:
+    if prev.source_id is not None:
         source = db.get(Source, prev.source_id)
         if source is None or not cases_service.source_visible_to(
             db, source, user, allow_removed_for_owner=True
         ):
             raise AssistInvalidInputError("Source not found or not accessible.")
-    if prev.source_id is not None and not reuse_archive:
-        return _prepare_source_input(
-            db,
-            user=user,
-            payload=payload.model_copy(update={"source_id": prev.source_id}),
-        )
 
     osa_zip_bytes: bytes | None = None
     for key in (
@@ -556,14 +478,8 @@ def _prepare_retry_input(
             continue
     if osa_zip_bytes is None:
         raise AssistInvalidInputError(
-            "Previous run media is no longer available; fetch the link or upload the file again."
+            "Previous run media is no longer available; import the link again."
         )
-
-    source_url = _validate_optional_url(payload.source_url) or prev.source_url
-    if payload.source_kind == "upload" and source_url is None:
-        raise AssistInvalidInputError("source_url is required when uploading media directly.")
-    source_posted_at = _normalize_utc(payload.source_posted_at) or prev.source_posted_at
-    title = _clean_optional_text(payload.title, max_len=255) or prev.title
 
     thumb_bytes: bytes | None = None
     if prev.thumbnail_key:
@@ -593,63 +509,59 @@ def _prepare_retry_input(
 
     return _PreparedAssistInput(
         osa_zip_bytes=osa_zip_bytes,
-        source_url=source_url,
-        source_posted_at=source_posted_at,
+        source_kind=prev.source_kind,
+        source_url=prev.source_url,
+        source_posted_at=prev.source_posted_at,
         source_id=prev.source_id,
-        title=title,
+        title=_clean_optional_text(title, max_len=255) or prev.title,
         thumbnail_bytes=thumb_bytes,
         is_video=is_video,
         source_media=source_media,
     )
 
 
-def _prepare_upload_input(
-    db: Session,
-    *,
-    user: User,
-    payload: AssistRunCreate,
-    now: datetime,
-) -> _PreparedAssistInput:
-    if payload.upload_id is None:
-        raise AssistInvalidInputError(
-            f"upload_id is required when source_kind is '{payload.source_kind}'."
-        )
-    cleaned_url = _validate_optional_url(payload.source_url)
-    if payload.source_kind == "upload" and cleaned_url is None:
-        raise AssistInvalidInputError("source_url is required when uploading media directly.")
-    cleaned_title = _clean_optional_text(payload.title, max_len=255)
-    posted_at = _normalize_utc(payload.source_posted_at)
+def _staged_link_file(
+    uploads: Mapping[uuid.UUID, Upload], upload_id: uuid.UUID
+) -> tuple[Upload, str]:
+    """The caller's staged file and the canonical URL of the X or Telegram post it comes from."""
+    upload = uploads.get(upload_id)
+    if upload is None:
+        raise AssistInvalidInputError("Staged upload not found.")
+    if upload.expires_at <= datetime.now(UTC):
+        raise AssistInvalidInputError("Staged upload has expired; import the link again.")
+    post_url = assist_post_url(upload.source_url) if upload.source_url else None
+    if post_url is None:
+        raise AssistInvalidInputError("Assist takes files imported from X or Telegram post links.")
+    return upload, post_url
 
-    upload_ids = list(dict.fromkeys([payload.upload_id, *payload.additional_upload_ids]))
-    urls = {}
-    for key, raw in payload.additional_upload_urls.items():
-        url = _validate_optional_url(raw)
-        if key not in upload_ids[1:] or url is None:
-            raise AssistInvalidInputError(
-                "Each additional upload URL must name an additional file."
-            )
-        urls[key] = url
-    uploads = {
+
+def _staged_uploads(
+    db: Session, *, user: User, upload_ids: list[uuid.UUID]
+) -> dict[uuid.UUID, Upload]:
+    return {
         upload.id: upload
-        for upload in db.query(Upload)
-        .filter(
+        for upload in db.query(Upload).filter(
             Upload.id.in_(upload_ids),
             Upload.uploader_id == user.id,
             Upload.purpose == "source",
         )
-        .all()
     }
+
+
+def _prepare_link_input(
+    db: Session, *, user: User, upload_ids: list[uuid.UUID], title: str | None, now: datetime
+) -> _PreparedAssistInput:
+    cleaned_title = _clean_optional_text(title, max_len=255)
+    engine_title = _clean_context_text(cleaned_title)
+    uploads = _staged_uploads(db, user=user, upload_ids=upload_ids)
+    first, run_url = _staged_link_file(uploads, upload_ids[0])
 
     source_entries: list[dict[str, Any]] = []
     media_streams: dict[str, tuple[Callable[[], Iterator[bytes]], str]] = {}
     source_media: list[_PreparedMedia] = []
     thumb_bytes: bytes | None = None
-    for index, upload_id in enumerate(upload_ids):
-        upload = uploads.get(upload_id)
-        if upload is None:
-            raise AssistInvalidInputError("Staged upload not found.")
-        if upload.expires_at <= now:
-            raise AssistInvalidInputError("Staged upload has expired; upload the file again.")
+    for index, upload_id in enumerate(dict.fromkeys(upload_ids)):
+        upload, post_url = _staged_link_file(uploads, upload_id)
 
         mime = upload.mime or content_type_of_key(upload.storage_key)
         if not mime or not OSA_MIME_PATTERN.fullmatch(mime):
@@ -669,15 +581,16 @@ def _prepare_upload_input(
         # Use a neutral MIME-derived filename so attacker-chosen filenames never enter the engine prompt.
         media_entry["filename"] = _neutral_media_filename(mime, upload.kind)
 
-        source_entry: dict[str, Any] = {"id": str(uuid.uuid4()), "media": media_entry}
-        source_url = urls.get(upload_id, cleaned_url)
-        if source_url is not None:
-            link_entry: dict[str, Any] = {"url": source_url}
-            if source_url == cleaned_url and posted_at is not None:
-                link_entry["posted_at"] = format_instant(posted_at)
-            source_entry["links"] = [link_entry]
-        if cleaned_title is not None:
-            source_entry["title"] = cleaned_title
+        link_entry: dict[str, Any] = {"url": post_url}
+        if upload.source_posted_at is not None:
+            link_entry["posted_at"] = format_instant(upload.source_posted_at)
+        source_entry: dict[str, Any] = {
+            "id": str(uuid.uuid4()),
+            "media": media_entry,
+            "links": [link_entry],
+        }
+        if engine_title is not None:
+            source_entry["title"] = engine_title
         source_entries.append(source_entry)
         media_streams[sha256] = (_stream_storage_key(upload.storage_key), mime)
 
@@ -687,7 +600,7 @@ def _prepare_upload_input(
                 mime=mime,
                 storage_key=upload.storage_key,
                 source_index=len(source_entries) - 1,
-                source_url=urls.get(upload_id),
+                source_url=post_url if post_url != run_url else None,
             )
         )
         if index == 0 and upload.kind == "image":
@@ -709,8 +622,9 @@ def _prepare_upload_input(
 
     return _PreparedAssistInput(
         osa_zip_bytes=_build_zip_bytes(document, media_streams),
-        source_url=cleaned_url,
-        source_posted_at=posted_at,
+        source_kind="link",
+        source_url=run_url,
+        source_posted_at=first.source_posted_at,
         source_id=None,
         title=cleaned_title,
         thumbnail_bytes=thumb_bytes,
@@ -780,158 +694,6 @@ def _extract_osa_thumbnail(document: Mapping[str, Any], files: Mapping[str, byte
         if isinstance(sha, str) and sha in files and isinstance(mime, str):
             return _make_thumb_jpeg(files[sha], mime)
     return None
-
-
-def _prepare_osa_input(
-    *,
-    payload: AssistRunCreate,
-    osa_raw_bytes: bytes | None,
-    osa_filename: str | None,
-    osa_content_type: str | None,
-) -> _PreparedAssistInput:
-    if not osa_raw_bytes:
-        raise AssistInvalidInputError("An OSA archive or JSON document file is required.")
-
-    is_zip = osa_service.is_zip_payload(
-        osa_raw_bytes, filename=osa_filename, content_type=osa_content_type
-    )
-    try:
-        if is_zip:
-            parsed = osa_service.read_osa_zip_bytes(osa_raw_bytes)
-        else:
-            if len(osa_raw_bytes) > MAX_OSA_JSON_BYTES:
-                raise OsaArchiveTooLargeError(
-                    f"OSA JSON document exceeds the {MAX_OSA_JSON_BYTES} byte limit"
-                )
-            parsed = osa_service.read_osa_json_bytes(osa_raw_bytes)
-    except (InvalidOsaDocumentError, InvalidOsaArchiveError) as exc:
-        raise AssistInvalidInputError(str(exc)) from exc
-
-    sources = parsed.document.get("sources") or []
-    if not sources:
-        raise AssistInvalidInputError("OSA document must contain at least one source.")
-
-    has_bundled_media = False
-    for src in sources:
-        if not isinstance(src, Mapping):
-            continue
-        media = src.get("media")
-        if not isinstance(media, Mapping):
-            continue
-        sha = media.get("sha256")
-        if isinstance(sha, str) and sha in parsed.files:
-            has_bundled_media = True
-            break
-    if not has_bundled_media:
-        raise AssistInvalidInputError(
-            "OSA archive must include at least one bundled source photo or video."
-        )
-
-    osa_zip_bytes = _neutralize_osa_zip_for_provider(
-        osa_raw_bytes if is_zip else _build_zip_bytes(parsed.document, {})
-    )
-
-    title = _clean_optional_text(payload.title, max_len=255)
-    if title is None:
-        events = parsed.document.get("events") or []
-        if events and isinstance(events[0], Mapping) and isinstance(events[0].get("title"), str):
-            title = _clean_optional_text(events[0]["title"], max_len=255)
-    if (
-        title is None
-        and isinstance(sources[0], Mapping)
-        and isinstance(sources[0].get("title"), str)
-    ):
-        title = _clean_optional_text(sources[0]["title"], max_len=255)
-
-    source_url = _validate_optional_url(payload.source_url)
-    source_posted_at = _normalize_utc(payload.source_posted_at)
-    if isinstance(sources[0], Mapping):
-        links = sources[0].get("links") or []
-        if links and isinstance(links[0], Mapping):
-            if source_url is None and isinstance(links[0].get("url"), str):
-                source_url = links[0]["url"].strip() or None
-            if source_posted_at is None and isinstance(links[0].get("posted_at"), str):
-                try:
-                    raw_pa = links[0]["posted_at"].strip().replace("Z", "+00:00")
-                    source_posted_at = _normalize_utc(datetime.fromisoformat(raw_pa))
-                except ValueError:
-                    pass
-
-    thumb_bytes = _extract_osa_thumbnail(parsed.document, parsed.files)
-    source_media = _extract_osa_source_media(parsed.document, parsed.files)
-    _check_media_limits([media.kind for media in source_media])
-    return _PreparedAssistInput(
-        osa_zip_bytes=osa_zip_bytes,
-        source_url=source_url,
-        source_posted_at=source_posted_at,
-        source_id=None,
-        title=title,
-        thumbnail_bytes=thumb_bytes,
-        is_video=_osa_document_has_video(parsed.document, parsed.files),
-        source_media=source_media,
-    )
-
-
-def _prepare_source_input(
-    db: Session,
-    *,
-    user: User,
-    payload: AssistRunCreate,
-) -> _PreparedAssistInput:
-    if payload.source_id is None:
-        raise AssistInvalidInputError("source_id is required when source_kind is 'source'.")
-    try:
-        export_payload = osa_service.export_source_osa(
-            db, source_id=payload.source_id, viewer=user, fmt="zip"
-        )
-    except SourceNotExportableError as exc:
-        raise AssistInvalidInputError(str(exc)) from exc
-    if export_payload is None or export_payload.chunks is None:
-        raise AssistInvalidInputError("Source not found or not accessible.")
-
-    try:
-        osa_zip_bytes = _neutralize_osa_zip_for_provider(b"".join(export_payload.chunks))
-    except MediaStreamError as exc:
-        raise AssistInvalidInputError(str(exc)) from exc
-    finally:
-        export_payload.chunks.close()
-
-    source = (
-        db.query(Source)
-        .options(joinedload(Source.media), joinedload(Source.links))
-        .filter(Source.id == payload.source_id)
-        .first()
-    )
-    title = _clean_optional_text(payload.title, max_len=255)
-    if title is None and source is not None:
-        title = _clean_optional_text(source.title, max_len=255)
-
-    source_url = _validate_optional_url(payload.source_url)
-    source_posted_at = _normalize_utc(payload.source_posted_at)
-    if source is not None and source.links:
-        if source_url is None:
-            source_url = source.links[0].url
-        if source_posted_at is None and source.links[0].posted_at is not None:
-            source_posted_at = _normalize_utc(source.links[0].posted_at)
-
-    thumb_bytes: bytes | None = None
-    if source is not None and source.media is not None and source.media.kind == "image":
-        key = get_storage().key_from_url(source.media.storage_url)
-        if key is not None:
-            mime = source.media.mime or content_type_of_key(key)
-            thumb_bytes = _read_existing_thumb_or_build(key, mime)
-
-    return _PreparedAssistInput(
-        osa_zip_bytes=osa_zip_bytes,
-        source_url=source_url,
-        source_posted_at=source_posted_at,
-        source_id=payload.source_id,
-        title=title,
-        thumbnail_bytes=thumb_bytes,
-        is_video=bool(
-            source is not None and source.media is not None and source.media.kind == "video"
-        ),
-    )
 
 
 def _validate_mode_inputs(payload: AssistRunCreate) -> None:
@@ -1224,7 +986,6 @@ def retry_proof(db: Session, *, user: User, run_id: uuid.UUID) -> AssistRunRead:
         {
             "retry_from_run_id": prev.id,
             "mode": prev.mode,
-            "source_kind": prev.source_kind,
             "context": prev.context,
             "search_area": prev.search_area,
             "target": {"lat": prev.target_lat, "lng": prev.target_lng}
@@ -1241,9 +1002,6 @@ def create_run(
     *,
     user: User,
     payload: AssistRunCreate,
-    osa_raw_bytes: bytes | None = None,
-    osa_filename: str | None = None,
-    osa_content_type: str | None = None,
     proof_retry_of: str | None = None,
 ) -> AssistRunRead:
     if not is_configured():
@@ -1251,33 +1009,21 @@ def create_run(
     if not user_can_use_assist(user):
         raise AssistAccessDeniedError("Geolocation assist is restricted on this instance.")
     _validate_mode_inputs(payload)
-    if (payload.additional_upload_ids or payload.additional_upload_urls) and (
-        payload.upload_id is None or payload.source_kind not in ("link", "upload")
-    ):
-        raise AssistInvalidInputError(
-            "additional_upload_ids requires upload_id and source_kind 'link' or 'upload'."
-        )
 
     now = datetime.now(UTC)
-    if (
-        payload.retry_from_run_id is not None
-        and payload.upload_id is None
-        and payload.source_id is None
-    ):
-        prepared = _prepare_retry_input(
-            db, user=user, payload=payload, reuse_archive=bool(proof_retry_of)
-        )
-    elif payload.source_kind in ("link", "upload"):
-        prepared = _prepare_upload_input(db, user=user, payload=payload, now=now)
-    elif payload.source_kind == "osa":
-        prepared = _prepare_osa_input(
-            payload=payload,
-            osa_raw_bytes=osa_raw_bytes,
-            osa_filename=osa_filename,
-            osa_content_type=osa_content_type,
+    if payload.upload_id is not None:
+        prepared = _prepare_link_input(
+            db,
+            user=user,
+            upload_ids=[payload.upload_id, *payload.additional_upload_ids],
+            title=payload.title,
+            now=now,
         )
     else:
-        prepared = _prepare_source_input(db, user=user, payload=payload)
+        assert payload.retry_from_run_id is not None
+        prepared = _prepare_retry_input(
+            db, user=user, run_id=payload.retry_from_run_id, title=payload.title
+        )
 
     if payload.clip_ranges is not None and not prepared.is_video:
         raise AssistInvalidInputError("clip_ranges is only supported for video media.")
@@ -1343,7 +1089,7 @@ def create_run(
         user_id=user.id,
         mode=payload.mode,
         status="queued",
-        source_kind=payload.source_kind,
+        source_kind=prepared.source_kind,
         source_url=prepared.source_url,
         source_posted_at=prepared.source_posted_at,
         source_id=prepared.source_id,
@@ -1408,51 +1154,19 @@ def detect_shots(
     user: User,
     payload: AssistShotsRequest,
 ) -> AssistShotsRead:
-    """Detect shots in a staged video upload or Vidit source via the assist provider."""
+    """Detect shots in a staged video via the assist provider."""
     if not is_configured():
         raise AssistNotConfiguredError("Geolocation assist is not configured on this instance.")
     if not user_can_use_assist(user):
         raise AssistAccessDeniedError("Geolocation assist is restricted on this instance.")
 
-    now = datetime.now(UTC)
+    uploads = _staged_uploads(db, user=user, upload_ids=[payload.upload_id])
+    upload, _post_url = _staged_link_file(uploads, payload.upload_id)
+    if upload.kind != "video":
+        raise AssistInvalidInputError("Shot detection requires a video file.")
     storage = get_storage()
-    if payload.upload_id is not None:
-        upload = (
-            db.query(Upload)
-            .filter(
-                Upload.id == payload.upload_id,
-                Upload.uploader_id == user.id,
-                Upload.purpose == "source",
-            )
-            .first()
-        )
-        if upload is None:
-            raise AssistInvalidInputError("Staged upload not found.")
-        if upload.expires_at <= now:
-            raise AssistInvalidInputError("Staged upload has expired; upload the file again.")
-        if upload.kind != "video":
-            raise AssistInvalidInputError("Shot detection requires a video file.")
-        storage_key = upload.storage_key
-        mime = upload.mime or content_type_of_key(storage_key) or "video/mp4"
-    else:
-        assert payload.source_id is not None
-        source = (
-            db.query(Source)
-            .options(joinedload(Source.media))
-            .filter(Source.id == payload.source_id)
-            .first()
-        )
-        if source is None or not cases_service.source_visible_to(
-            db, source, user, allow_removed_for_owner=True
-        ):
-            raise AssistInvalidInputError("Source not found or not accessible.")
-        if source.media is None or source.media.kind != "video":
-            raise AssistInvalidInputError("Shot detection requires a video source.")
-        resolved_key = storage.key_from_url(source.media.storage_url)
-        if resolved_key is None:
-            raise AssistInvalidInputError("Source video file is missing from storage.")
-        storage_key = resolved_key
-        mime = source.media.mime or content_type_of_key(storage_key) or "video/mp4"
+    storage_key = upload.storage_key
+    mime = upload.mime or content_type_of_key(storage_key) or "video/mp4"
 
     size = storage.head_size(storage_key)
     if size is None:

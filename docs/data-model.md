@@ -320,6 +320,8 @@ erDiagram
         VARCHAR original_sha256 "nullable, digest before re-encode"
         VARCHAR mime "nullable, stored MIME type"
         TEXT original_filename "nullable"
+        TEXT source_url "nullable, post the file was imported from"
+        TIMESTAMPTZ source_posted_at "nullable"
         TIMESTAMPTZ created_at
         TIMESTAMPTZ expires_at "24 hours after created_at"
     }
@@ -702,6 +704,8 @@ A non-site source is one row, the head. The head holds the source's identity (`i
 Coordinates and site contours use PostGIS `GEOMETRY` columns (`POINT` SRID 4326 for `events.coords` and `sources.capture_position`; `POLYGON` SRID 4326 for `site_contours.zone`) with GIST indexes on `events.coords` and `site_contours.zone` rather than separate `lat`/`lng` float columns. PostGIS enables native bounding-box filtering, proximity sorting, and polygon overlap queries directly through GeoAlchemy2. Every coordinate passes `validate_coordinates`, and every site polygon must be closed, valid, non-self-intersecting, under 180 degrees wide, and at most 1,000 km² on the spheroid.
 
 ### Geolocation assist results
+
+New runs have `source_kind` `link`. The other values describe runs created from an uploaded file, an OSA archive or a Vidit source. A retry keeps the value of the run it reuses.
 
 Only a verified `place` produces an archive and an event draft. A `geolocate` run can also return an `area` (a search lead) or `none`. A `prove` run verifies the submitted target or returns `none`. Reads treat legacy `prove` circles as unverified and keep the notes.
 

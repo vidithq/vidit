@@ -226,7 +226,11 @@ An event write posts up to 10 sources, and each source holds up to 10 links. The
 
 ### Assist media
 
-An Assist run can group staged files from different posts. The first upload supplies the run's public link. Each additional file inherits that link and its date unless the analyst specifies another URL for that upload in `additional_upload_urls`. The server validates each link and preserves the association in the [OSA archive](#osa-exchange) and on retry. Clip ranges refer to the original timeline of the one selected video.
+An assist run takes its files from X and public Telegram posts. Stage each file with `POST /uploads/from-link`, then pass the upload IDs in `upload_id` and `additional_upload_ids`. The upload row records the post link and date, so the request carries neither. The server refuses an upload that has no X or Telegram link (`urls.assist_post_url`).
+
+An image captured from an imported video goes through `POST /uploads` with `frame_of` set to the upload ID of the video. It inherits the post of that video. The server trusts the caller that the image is a frame of the video.
+
+A run can group files from different posts. The first upload supplies the run's public link, and each file keeps its own link in the [OSA archive](#osa-exchange) and on retry. To reuse the files of a previous run, send `retry_from_run_id` in place of the upload IDs. Clip ranges refer to the original timeline of the one selected video.
 
 ### Imagery warnings
 

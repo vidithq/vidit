@@ -1,4 +1,5 @@
 import logging
+import uuid
 
 from fastapi import APIRouter, File, Form, Request, UploadFile, status
 
@@ -42,14 +43,18 @@ def create_upload(
     # One file per request: the request size limit admits one video.
     file: UploadFile = File(...),
     purpose: MediaRole = Form("source"),
+    frame_of: uuid.UUID | None = Form(None),
 ) -> list[UploadRead]:
     """Stage one file, or each frame of a GIF in frame order.
 
     ``purpose="source"`` (default) stages a source file referenced by ``id`` in ``sources``.
     ``purpose="proof"`` stages an image referenced by ``storage_url`` in an event's ``proof``
-    HTML, with no derivatives.
+    HTML, with no derivatives. ``frame_of`` names the staged video that a source image is a
+    frame of.
     """
-    rows = uploads_service.stage_upload(db, uploader=current_user, file=file, purpose=purpose)
+    rows = uploads_service.stage_upload(
+        db, uploader=current_user, file=file, purpose=purpose, frame_of=frame_of
+    )
     return [_upload_read(row) for row in rows]
 
 

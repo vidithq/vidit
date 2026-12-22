@@ -239,6 +239,18 @@ def is_importable_link(url: str) -> bool:
     )
 
 
+def assist_post_url(url: str) -> str | None:
+    """The canonical URL of the X or Telegram post ``url`` names, or ``None``.
+
+    Assist runs take their footage from these posts only.
+    """
+    status = _parse_x_status(url)
+    if status is not None:
+        handle, tweet_id = status
+        return canonical_tweet_url(tweet_id, handle if handle is not None else NO_HANDLE)
+    return telegram_post_url(url)
+
+
 # ── Reading a post URL ────────────────────────────────────────────────────
 
 

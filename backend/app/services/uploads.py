@@ -134,6 +134,8 @@ def _record(
     purpose: MediaRole,
     store: Callable[[], list[StoredFile]],
     now: datetime,
+    source_url: str | None = None,
+    source_posted_at: datetime | None = None,
 ) -> list[Upload]:
     """Run ``store`` and record each file it stored as a staged row, in one commit."""
     try:
@@ -154,6 +156,8 @@ def _record(
                 original_sha256=result.original_sha256,
                 mime=result.mime,
                 original_filename=original_filename,
+                source_url=source_url,
+                source_posted_at=source_posted_at,
                 expires_at=now + UPLOAD_TTL,
             )
         )
@@ -178,6 +182,8 @@ def _stage_bytes(
     now: datetime,
     store: Callable[[bytes, str], UploadResult],
     name: str | None = None,
+    source_url: str | None = None,
+    source_posted_at: datetime | None = None,
 ) -> Upload:
     try:
         kind = validate_bytes(data, content_type)
@@ -191,17 +197,25 @@ def _stage_bytes(
         purpose="source",
         store=lambda: [StoredFile(store(data, content_type), safe_name)],
         now=now,
+        source_url=source_url,
+        source_posted_at=source_posted_at,
     )
     return upload
 
 
 def stage_upload(
-    db: Session, *, uploader: User, file: UploadFile, purpose: MediaRole = "source"
+    db: Session,
+    *,
+    uploader: User,
+    file: UploadFile,
+    purpose: MediaRole = "source",
+    frame_of: uuid.UUID | None = None,
 ) -> list[Upload]:
     """Store one picked file and record it for a later event write; commits.
 
     A GIF is stored and recorded as one PNG per frame, in frame order. A ``proof`` upload
-    accepts images only and skips display derivatives.
+    accepts images only and skips display derivatives. ``frame_of`` names the staged video that
+    the image is a frame of, and the image inherits its post.
     """
     now = datetime.now(UTC)
     try:
@@ -210,6 +224,13 @@ def stage_upload(
         raise InvalidFileError(str(exc)) from exc
     if purpose == "proof" and kind != "image":
         raise InvalidFileError("A proof takes images only.")
+    video: Upload | None = None
+    if frame_of is not None:
+        if purpose != "source" or kind != "image":
+            raise InvalidFileError("A video frame is a source image.")
+        video = take_uploads(db, uploader=uploader, upload_ids=[frame_of])[frame_of]
+        if video.kind != "video":
+            raise InvalidFileError("frame_of names a staged video.")
     try:
         count = stored_file_count(file)
     except EvidenceProcessingError as exc:
@@ -226,6 +247,8 @@ def stage_upload(
             else upload_source_file(file)
         ),
         now=now,
+        source_url=video.source_url if video is not None else None,
+        source_posted_at=video.source_posted_at if video is not None else None,
     )
 
 
@@ -235,9 +258,10 @@ def stage_source_bytes(
     uploader: User,
     data: bytes,
     content_type: str,
-    name: str | None = None,
+    source_url: str,
+    source_posted_at: datetime | None,
 ) -> Upload:
-    """Stage raw image or video bytes as a temporary private source upload."""
+    """Stage the image or video bytes of the post ``source_url`` as a private source upload."""
     now = datetime.now(UTC)
     _ensure_room(db, uploader, now, 1)
     return _stage_bytes(
@@ -247,7 +271,8 @@ def stage_source_bytes(
         content_type=content_type,
         now=now,
         store=upload_source_bytes,
-        name=name,
+        source_url=source_url,
+        source_posted_at=source_posted_at,
     )
 
 
@@ -292,6 +317,7 @@ def stage_from_link(
             texts += named_post_texts(
                 quoted_id=post.quoted_status_id, links=post.external_sources, client=client
             )
+    posted_at = source_posted_at(url, chased.post.posted_at)
     upload = _stage_bytes(
         db,
         uploader=uploader,
@@ -299,8 +325,9 @@ def stage_from_link(
         content_type=parsed.content_type,
         now=now,
         store=upload_source_bytes,
+        source_url=url,
+        source_posted_at=posted_at,
     )
-    posted_at = source_posted_at(url, chased.post.posted_at)
     raw_text = "\n\n".join(text for text in texts if text)
     raw_text = raw_text.replace("\r\n", "\n").replace("\r", "\n")
     raw_text = re.sub(
