@@ -16,7 +16,7 @@ vi.mock("@/contexts/AuthContext", () => import("@/test/authStub"));
 vi.mock("next/navigation", () => import("@/test/navigationStub"));
 
 import { TermsDocument } from "./TermsDocument";
-import TermsNotice from "./TermsNotice";
+import TermsDialog from "./TermsDialog";
 
 const ACCEPT = { name: "Accept the Terms of Service" };
 
@@ -32,19 +32,25 @@ beforeEach(() => {
   });
 });
 
-describe("<TermsNotice>", () => {
+describe("<TermsDialog>", () => {
   it("links to the terms until the analyst accepts them, except on their page", () => {
-    const { rerender } = render(<TermsNotice />);
-    expect(screen.getByRole("link", { name: "Terms of Service" })).toHaveAttribute("href", "/terms");
+    const { rerender } = render(<TermsDialog />);
+    expect(screen.getByRole("link", { name: "Read the terms" })).toHaveAttribute("href", "/terms");
 
     navState.pathname = "/terms";
-    rerender(<TermsNotice />);
-    expect(screen.queryByRole("status")).toBeNull();
+    rerender(<TermsDialog />);
+    expect(screen.queryByRole("dialog")).toBeNull();
 
     navState.pathname = "/map";
     authState.user = userRow();
-    rerender(<TermsNotice />);
-    expect(screen.queryByRole("status")).toBeNull();
+    rerender(<TermsDialog />);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("closes on Later", () => {
+    render(<TermsDialog />);
+    fireEvent.click(screen.getByRole("button", { name: "Later" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 });
 
