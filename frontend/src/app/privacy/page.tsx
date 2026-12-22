@@ -49,6 +49,17 @@ export default function PrivacyPage() {
               image URL and external links, all optional and provided by you.
             </li>
             <li>
+              <span className="text-neutral-100">Linked accounts and bots</span>:
+              the X or Bluesky account linked to your Vidit account. When a post
+              mentions a bot, Vidit stores the handle of its author, the
+              identifier of the post and the outcome, even without a Vidit
+              account.
+            </li>
+            <li>
+              <span className="text-neutral-100">Preferences</span>: display,
+              notification and email choices, and the analysts you follow.
+            </li>
+            <li>
               <span className="text-neutral-100">Submitted content</span>:
               geolocations, media, proofs, sources and tags, published under
               your username. EXIF metadata is stripped from images on receipt.
@@ -77,9 +88,11 @@ export default function PrivacyPage() {
               not linked to anyone.
             </li>
             <li>
-              <span className="text-neutral-100">Connection data</span>: your
-              IP address is used only, and without being stored, as a request
-              rate-limiting key. No table on the platform keeps it.
+              <span className="text-neutral-100">Connection data</span>: the
+              application uses your IP address only as a request rate-limiting
+              key, and no table on the platform keeps it. The web server and the
+              content delivery network can keep it in technical access logs for
+              a limited time.
             </li>
             <li>
               <span className="text-neutral-100">Cookies</span>: a session
@@ -113,6 +126,13 @@ export default function PrivacyPage() {
               account.
             </li>
           </ul>
+          <p className={PARAGRAPH}>
+            The legal bases are the performance of the Terms of Service for the
+            account, publication and Assist, the legitimate interest in keeping
+            the platform safe and reliable for security, moderation and quality,
+            legal obligations for the handling of illegal content, and your
+            consent for release emails.
+          </p>
         </Card>
 
         <Card as="section">
@@ -152,15 +172,21 @@ export default function PrivacyPage() {
               account and what was decided about a content item.
             </li>
             <li>
-              Deleting an account removes the account and its contributions
-              from all public view; permanent deletion, which also erases the
-              stored files, is carried out on request.
+              Closing an account removes the account and its contributions from
+              public view, except Assist runs, sources that another analyst
+              cites and geolocations credited to several analysts. Permanent
+              deletion, which also erases the stored files, is carried out on
+              request.
+            </li>
+            <li>
+              Backups can keep a copy of erased data after a permanent deletion.
+              They serve only to restore the service.
             </li>
             <li>
               A geolocation credited to several analysts belongs to the record
-              of each. When its owner&apos;s account is deleted or permanently
+              of each. When its owner&apos;s account is closed or permanently
               deleted, it passes to the analyst credited earliest and stays
-              published with its files, including those the deleted account
+              published with its files, including those the closed account
               uploaded.
             </li>
           </ul>
@@ -189,7 +215,8 @@ export default function PrivacyPage() {
           <SectionEyebrow title="Your rights" margin="none" />
           <p className={PARAGRAPH}>
             You have the right to access, rectify and delete your data, as well
-            as the right to object to and to restrict processing. The username,
+            as the right to object to and to restrict processing, to receive the
+            data you provided, and to withdraw your consent. The username,
             bio, profile image and external links can be edited directly from
             your settings.
           </p>

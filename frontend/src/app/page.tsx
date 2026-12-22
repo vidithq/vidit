@@ -18,7 +18,7 @@ export const metadata: Metadata = staticPageMetadata({
   path: "/",
   title: "Vidit: archive and map conflict geolocations",
   description:
-    "Vidit is the open source platform where OSINT and GEOINT analysts publish, archive, and share geolocated events from armed conflicts.",
+    "Vidit is the open source platform where OSINT and GEOINT analysts publish, archive, and share geolocated events from conflicts.",
 });
 
 const WORKFLOW_COLUMNS: {
@@ -81,7 +81,7 @@ export default function LandingPage() {
               open source
             </OutboundLink>{" "}
             platform where OSINT and GEOINT analysts publish, archive, and
-            share geolocated events from armed conflicts.
+            share geolocated events from conflicts.
           </p>
           <div className="mt-7 flex flex-wrap items-center gap-3">
             <Link href="/map" className={buttonClasses("primary")}>

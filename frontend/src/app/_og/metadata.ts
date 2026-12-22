@@ -15,7 +15,7 @@ const ROOT_OG_IMAGE = {
   width: 1200,
   height: 630,
   type: "image/png",
-  alt: "Vidit, an open archive of conflict geolocations: the open source platform where OSINT/GEOINT analysts publish, archive and share geolocated events from armed conflicts.",
+  alt: "Vidit, an open archive of conflict geolocations: the open source platform where OSINT/GEOINT analysts publish, archive and share geolocated events from conflicts.",
 };
 
 const ROOT_TWITTER_IMAGE = {
