@@ -51,8 +51,8 @@ export default function LegalPage() {
           <SectionEyebrow title="Hosting providers" margin="none" />
           {hosts.length === 0 ? (
             <p className={PARAGRAPH}>
-              Hosting provider details are configured by the instance operator
-              via NEXT_PUBLIC_LEGAL_HOSTS.
+              The operator of this instance has not listed its hosting
+              providers. Write to the contact address below to ask for them.
             </p>
           ) : (
             hosts.map((host, index) => (
