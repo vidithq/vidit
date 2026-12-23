@@ -142,6 +142,7 @@ export default function RegisterForm({
             id="invite_code"
             invalid={invalidKeys.has("invite_code")}
             type="text"
+            autoComplete="off"
             readOnly={inviteCodeLocked}
             value={inviteCode}
             onChange={(e) => setInviteCode(e.target.value)}
@@ -167,6 +168,7 @@ export default function RegisterForm({
             id="username"
             invalid={invalidKeys.has("username")}
             type="text"
+            autoComplete="username"
             value={username}
             onChange={(e) => setUsername(e.target.value)}
           />
@@ -183,6 +185,7 @@ export default function RegisterForm({
             id="email"
             invalid={invalidKeys.has("email")}
             type="email"
+            autoComplete="email"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
           />
@@ -199,6 +202,7 @@ export default function RegisterForm({
             id="password"
             invalid={invalidKeys.has("password")}
             type="password"
+            autoComplete="new-password"
             maxLength={PASSWORD_MAX_BYTES}
             value={password}
             onChange={(e) => setPassword(e.target.value)}

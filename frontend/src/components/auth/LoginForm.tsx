@@ -26,6 +26,7 @@ export default function LoginForm({ onSuccess }: Props) {
   const justReset = params.get("reset") === "ok";
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [emailInvalid, setEmailInvalid] = useState(false);
   const incomplete = useIncompleteForm<"email" | "password">();
   const { invalidKeys } = incomplete;
 
@@ -33,7 +34,7 @@ export default function LoginForm({ onSuccess }: Props) {
     fallback: "Login failed",
     onSuccess: () => onSuccess(),
   });
-  const { error, reset } = submitLogin;
+  const { error, setError, reset } = submitLogin;
   const submitting = submitLogin.loading;
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -43,11 +44,18 @@ export default function LoginForm({ onSuccess }: Props) {
       { key: "password", label: "Password", value: password },
     ]);
     if (missing.length) {
+      setEmailInvalid(false);
       reset();
       incomplete.flagIncomplete(missing);
       return;
     }
     incomplete.clearIncomplete();
+    if (!email.includes("@")) {
+      setEmailInvalid(true);
+      setError("Sign in with your email address, not your username.");
+      return;
+    }
+    setEmailInvalid(false);
     await submitLogin.run();
   };
 
@@ -71,15 +79,20 @@ export default function LoginForm({ onSuccess }: Props) {
           <FieldLabel
             htmlFor="email"
             label="Email"
-            invalid={invalidKeys.has("email")}
+            invalid={invalidKeys.has("email") || emailInvalid}
             className={FORM_LABEL_COMPACT}
           />
           <Input
             id="email"
-            invalid={invalidKeys.has("email")}
+            invalid={invalidKeys.has("email") || emailInvalid}
             type="email"
+            autoComplete="email"
+            placeholder="you@example.com"
             value={email}
-            onChange={(e) => setEmail(e.target.value)}
+            onChange={(e) => {
+              setEmail(e.target.value);
+              setEmailInvalid(false);
+            }}
           />
         </div>
 
@@ -102,6 +115,7 @@ export default function LoginForm({ onSuccess }: Props) {
             id="password"
             invalid={invalidKeys.has("password")}
             type="password"
+            autoComplete="current-password"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
           />

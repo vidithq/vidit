@@ -30,7 +30,6 @@ from app.schemas.admin import InviteCodeStatus
 from app.services.invite_codes import (
     consume_invite_code,
     invite_code_status,
-    validate_invite_code,
 )
 from app.services.security import (
     hash_password,
@@ -56,12 +55,12 @@ class InvalidInviteError(RegistrationError):
     status_code = 400
 
 
-# Confirm-time rejection names the actual reason so the analyst knows
-# whether to ask for a fresh invite or just re-register.
+# Rejection names the actual reason so the analyst knows whether to ask for a
+# fresh invite or sign in to the account the code already created.
 _INVITE_REJECTION: dict[InviteCodeStatus, str] = {
     "revoked": "Invite code has been revoked.",
     "expired": "Invite code has expired.",
-    "exhausted": "Invite code has already been used.",
+    "exhausted": "Invite code has already been used. Sign in if you already confirmed your account.",
 }
 
 
@@ -173,9 +172,12 @@ def create_pending_registration(
     The "invalid invite" branch returns measurably faster than the others
     (timing oracle), accepted while invites gate registration.
     """
-    invite = validate_invite_code(db, invite_code)
+    invite = db.query(InviteCode).filter(InviteCode.code == invite_code).first()
     if invite is None:
-        raise InvalidInviteError("Invalid or expired invite code")
+        raise InvalidInviteError("Invalid invite code.")
+    status = invite_code_status(invite)
+    if status != "active":
+        raise InvalidInviteError(_INVITE_REJECTION[status])
 
     _delete_expired(db)
     db.commit()
@@ -386,7 +388,7 @@ def confirm_pending_registration(db: Session, raw_token: str) -> User:
         # A concurrent confirm won the race. Roll back the flushed user; the
         # restored pending row hits the "exhausted" branch on the next click.
         db.rollback()
-        raise InvalidInviteError("Invite code has already been used.")
+        raise InvalidInviteError(_INVITE_REJECTION["exhausted"])
 
     if claimed_terms_version is not None:
         record_acceptance(

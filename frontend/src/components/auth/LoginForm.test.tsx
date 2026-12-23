@@ -36,4 +36,18 @@ describe("LoginForm", () => {
     expect(screen.getByLabelText("Email")).not.toBeInvalid();
     expect(login).not.toHaveBeenCalled();
   });
+
+  it("refuses a username in the email field and tells the analyst to use their email", () => {
+    render(<LoginForm onSuccess={vi.fn()} />);
+    fireEvent.change(screen.getByLabelText("Email"), { target: { value: "ana" } });
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "pw" } });
+
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+
+    expect(
+      screen.getByText("Sign in with your email address, not your username."),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText("Email")).toBeInvalid();
+    expect(login).not.toHaveBeenCalled();
+  });
 });

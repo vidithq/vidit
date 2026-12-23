@@ -16,6 +16,7 @@ import { formatMinutes } from "@/lib/format";
 import { submitHref } from "@/lib/routes";
 
 type State = "confirming" | "success" | "invalid" | "unanswered";
+type DisplayState = State | "signed_in";
 
 // Below this the token cannot be one the backend minted, so no request is spent on it.
 const MIN_TOKEN_LENGTH = 10;
@@ -30,7 +31,7 @@ function ConfirmInner() {
   const [state, setState] = useState<State>(tooShort ? "invalid" : "confirming");
   const [fault, setFault] = useState<ReadableError | null>(null);
   const [attempt, setAttempt] = useState(0);
-  const { refresh } = useAuth();
+  const { user, loading: authLoading, refresh } = useAuth();
 
   // The token is single use: a second request for one attempt (a Strict Mode re-run) would find
   // it spent and report the link invalid.
@@ -58,20 +59,28 @@ function ConfirmInner() {
       });
   }, [token, tooShort, refresh, attempt]);
 
+  const displayState: DisplayState =
+    state === "invalid" && authLoading
+      ? "confirming"
+      : state === "invalid" && user !== null
+        ? "signed_in"
+        : state;
+
   const title = {
     confirming: "Confirming your account…",
     success: "Account confirmed",
+    signed_in: "Already signed in",
     invalid: "Link expired or invalid",
     unanswered: "Account not confirmed yet",
-  }[state];
+  }[displayState];
 
   return (
     <AuthCard title={title}>
-      {state === "confirming" && (
+      {displayState === "confirming" && (
         <p className="text-xs text-neutral-400">One moment.</p>
       )}
 
-      {state === "success" && (
+      {displayState === "success" && (
         <>
           <p className="text-xs text-neutral-400">
             Welcome to Vidit. Bring the geolocations you already posted on X
@@ -90,7 +99,25 @@ function ConfirmInner() {
         </>
       )}
 
-      {state === "invalid" && (
+      {displayState === "signed_in" && (
+        <>
+          <p className="text-xs text-neutral-400">
+            Your account is already confirmed and active.
+          </p>
+          <div className="flex flex-col gap-2">
+            <Link href="/map" className={buttonClasses("primary", { fullWidth: true })}>
+              <ActionIcon action="map" />
+              Open map
+            </Link>
+            <Link href="/guide" className={buttonClasses("secondary", { fullWidth: true })}>
+              <ActionIcon action="guide" />
+              Read Getting started
+            </Link>
+          </div>
+        </>
+      )}
+
+      {displayState === "invalid" && (
         <>
           <p className="text-xs text-neutral-400">
             A confirmation link works once and expires after{" "}
@@ -104,7 +131,7 @@ function ConfirmInner() {
         </>
       )}
 
-      {state === "unanswered" && (
+      {displayState === "unanswered" && (
         <ErrorNotice
           error={fault}
           onRetry={() => {

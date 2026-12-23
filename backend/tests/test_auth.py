@@ -1,31 +1,20 @@
-"""``services.invite_codes.validate_invite_code``: which invite codes are usable.
+"""``services.invite_codes.invite_code_status``: which invite codes are usable.
 
-The gate ``POST /auth/register`` runs before minting a pending registration.
+The gate ``POST /auth/register`` and ``POST /auth/confirm-registration`` run on an invite code.
 """
 
 import uuid
 from datetime import UTC, datetime, timedelta
 
 from app.models.invite_code import InviteCode
-from app.services.invite_codes import validate_invite_code
+from app.services.invite_codes import invite_code_status
 
 
-def test_unknown_code_is_not_usable(db):
-    assert validate_invite_code(db, f"does-not-exist-{uuid.uuid4().hex}") is None
+def test_fresh_code_is_active(fresh_invite):
+    assert invite_code_status(fresh_invite) == "active"
 
 
-def test_fresh_code_is_usable(db, fresh_invite):
-    assert validate_invite_code(db, fresh_invite.code) is not None
-
-
-def test_validation_does_not_consume_the_code(db, fresh_invite):
-    validate_invite_code(db, fresh_invite.code)
-    db.refresh(fresh_invite)
-    assert fresh_invite.used_by_id is None
-    assert fresh_invite.used_at is None
-
-
-def test_exhausted_code_is_not_usable(db, fresh_invite, make_user):
+def test_exhausted_code_status(db, fresh_invite, make_user):
     user = make_user()
     # Exhaustion is governed by ``used_at``, not by ``used_by_id``: the FK is
     # nulled when the redeemer's account is erased, the stamp is not.
@@ -33,35 +22,35 @@ def test_exhausted_code_is_not_usable(db, fresh_invite, make_user):
     fresh_invite.used_at = datetime.now(UTC)
     db.commit()
 
-    assert validate_invite_code(db, fresh_invite.code) is None
+    assert invite_code_status(fresh_invite) == "exhausted"
 
 
-def test_revoked_code_is_not_usable(db, fresh_invite):
+def test_revoked_code_status(db, fresh_invite):
     fresh_invite.revoked_at = datetime.now(UTC)
     db.commit()
-    assert validate_invite_code(db, fresh_invite.code) is None
+    assert invite_code_status(fresh_invite) == "revoked"
 
 
-def test_code_whose_redeemer_was_erased_stays_unusable(db):
+def test_code_whose_redeemer_was_erased_stays_exhausted(db):
     """``used_by_id`` is nulled when the account is erased; the code stays spent."""
     code = f"test-erased-{uuid.uuid4().hex}"
     invite = InviteCode(code=code, used_by_id=None, used_at=datetime.now(UTC))
     db.add(invite)
     db.commit()
     try:
-        assert validate_invite_code(db, code) is None
+        assert invite_code_status(invite) == "exhausted"
     finally:
         db.delete(invite)
         db.commit()
 
 
-def test_expired_code_is_not_usable(db):
+def test_expired_code_status(db):
     code = f"test-expired-{uuid.uuid4().hex}"
     invite = InviteCode(code=code, expires_at=datetime.now(UTC) - timedelta(days=1))
     db.add(invite)
     db.commit()
     try:
-        assert validate_invite_code(db, code) is None
+        assert invite_code_status(invite) == "expired"
     finally:
         db.delete(invite)
         db.commit()
