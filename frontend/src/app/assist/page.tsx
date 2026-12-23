@@ -61,18 +61,19 @@ import {
 const PREFILL_ZOOM = 12;
 
 type AssistTourTarget = "source" | "context" | "location" | "start";
+type AssistShotsTourTarget = "shots" | "clips";
 
 const ASSIST_OUTCOMES = [
-  { label: "Place", tone: "accent" as const, note: "Verified pin and visual proof plate for your audit." },
-  { label: "Area", tone: "neutral" as const, note: "Suggested search circle and ruled-out spots." },
-  { label: "None", tone: "neutral" as const, note: "Retry with tighter clips or extra context." },
+  { label: "Place found", tone: "accent" as const, note: "Matched pin, proof figure, and Create draft." },
+  { label: "Search lead", tone: "neutral" as const, note: "Suggested search area and candidate notes." },
+  { label: "Unverified / Not found", tone: "neutral" as const, note: "Ruled-out candidates and retry options." },
 ];
 
 const ASSIST_TOUR_STEPS: readonly WalkthroughStep<AssistTourTarget>[] = [
   {
     target: "source",
     title: "Source",
-    body: "Paste a link from an X, public Telegram, TikTok, or Facebook post and click Import. Add more posts with Add post, and drag across detected cuts on videos to focus on one scene.",
+    body: "Paste a link from an X, public Telegram, TikTok, or Facebook post and click Import. Use Add post to bring in additional posts.",
   },
   {
     target: "context",
@@ -87,7 +88,7 @@ const ASSIST_TOUR_STEPS: readonly WalkthroughStep<AssistTourTarget>[] = [
   {
     target: "start",
     title: "Start geolocation",
-    body: "Runs are public as soon as they start. Nothing publishes as a geolocation until you verify the proof.",
+    body: "Runs are public as soon as they start. The outcome badge and next actions appear at the top of the run page once finished.",
     extra: (
       <div className="grid gap-2 sm:grid-cols-3">
         {ASSIST_OUTCOMES.map(({ label, tone, note }) => (
@@ -105,6 +106,21 @@ const ASSIST_TOUR_STEPS: readonly WalkthroughStep<AssistTourTarget>[] = [
 ];
 
 const ASSIST_TOUR_TARGETS = ASSIST_TOUR_STEPS.map((s) => s.target);
+
+const ASSIST_SHOTS_STEPS: readonly WalkthroughStep<AssistShotsTourTarget>[] = [
+  {
+    target: "shots",
+    title: "Select shots",
+    body: "Click or drag across the detected cuts showing the scene to geolocate. Focusing on one continuous scene produces better matches.",
+  },
+  {
+    target: "clips",
+    title: "Edit clips and capture frames",
+    body: "Open Edit clips to set exact timestamps, or capture a sharp video frame to include alongside the clip.",
+  },
+];
+
+const ASSIST_SHOTS_TARGETS = ASSIST_SHOTS_STEPS.map((s) => s.target);
 
 function clampRadius(raw: string | null): number {
   const n = raw ? cleanNumber(raw) : null;
@@ -253,15 +269,35 @@ function AssistWorkspace() {
     onClearRequest: () => router.replace("/assist", { scroll: false }),
   });
 
+  const hasMultiShotVideo = source.items.some(
+    (item) => item.kind === "video" && item.status === "ready" && item.shots.length > 1,
+  );
+  const shotsTour = useWalkthrough({
+    tourId: "assist-shots",
+    userId: user?.id ?? null,
+    targets: ASSIST_SHOTS_TARGETS,
+    autoOpen:
+      !!user &&
+      !authLoading &&
+      !configLoading &&
+      enabled &&
+      hasMultiShotVideo &&
+      tour.activeStep === null,
+    requested: false,
+  });
+
+  const spotlightTarget: AssistTourTarget | null =
+    tour.activeTarget ?? (shotsTour.activeStep !== null ? "source" : null);
+
   useEffect(() => {
-    if (tour.activeTarget === "source") {
+    if (spotlightTarget === "source") {
       sourceSectionRef.current?.scrollIntoView?.({ behavior: "smooth", block: "center" });
-    } else if (tour.activeTarget === "context") {
+    } else if (spotlightTarget === "context") {
       contextSectionRef.current?.scrollIntoView?.({ behavior: "smooth", block: "center" });
-    } else if (tour.activeTarget === "location") {
+    } else if (spotlightTarget === "location") {
       locationSectionRef.current?.scrollIntoView?.({ behavior: "smooth", block: "center" });
     }
-  }, [tour.activeTarget]);
+  }, [spotlightTarget]);
 
   const submitMutation = useMutation(
     async (payload: AssistRunCreate) => createAssistRun(payload),
@@ -363,7 +399,7 @@ function AssistWorkspace() {
       guideHref="/guide/assist"
       guideLabel="Assist guide"
       stickyActions={
-        <div className={walkthroughSpotlightClass(tour.activeTarget, "start")}>
+        <div className={walkthroughSpotlightClass(spotlightTarget, "start")}>
           <CountBadge count={missing.length} label={missingSummary(missing)}>
             {(describedBy) => (
               <Button
@@ -383,7 +419,7 @@ function AssistWorkspace() {
         </div>
       }
       rail={
-        <div className={cn(tour.activeTarget !== null && WALKTHROUGH_DIM_CLASS)}>
+        <div className={cn(spotlightTarget !== null && WALKTHROUGH_DIM_CLASS)}>
           <AssistRail
             quota={quota}
             runs={recentRuns}
@@ -394,7 +430,7 @@ function AssistWorkspace() {
       narrowRail="below"
       railLabel="Quota and recent runs"
     >
-      <div ref={sourceSectionRef} className={walkthroughSpotlightClass(tour.activeTarget, "source")}>
+      <div ref={sourceSectionRef} className={walkthroughSpotlightClass(spotlightTarget, "source")}>
         <AssistSourceCard
           value={source}
           onBusy={setBusy}
@@ -406,7 +442,7 @@ function AssistWorkspace() {
         />
       </div>
 
-      <div ref={contextSectionRef} className={walkthroughSpotlightClass(tour.activeTarget, "context")}>
+      <div ref={contextSectionRef} className={walkthroughSpotlightClass(spotlightTarget, "context")}>
         <section>
           <SectionEyebrow title="Context" />
           <Card dense>
@@ -422,7 +458,7 @@ function AssistWorkspace() {
         </section>
       </div>
 
-      <div ref={locationSectionRef} className={walkthroughSpotlightClass(tour.activeTarget, "location")}>
+      <div ref={locationSectionRef} className={walkthroughSpotlightClass(spotlightTarget, "location")}>
         {!locationOpen ? (
           <SectionEyebrow title="Location" toggle={{ open: false, onToggle: () => setLocationOpen(true) }} />
         ) : (
@@ -456,6 +492,19 @@ function AssistWorkspace() {
           onPrev={tour.prev}
           onNext={tour.next}
           onDismiss={tour.dismiss}
+        />
+      )}
+
+      {tour.activeStep === null && shotsTour.activeStep !== null && (
+        <WalkthroughCard
+          steps={ASSIST_SHOTS_STEPS}
+          step={shotsTour.activeStep}
+          label="Video shots walkthrough"
+          guideHref="/guide/assist"
+          guideLabel="Read the Assist guide"
+          onPrev={shotsTour.prev}
+          onNext={shotsTour.next}
+          onDismiss={shotsTour.dismiss}
         />
       )}
 

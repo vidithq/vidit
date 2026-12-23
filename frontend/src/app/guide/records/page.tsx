@@ -61,7 +61,7 @@ const CASE_STEPS: NumberedStep[] = [
 
 export default function RecordsGuidePage() {
   return (
-    <PageShell title={TITLE} back backFallback="/guide">
+    <PageShell title={TITLE} column="wide" back backFallback="/guide">
       <Card as="section">
         <h2 id="overview" className={SECTION}>
           How the four records connect

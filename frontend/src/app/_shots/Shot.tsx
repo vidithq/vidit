@@ -27,7 +27,7 @@ export function Shot({
   const shot = (SHOTS[page] as Record<string, ShotSpec>)[id];
   const { width, height } = shot.clip ?? shot.viewport;
   return (
-    <figure className="space-y-4">
+    <figure className="grid items-start gap-6 lg:grid-cols-[minmax(0,1.55fr)_minmax(18rem,1fr)]">
       <Image
         src={`/${page}/${shot.file}`}
         alt={shot.alt}

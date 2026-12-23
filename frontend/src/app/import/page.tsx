@@ -83,7 +83,7 @@ const ENTRY_HEADING = `inline-flex items-center gap-1.5 ${SECTION}`;
 
 export default function ImportGuidePage() {
   return (
-    <PageShell title={TITLE} back backFallback="/about">
+    <PageShell title={TITLE} column="wide" back backFallback="/about">
       <Card as="section">
         <p className={BODY}>
           Vidit reads the geolocations you already publish on X or Bluesky and

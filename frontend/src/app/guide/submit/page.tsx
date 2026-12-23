@@ -38,6 +38,7 @@ export default function SubmitGuidePage() {
   return (
     <PageShell
       title={TITLE}
+      column="wide"
       back
       backFallback="/guide"
       actions={

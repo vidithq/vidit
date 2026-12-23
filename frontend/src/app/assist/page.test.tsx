@@ -2,7 +2,9 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { apiFetch } from "@/lib/api";
+import { detectAssistShots } from "@/lib/assist";
 import { resetClientStores } from "@/lib/clientStorage";
+import { importSourceFile } from "@/lib/sources";
 import { signedInAs } from "@/test/auth";
 import { navState } from "@/test/navigationStub";
 
@@ -16,6 +18,14 @@ vi.mock("@/hooks/useApiResource", () => ({ useApiResource: () => ({ data: [] }) 
 vi.mock("@/lib/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/api")>()),
   apiFetch: vi.fn(),
+}));
+vi.mock("@/lib/assist", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/assist")>()),
+  detectAssistShots: vi.fn(),
+}));
+vi.mock("@/lib/sources", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/sources")>()),
+  importSourceFile: vi.fn(),
 }));
 
 import AssistPage from "./page";
@@ -91,12 +101,51 @@ describe("Assist first-run walkthrough", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Next" }));
     expect(screen.getByText("Step 4 of 4")).toBeInTheDocument();
-    expect(screen.getByText("Place")).toBeInTheDocument();
-    expect(screen.getByText("Area")).toBeInTheDocument();
-    expect(screen.getByText("None")).toBeInTheDocument();
+    expect(screen.getByText("Place found")).toBeInTheDocument();
+    expect(screen.getByText("Search lead")).toBeInTheDocument();
+    expect(screen.getByText("Unverified / Not found")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Done" }));
     expect(screen.queryByRole("region", { name: "Assist walkthrough" })).toBeNull();
+  });
+
+  it("opens the video shots walkthrough only when a multi-shot video finishes detection", async () => {
+    vi.mocked(importSourceFile).mockResolvedValue({
+      id: "vid-1",
+      kind: "video",
+      storage_url: "/clip.mp4",
+      sha256: "abc123",
+      original_filename: "clip.mp4",
+      post_text: "",
+      post_media: [{ kind: "video" }],
+    } as never);
+    vi.mocked(detectAssistShots).mockResolvedValue({
+      duration_s: 24,
+      shots: [
+        { index: 0, start_s: 0, end_s: 10, preview_url: "/s0.jpg" },
+        { index: 1, start_s: 10, end_s: 24, preview_url: "/s1.jpg" },
+      ],
+    } as never);
+
+    render(<AssistPage />);
+    fireEvent.click(screen.getByRole("button", { name: "Skip tour" }));
+    expect(screen.queryByRole("region", { name: "Video shots walkthrough" })).toBeNull();
+
+    fireEvent.change(screen.getByLabelText("X, Telegram, TikTok or Facebook post link"), {
+      target: { value: "https://x.com/analyst/status/1234567890" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Import" }));
+
+    const shotsRegion = await screen.findByRole("region", { name: "Video shots walkthrough" });
+    expect(within(shotsRegion).getByRole("heading", { name: "Select shots" })).toBeInTheDocument();
+
+    fireEvent.click(within(shotsRegion).getByRole("button", { name: "Next" }));
+    expect(
+      within(shotsRegion).getByRole("heading", { name: "Edit clips and capture frames" }),
+    ).toBeInTheDocument();
+
+    fireEvent.click(within(shotsRegion).getByRole("button", { name: "Done" }));
+    expect(screen.queryByRole("region", { name: "Video shots walkthrough" })).toBeNull();
   });
 
   it("reopens when launched from the guide via ?tour=1 even after dismissal", () => {

@@ -142,19 +142,6 @@
         { "target": "text=\"Location\"", "place": "left", "name": "Location", "note": "Draw a Polygon or Radius for Geolocate, or switch to Target location to test a coordinate in Prove mode." },
         { "target": "role=button[name=\"Start geolocation\"]", "place": "left", "name": "Start geolocation", "note": "Confirm media, clips, and daily quota before starting the run." }
       ]
-    },
-    "run-place": {
-      "file": "run-place.webp",
-      "route": "/assist/{assist_run}",
-      "viewport": { "width": 1440, "height": 1020 },
-      "clip": { "x": 72, "y": 16, "width": 1320, "height": 940 },
-      "dpr": 1,
-      "alt": "A completed Assist run with Place outcome showing proof figure, summary, and coordinates",
-      "markers": [
-        { "target": "role=heading[name=\"Proof figure\"]", "place": "left", "name": "Proof figure", "note": "Source frame paired with satellite imagery and matched anchors." },
-        { "target": "role=heading[name=\"Proof summary\"]", "place": "left", "name": "Proof summary", "note": "Anchor list and reasoning to audit independently." },
-        { "target": "role=heading[name=\"Location\"]", "place": "left", "name": "Location", "note": "Verified pin and coordinates to copy or open in Google Maps." }
-      ]
     }
   },
   "records": {

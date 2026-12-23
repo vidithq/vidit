@@ -84,7 +84,7 @@ const INTERACTIVE_TOURS = [
 
 export default function GuideHubPage() {
   return (
-    <PageShell title={TITLE}>
+    <PageShell title={TITLE} column="wide">
       <Card as="section">
         <SectionEyebrow title="Start here" margin="none" />
         <div className="grid gap-3 sm:grid-cols-3">

@@ -161,7 +161,7 @@ const SETTINGS = [
 
 export default function GuideTourPage() {
   return (
-    <PageShell title={TITLE} back backFallback="/guide">
+    <PageShell title={TITLE} column="wide" back backFallback="/guide">
       <Section id="layout" lead="The navigation rail on the left edge gives access to every surface.">
         <Shot page="guide" id="layout" />
       </Section>

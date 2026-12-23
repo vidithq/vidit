@@ -2,7 +2,7 @@
 
 import { createClientStore } from "./clientStorage";
 
-export type TourId = "assist" | "submit" | "site" | "map";
+export type TourId = "assist" | "assist-shots" | "submit" | "site" | "map";
 
 /**
  * Browser-local record of interactive walkthroughs each account has finished or skipped.
