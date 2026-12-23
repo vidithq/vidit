@@ -1,21 +1,7 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import Link from "next/link";
-import {
-  AtSign,
-  ClipboardCheck,
-  Crosshair,
-  Import,
-  KeyRound,
-  Layers,
-  Map,
-  Plus,
-  Search,
-  Settings,
-  User,
-  Users,
-  type LucideIcon,
-} from "lucide-react";
+import { Crosshair, Import, Layers, Plus, type LucideIcon } from "lucide-react";
 import { ActionIcon, buttonClasses } from "@/components/ui/Button";
 import { PageShell } from "@/components/ui/PageShell";
 import { Card } from "@/components/ui/Card";
@@ -86,18 +72,19 @@ function Section({
   );
 }
 
-const MAP_TOOLS = [
-  {
-    icon: Map,
-    title: "Basemaps and overlays",
-    note: "Switch styles and toggle roads, buildings, military areas, airports, relief, NASA VIIRS daily imagery, and FIRMS fires.",
-  },
-  {
-    icon: Search,
-    title: "Filters and search",
-    note: "Filter by conflict, dates, source kind, author, status, or approvals. Select events in Search to open a Case.",
-  },
-];
+/** Static reference list: plain bold term and lighter note, visually distinct from clickable tiles. */
+function TermGrid({ items }: { items: readonly { title: string; note: string }[] }) {
+  return (
+    <dl className="grid gap-x-8 gap-y-3 border-t border-neutral-800 pt-4 sm:grid-cols-2">
+      {items.map(({ title, note }) => (
+        <div key={title}>
+          <dt className="text-sm font-medium text-neutral-100">{title}</dt>
+          <dd className={NOTE}>{note}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
 
 const STATUSES: { status: EventStatus; note: ReactNode }[] = [
   { status: "geolocated", note: "Published and vouched for by an analyst." },
@@ -143,20 +130,20 @@ const SUBMIT_PATHS = [
     href: "/guide/assist",
     icon: Crosshair,
     title: "Run Assist",
-    note: "Investigate a clip or prove candidate coordinates.",
+    note: "Investigate a clip or test candidate coordinates.",
   },
 ];
 
 const OTHERS = [
-  { icon: ClipboardCheck, title: "Request approval", note: "Ask another analyst to review the current version." },
-  { icon: Users, title: "Co-geolocators", note: "Invite contributors so every byline credits them once accepted." },
+  { title: "Request approval", note: "Ask another analyst to review the current version." },
+  { title: "Co-geolocators", note: "Invite contributors so every byline credits them once accepted." },
 ];
 
 const SETTINGS = [
-  { icon: User, title: "Profile", note: "Picture, bio, and links on your public portfolio." },
-  { icon: AtSign, title: "X and Bluesky handles", note: "Link handles used by social imports and @ViditBot." },
-  { icon: KeyRound, title: "API tokens", note: "Create or revoke tokens for external OSA tools." },
-  { icon: Settings, title: "Display", note: "Theme, accent color, and inline field help tooltips." },
+  { title: "Profile", note: "Picture, bio, and links on your public portfolio." },
+  { title: "X and Bluesky handles", note: "Link handles used by social imports and @ViditBot." },
+  { title: "API tokens", note: "Create or revoke tokens for external OSA tools." },
+  { title: "Display", note: "Theme, accent color, and inline field help tooltips." },
 ];
 
 export default function GuideTourPage() {
@@ -168,7 +155,19 @@ export default function GuideTourPage() {
 
       <Section
         id="map-and-search"
-        lead="Published events and tracked sites appear on the map and in Search. Use Go to coordinates in the toolbar to jump to any pair or Google Maps link."
+        lead={
+          <>
+            Explore published events and tracked sites on the{" "}
+            <Link href="/map" className={TEXT_LINK}>
+              Map
+            </Link>{" "}
+            or filter and select them in{" "}
+            <Link href="/search" className={TEXT_LINK}>
+              Search
+            </Link>
+            .
+          </>
+        }
         action={
           <Link href="/map?tour=1" className={buttonClasses("secondary")}>
             <ActionIcon action="play" />
@@ -176,12 +175,13 @@ export default function GuideTourPage() {
           </Link>
         }
       >
-        <Shot page="guide" id="map-layers" />
-        <div className={TILE_PAIRS}>
-          {MAP_TOOLS.map(({ icon, title, note }) => (
-            <IconTile key={title} icon={glyph(icon)} title={title} note={note} />
-          ))}
-        </div>
+        <Shot page="guide" id="map-layers">
+          <p className={NOTE}>
+            Use <span className="text-neutral-100">Go to coordinates</span> beside Basemap to jump
+            to any coordinate pair or Google Maps link. In Search, filter by conflict, dates,
+            author, status, or approvals, and select multiple events to open a Case.
+          </p>
+        </Shot>
       </Section>
 
       <Section
@@ -237,20 +237,12 @@ export default function GuideTourPage() {
         <Shot page="guide" id="approvals" />
         <h3 className={SUBHEADING}>Your Feed</h3>
         <Shot page="guide" id="feed" />
-        <div className={TILE_PAIRS}>
-          {OTHERS.map(({ icon, title, note }) => (
-            <IconTile key={title} icon={glyph(icon)} title={title} note={note} />
-          ))}
-        </div>
+        <TermGrid items={OTHERS} />
       </Section>
 
       <Section id="settings" lead="Settings sits at the foot of the rail once you are signed in.">
         <Shot page="guide" id="notifications" />
-        <div className={TILE_PAIRS}>
-          {SETTINGS.map(({ icon, title, note }) => (
-            <IconTile key={title} icon={glyph(icon)} title={title} note={note} />
-          ))}
-        </div>
+        <TermGrid items={SETTINGS} />
       </Section>
     </PageShell>
   );
