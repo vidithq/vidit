@@ -4,15 +4,12 @@ import {
   ShieldCheck,
   Users,
   AtSign,
-  Bot,
   MessageCircle,
   Mail,
   Lock,
   Coins,
   BookOpen,
   Compass,
-  Crosshair,
-  Import,
   FileLock,
   Scale,
   ScrollText,
@@ -78,31 +75,13 @@ const CONTACT = [
   },
 ];
 
-// Guides hub (the rail has no per-guide entry); Getting started leads since it teaches the whole loop.
+// The Guides entry in the rail owns the full hub; About keeps one pointer to it.
 const GUIDES = [
   {
     icon: Compass,
-    label: "Getting started",
-    value: "Find your way around Vidit",
+    label: "Guides hub",
+    value: "Getting started, methodology, import, Assist, and records",
     href: "/guide",
-  },
-  {
-    icon: Crosshair,
-    label: "Methodology",
-    value: "Building a proof",
-    href: "/methodology",
-  },
-  {
-    icon: Import,
-    label: "Import guide",
-    value: "Import your work from X",
-    href: "/import",
-  },
-  {
-    icon: Bot,
-    label: "Bot guide",
-    value: "Use @ViditBot on X",
-    href: "/bot",
   },
 ];
 

@@ -14,7 +14,7 @@ describe("/import", () => {
     const { container } = render(<ImportGuidePage />);
 
     expect(
-      screen.getByRole("heading", { name: "Import your work from X" }),
+      screen.getByRole("heading", { name: "Import your work" }),
     ).toBeInTheDocument();
     for (const heading of [
       "What makes a draft",
@@ -22,19 +22,20 @@ describe("/import", () => {
       "Tag @ViditBot on X",
       "Paste a post URL on Vidit",
       "Upload your X archive",
+      "Import an OSA file",
     ]) {
       expect(
         screen.getAllByRole("heading", { name: heading }).length,
       ).toBeGreaterThan(0);
     }
 
-    // The anchors the two redirect stubs and the import panels target.
-    for (const id of ["detection", "bot", "paste", "archive"]) {
+    // The anchors the redirect stubs and import panels target.
+    for (const id of ["detection", "bot", "paste", "archive", "osa"]) {
       expect(container.querySelector(`#${id}`)).not.toBeNull();
     }
   });
 
-  it("opens on a chooser linking the three entry sections", () => {
+  it("opens on a chooser linking the four entry sections", () => {
     // The chooser is the first action: each tile must resolve to its section.
     const { container } = render(<ImportGuidePage />);
 
@@ -42,6 +43,7 @@ describe("/import", () => {
       ["#archive", "Upload your X archive"],
       ["#bot", "Tag @ViditBot on X"],
       ["#paste", "Paste a post URL"],
+      ["#osa", "Import an OSA file"],
     ]) {
       const tile = container.querySelector(`a[href="${href}"]`);
       expect(tile).not.toBeNull();
@@ -93,10 +95,10 @@ describe("/import", () => {
     expect(section.querySelector('a[href="/bot"]')).not.toBeNull();
   });
 
-  it("leaves the detection lifecycle to the Getting started page", () => {
+  it("leaves the detection lifecycle to the tour page", () => {
     const { container } = render(<ImportGuidePage />);
 
-    expect(container.querySelector('a[href="/guide#statuses"]')).not.toBeNull();
+    expect(container.querySelector('a[href="/guide/tour#statuses"]')).not.toBeNull();
   });
 });
 

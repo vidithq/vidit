@@ -45,7 +45,7 @@ const ASSIST_GLYPH = <Crosshair size={13} strokeWidth={1.8} />;
 
 export default function BotGuidePage() {
   return (
-    <PageShell title={TITLE} back backFallback="/about">
+    <PageShell title={TITLE} back backFallback="/guide">
       <Card as="section">
         <p className={BODY}>
           @ViditBot is the Vidit account you tag on X. It imports a geolocation
@@ -154,7 +154,12 @@ export default function BotGuidePage() {
         <p className={BODY}>
           When Assist shows in your sidebar, the bot starts a run on the footage
           of a post, yours or anyone&apos;s. The run is public as soon as it
-          starts. Nothing is published as a geolocation until you review it.
+          starts. Nothing is published as a geolocation until you review it. To
+          start a run from the web workspace instead, read the{" "}
+          <Link href="/guide/assist" className={TEXT_LINK}>
+            Assist guide
+          </Link>
+          .
         </p>
         <ul className={LIST}>
           <li>

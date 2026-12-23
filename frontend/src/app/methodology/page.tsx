@@ -52,7 +52,7 @@ const PROOF_STEPS: NumberedStep[] = [
 
 export default function MethodologyPage() {
   return (
-    <PageShell title={TITLE} back backFallback="/about">
+    <PageShell title={TITLE} back backFallback="/guide">
       <Card as="section">
         <p className="text-sm text-neutral-300 leading-relaxed">
           A proof is a visual argument: the source frame next to satellite
@@ -78,6 +78,17 @@ export default function MethodologyPage() {
           </figcaption>
         </figure>
         <NumberedSteps steps={PROOF_STEPS} />
+        <p className="text-[13px] leading-relaxed text-neutral-400">
+          Ready to publish? Follow{" "}
+          <Link href="/guide/submit" className={TEXT_LINK}>
+            Publish your first geolocation
+          </Link>{" "}
+          for the full form walkthrough, or read{" "}
+          <Link href="/guide/records#sources" className={TEXT_LINK}>
+            Sources, Sites, and Cases
+          </Link>{" "}
+          for reusable sources.
+        </p>
       </Card>
     </PageShell>
   );

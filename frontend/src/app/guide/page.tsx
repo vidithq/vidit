@@ -1,33 +1,29 @@
 import type { Metadata } from "next";
-import type { ReactNode } from "react";
-import Link from "next/link";
 import {
-  AtSign,
-  ClipboardCheck,
-  Plus,
-  Settings,
-  User,
-  Users,
+  BookOpen,
+  Bot,
+  Compass,
+  Crosshair,
+  Import,
+  Layers,
+  MapPin,
+  ShieldCheck,
   type LucideIcon,
 } from "lucide-react";
 import { PageShell } from "@/components/ui/PageShell";
 import { Card } from "@/components/ui/Card";
 import { IconTile } from "@/components/ui/IconTile";
-import { NumberedSteps } from "@/components/ui/NumberedSteps";
-import { TEXT_LINK } from "@/components/ui/styles";
-import { StatusBadge } from "@/components/event/StatusBadge";
-import { IMPORT_ENTRIES, IMPORT_GLYPH } from "@/components/event-form/importEntries";
-import { submitHref } from "@/lib/routes";
-import type { EventStatus } from "@/types";
+import { LinkRow } from "@/components/ui/LinkRow";
+import { STEP_NUMBER } from "@/components/ui/NumberedSteps";
+import { SectionEyebrow } from "@/components/ui/SectionEyebrow";
 import { staticPageMetadata } from "../_og/metadata";
-import { Shot } from "../_shots/Shot";
 
-// Public (see `PUBLIC_PREFIXES` in `proxy.ts`) and linked from the registration email and the
-// post-registration screen. The section ids are contract: other pages and messages link to them.
+// Public Guides hub (see `PUBLIC_PREFIXES` in `proxy.ts`), linked from the rail, the landing
+// page, the registration email and the post-registration screen.
 
-const TITLE = "Getting started";
+const TITLE = "Guides";
 const DESCRIPTION =
-  "Find your way around Vidit: the layout, how to read an event, the statuses, how to bring your work in from X, how to work with other analysts, and your settings.";
+  "Learn how to use Vidit: tour the map and event pages, publish your first geolocation, build a proof, import from X, Bluesky or OSA, run Assist, and organize Sources, Sites and Cases.";
 
 export const metadata: Metadata = staticPageMetadata({
   path: "/guide",
@@ -37,159 +33,167 @@ export const metadata: Metadata = staticPageMetadata({
 
 const glyph = (Icon: LucideIcon) => <Icon size={13} strokeWidth={1.8} />;
 
-const SECTIONS = {
-  layout: { title: "The layout" },
-  "reading-an-event": { title: "Reading an event" },
-  statuses: { title: "The statuses" },
-  "bringing-your-work-in": { title: "Bringing your work in" },
-  "working-with-others": { title: "Working with others" },
-  settings: { title: "Your settings" },
-} as const;
-
-type SectionId = keyof typeof SECTIONS;
-
-const HEADING = "text-sm font-medium text-neutral-200 max-sm:scroll-mt-16";
-const SUBHEADING = "text-sm font-medium text-neutral-100";
-const BODY = "text-sm text-neutral-300 leading-relaxed";
-const NOTE = "text-[13px] leading-relaxed text-neutral-400";
-const TILES = "grid gap-3 sm:grid-cols-3";
-const TILE_PAIRS = "grid gap-3 sm:grid-cols-2";
-
-function Section({
-  id,
-  lead,
-  children,
-}: {
-  id: SectionId;
-  lead?: ReactNode;
-  children: ReactNode;
-}) {
-  return (
-    <Card as="section">
-      <h2 id={id} className={HEADING}>
-        {SECTIONS[id].title}
-      </h2>
-      {lead && <p className={BODY}>{lead}</p>}
-      {children}
-    </Card>
-  );
-}
-
-const STATUSES: { status: EventStatus; note: ReactNode }[] = [
-  { status: "geolocated", note: "An analyst placed it and stands behind it." },
+const START_HERE = [
   {
-    status: "draft",
-    note: "An imported entry awaiting its owner's review before being vouched as Geolocated.",
+    step: 1,
+    href: "/guide/tour",
+    title: "Find your way around Vidit",
+    note: "Learn the rail, map layers, event pages, statuses, approvals, and settings.",
   },
-  { status: "closed", note: "A discarded draft or a retracted geolocation." },
+  {
+    step: 2,
+    href: "/guide/submit",
+    title: "Publish your first geolocation",
+    note: "Walk through a submission from raw footage and archived links to version 1.",
+  },
+  {
+    step: 3,
+    href: "/methodology",
+    title: "Build an auditable proof",
+    note: "Match fixed visual anchors between footage and satellite imagery.",
+  },
+] as const;
+
+const WORKFLOWS = [
+  {
+    href: "/guide/submit",
+    icon: MapPin,
+    title: "Publish a geolocation manually",
+    note: "Start from footage on your device or a public URL and fill in the form.",
+    needs: ["Source file or link", "Coordinates", "Proof"],
+  },
+  {
+    href: "/import",
+    icon: Import,
+    title: "Import from X, Bluesky, or OSA",
+    note: "Bring existing geolocations in as drafts via post links, archives, bots, or OSA files.",
+    needs: ["Linked handle or OSA file"],
+  },
+  {
+    href: "/guide/assist",
+    icon: Crosshair,
+    title: "Run Assist on footage",
+    note: "Start a geolocation or proof run from /assist or @ViditBot and review the output.",
+    needs: ["Video or photo", "Optional area hint"],
+  },
+  {
+    href: "/guide/records",
+    icon: Layers,
+    title: "Organize Sources, Sites, and Cases",
+    note: "Archive reusable sources, track a site contour across satellite dates, or share a case.",
+    needs: ["Links", "Dated imagery", "Published events"],
+  },
+] as const;
+
+const ALL_GUIDES: {
+  icon: LucideIcon;
+  label: string;
+  value: string;
+  href: string;
+}[] = [
+  {
+    icon: Compass,
+    label: "Tour",
+    value: "Find your way around Vidit",
+    href: "/guide/tour",
+  },
+  {
+    icon: MapPin,
+    label: "Submit",
+    value: "Publish your first geolocation",
+    href: "/guide/submit",
+  },
+  {
+    icon: ShieldCheck,
+    label: "Methodology",
+    value: "Building a proof",
+    href: "/methodology",
+  },
+  {
+    icon: Import,
+    label: "Import",
+    value: "Import your work from X, Bluesky, and OSA",
+    href: "/import",
+  },
+  {
+    icon: Bot,
+    label: "Bot",
+    value: "Use @ViditBot on X",
+    href: "/bot",
+  },
+  {
+    icon: Crosshair,
+    label: "Assist",
+    value: "Run Assist on footage",
+    href: "/guide/assist",
+  },
+  {
+    icon: Layers,
+    label: "Records",
+    value: "Sources, Sites, and Cases",
+    href: "/guide/records",
+  },
 ];
 
-const DETECTION_STEPS = [
-  { title: "An import puts it on the map and in your Drafts queue, on your profile." },
-  { title: "You check the coordinates, the source, the proof and the date." },
-  { title: "Only you publish it: Publish makes it a geolocation under your name." },
-];
-
-const OTHERS = [
-  { icon: ClipboardCheck, title: "Request approval", note: "Ask another analyst to approve your geolocation." },
-  { icon: Users, title: "Co-geolocators", note: "Once you accept an owner's invite, every byline credits you." },
-];
-
-const SETTINGS = [
-  { icon: User, title: "Profile", note: "Your public portfolio: picture, bio and links." },
-  { icon: AtSign, title: "X handle", note: "Request the link the imports need." },
-  { icon: Settings, title: "Display", note: "Light mode, accent color, question marks." },
-];
-
-export default function GuidePage() {
+export default function GuideHubPage() {
   return (
-    <PageShell title={TITLE} back backFallback="/about">
-      <Section id="layout" lead="The rail on the left edge of every page holds the places you go.">
-        <Shot page="guide" id="layout" />
-        <h3 className={SUBHEADING}>On a phone</h3>
-        <Shot page="guide" id="layout-phone" narrow />
-      </Section>
-
-      <Section
-        id="reading-an-event"
-        lead={
-          <>
-            Every event page has the same parts, and the{" "}
-            <Link href="/methodology" className={TEXT_LINK}>
-              methodology guide
-            </Link>{" "}
-            shows how to build its proof.
-          </>
-        }
-      >
-        <Shot page="guide" id="event" />
-      </Section>
-
-      <Section id="statuses" lead="Every event carries one status, so you know what you are reading.">
-        <dl className="grid items-center gap-x-4 gap-y-3 sm:grid-cols-[auto_1fr]">
-          {STATUSES.map(({ status, note }) => (
-            <div key={status} className="contents">
-              <dt>
-                <StatusBadge status={status} />
-              </dt>
-              <dd className={NOTE}>{note}</dd>
-            </div>
-          ))}
-        </dl>
-        <h3 className={SUBHEADING}>From draft to geolocation</h3>
-        <NumberedSteps steps={DETECTION_STEPS} />
-      </Section>
-
-      <Section
-        id="bringing-your-work-in"
-        lead={
-          <>
-            The{" "}
-            <Link href="/import#detection" className={TEXT_LINK}>
-              import guide
-            </Link>{" "}
-            says what makes a draft and covers each way in.
-          </>
-        }
-      >
-        <div className={TILE_PAIRS}>
-          {IMPORT_ENTRIES.map(({ anchor, title, when }) => (
+    <PageShell
+      title={TITLE}
+      subtitle="Learn how Vidit works, from your first geolocation to imports, Assist runs, Sites, and Cases. Every form field also carries a ? tooltip."
+    >
+      <Card as="section">
+        <SectionEyebrow title="Start here" margin="none" />
+        <p className="text-sm text-neutral-300 leading-relaxed">
+          New to Vidit? Follow these three guides in order to learn the layout, publish one
+          geolocation, and build a proof another analyst can audit.
+        </p>
+        <div className="grid gap-3 sm:grid-cols-3">
+          {START_HERE.map(({ step, href, title, note }) => (
             <IconTile
-              key={anchor}
-              href={`/import#${anchor}`}
-              icon={IMPORT_GLYPH[anchor]}
+              key={href}
+              href={href}
+              icon={<span className={STEP_NUMBER}>{step}</span>}
               title={title}
-              note={when}
+              note={note}
             />
           ))}
-          <IconTile
-            href={submitHref("single")}
-            icon={glyph(Plus)}
-            title="Fill in the submit form"
-            note="Enter a geolocation manually."
-          />
         </div>
-      </Section>
+      </Card>
 
-      <Section id="working-with-others">
-        <Shot page="guide" id="approvals" />
-        <h3 className={SUBHEADING}>Your Feed</h3>
-        <Shot page="guide" id="feed" />
-        <div className={TILE_PAIRS}>
-          {OTHERS.map(({ icon, title, note }) => (
-            <IconTile key={title} icon={glyph(icon)} title={title} note={note} />
+      <Card as="section">
+        <SectionEyebrow title="Choose by workflow" margin="none" />
+        <div className="grid gap-3 sm:grid-cols-2">
+          {WORKFLOWS.map(({ href, icon, title, note, needs }) => (
+            <IconTile
+              key={href}
+              href={href}
+              icon={glyph(icon)}
+              title={title}
+              note={note}
+              needs={[...needs]}
+            />
           ))}
         </div>
-      </Section>
+      </Card>
 
-      <Section id="settings" lead="Settings sits at the foot of the rail once you are signed in.">
-        <Shot page="guide" id="notifications" />
-        <div className={TILES}>
-          {SETTINGS.map(({ icon, title, note }) => (
-            <IconTile key={title} icon={glyph(icon)} title={title} note={note} />
+      <Card as="section">
+        <div className="flex items-center gap-2">
+          <BookOpen size={14} className="text-neutral-400" />
+          <SectionEyebrow variant="heading" title="All guides" />
+        </div>
+        <div className="space-y-2">
+          {ALL_GUIDES.map(({ icon, label, value, href }) => (
+            <LinkRow
+              key={href}
+              icon={icon}
+              label={label}
+              value={value}
+              href={href}
+              external={false}
+            />
           ))}
         </div>
-      </Section>
+      </Card>
     </PageShell>
   );
 }

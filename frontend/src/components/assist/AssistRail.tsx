@@ -1,11 +1,13 @@
 "use client";
 
+import Link from "next/link";
 import { assistRunItem } from "@/components/items";
 import { Card } from "@/components/ui/Card";
 import { DetailCard, DetailRow } from "@/components/ui/DetailRow";
 import { Item } from "@/components/ui/Item";
 import { PageLoading } from "@/components/ui/PageShell";
 import { SectionEyebrow } from "@/components/ui/SectionEyebrow";
+import { TEXT_LINK } from "@/components/ui/styles";
 import {
   formatQuotaResetUtc,
   type AssistQuotaRead,
@@ -51,7 +53,14 @@ export function AssistRail({
           {runsLoading ? (
             <PageLoading variant="compact" />
           ) : !runs || runs.length === 0 ? (
-            <p className="text-sm text-neutral-500">No runs yet.</p>
+            <div className="space-y-1.5 text-sm text-neutral-500">
+              <p>No runs yet.</p>
+              <p className="text-xs">
+                <Link href="/guide/assist" className={TEXT_LINK}>
+                  Read the Assist guide
+                </Link>
+              </p>
+            </div>
           ) : (
             runs.map((run) => (
               <Item key={run.id} variant="compact" {...assistRunItem(run)} />

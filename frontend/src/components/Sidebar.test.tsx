@@ -258,10 +258,23 @@ describe("Sidebar signed-out rail", () => {
     for (const name of ["Submit", "Feed"]) {
       expect(screen.queryByRole("link", { name })).toBeNull();
     }
-    for (const name of ["Map", "Search", "About", "Sign in"]) {
+    for (const name of ["Map", "Search", "Guides", "About", "Sign in"]) {
       expect(screen.getByRole("link", { name })).toBeInTheDocument();
     }
   });
+
+  it.each(["/guide", "/guide/submit", "/methodology", "/import", "/bot"])(
+    "highlights Guides and leaves About inactive on %s",
+    (pathname) => {
+      navState.pathname = pathname;
+      render(<Sidebar />);
+
+      const guides = screen.getByRole("link", { name: "Guides" });
+      expect(guides).toHaveAttribute("href", "/guide");
+      expect(guides).not.toHaveClass("text-neutral-400");
+      expect(screen.getByRole("link", { name: "About" })).toHaveClass("text-neutral-400");
+    },
+  );
 
   it("hides Assist when disabled once signed in", () => {
     authState.user = userRow({ username: "analyst" });

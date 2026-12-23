@@ -23,6 +23,7 @@ import { setPhoneBackSlot } from "@/lib/phoneBackSlot";
 import {
   Activity,
   Bell,
+  BookOpen,
   Crosshair,
   Globe,
   Plus,
@@ -74,10 +75,9 @@ interface NavItem {
   activeFor?: (pathname: string) => boolean;
 }
 
-// Order: Map, Submit, Assist (when enabled), Feed, Search, About (public/meta plus the guides
-// hub) last. The bot guide is reached from About and X itself. Home has no slot (the logo links
-// it). Submit, Assist and Feed carry `auth: true` and hide signed-out. Profile, Notifications,
-// Settings, Sign-in and Sign-out are the identity block at the bottom.
+// Order: Map, Submit, Assist (when enabled), Feed, Search, Guides, About last. Home has no slot
+// (the logo links it). Submit, Assist and Feed carry `auth: true` and hide signed-out. Profile,
+// Notifications, Settings, Sign-in and Sign-out are the identity block at the bottom.
 const NAV_ITEMS: ReadonlyArray<NavItem> = [
   {
     href: "/map",
@@ -98,16 +98,20 @@ const NAV_ITEMS: ReadonlyArray<NavItem> = [
   { href: "/feed", icon: Activity, label: "Feed", auth: true },
   { href: "/search", icon: Search, label: "Search" },
   {
-    href: "/about",
-    icon: Info,
-    label: "About",
-    // About is the guides hub, so it stays lit on them like Map on an event detail.
+    href: "/guide",
+    icon: BookOpen,
+    label: "Guides",
     activeFor: (p) =>
-      p === "/about" ||
       p === "/guide" ||
+      p.startsWith("/guide/") ||
       p === "/methodology" ||
       p === "/import" ||
       p === "/bot",
+  },
+  {
+    href: "/about",
+    icon: Info,
+    label: "About",
   },
 ];
 
