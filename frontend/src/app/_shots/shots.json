@@ -8,15 +8,15 @@
       "dpr": 1,
       "alt": "The map with the navigation rail expanded on its left edge, signed in, each entry numbered",
       "markers": [
-        { "target": "aside a[href=\"/map\"]", "place": "right", "name": "Map", "note": "Every published event and tracked site." },
-        { "target": "aside a[href=\"/submit\"]", "place": "right", "name": "Submit", "note": "Publish a geolocation, source, site, or case, or import existing work." },
-        { "target": "aside a[href=\"/assist\"]", "place": "right", "name": "Assist", "note": "Investigate footage or test coordinates (when enabled on this instance)." },
-        { "target": "aside a[href=\"/feed\"]", "place": "right", "name": "Feed", "note": "Recent geolocations, drafts, and Assist runs." },
-        { "target": "aside a[href=\"/search\"]", "place": "right", "name": "Search", "note": "Events, sites, cases, sources, and analysts." },
-        { "target": "aside a[href=\"/guide\"]", "place": "right", "name": "Guides", "note": "Walkthroughs, methodology, and interactive tutorials." },
+        { "target": "aside a[href=\"/map\"]", "place": "right", "name": "Map", "href": "/map", "note": "Published events and tracked sites, with Basemap layers, Filters, and Go to coordinates." },
+        { "target": "aside a[href=\"/submit\"]", "place": "right", "name": "Submit", "href": "/submit", "note": "Publish a geolocation, source, site, or case, or import existing work." },
+        { "target": "aside a[href=\"/assist\"]", "place": "right", "name": "Assist", "href": "/assist", "note": "Investigate footage or test coordinates (when enabled on this instance)." },
+        { "target": "aside a[href=\"/feed\"]", "place": "right", "name": "Feed", "href": "/feed", "note": "Recent geolocations, drafts, and Assist runs." },
+        { "target": "aside a[href=\"/search\"]", "place": "right", "name": "Search", "href": "/search", "note": "Filter events, sites, cases, sources, and analysts." },
+        { "target": "aside a[href=\"/guide\"]", "place": "right", "name": "Guides", "href": "/guide", "note": "Walkthroughs, methodology, and interactive tutorials." },
         { "target": "aside a[href^=\"/profile/\"]", "place": "right", "name": "Profile", "note": "Your public portfolio and Drafts queue." },
-        { "target": "aside a[href=\"/notifications\"]", "place": "right", "name": "Notifications", "note": "Approval requests, co-geolocator invites, and alerts." },
-        { "target": "aside a[href=\"/settings\"]", "place": "right", "name": "Settings", "note": "Account details, invites, API tokens, display, notifications, and password." }
+        { "target": "aside a[href=\"/notifications\"]", "place": "right", "name": "Notifications", "href": "/notifications", "note": "Approval requests, co-geolocator invites, and alerts." },
+        { "target": "aside a[href=\"/settings\"]", "place": "right", "name": "Settings", "href": "/settings", "note": "Account details, invites, API tokens, display, notifications, and password." }
       ]
     },
     "event": {

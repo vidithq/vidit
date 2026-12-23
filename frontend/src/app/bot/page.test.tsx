@@ -50,7 +50,7 @@ describe("/bot", () => {
       screen.getByText(/geolocate east of the rail yard, camera faces north/),
     ).toBeInTheDocument();
     expect(
-      screen.getByText(/receives one reply naming where to request one/),
+      screen.getByText(/receives one reply naming where to request an account/),
     ).toBeInTheDocument();
   });
 

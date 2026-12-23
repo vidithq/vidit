@@ -61,13 +61,13 @@ const CASE_STEPS: NumberedStep[] = [
         <Link href="/search" className={TEXT_LINK}>
           Search
         </Link>{" "}
-        after filtering to <span className={TERM}>Events</span> (non-closed, credited to you).
+        after filtering to <span className={TERM}>Events</span>.
       </>
     ),
   },
   {
     title: "Add events and supporting sources",
-    body: "Add any geolocated or draft event credited to you (closed events are ineligible). Events sort chronologically on one coverage map.",
+    body: "Events sort chronologically on one coverage map alongside any supporting sources.",
   },
   {
     title: "Share or export",
@@ -311,8 +311,8 @@ export default function RecordsGuidePage() {
           Cases
         </h2>
         <p className={BODY}>
-          A <span className={TERM}>Case</span> groups your geolocations and supporting sources into
-          one narrative page.
+          A <span className={TERM}>Case</span> groups geolocated or draft events credited to you
+          (closed events are ineligible) with supporting sources into one narrative page.
         </p>
         <NumberedSteps steps={CASE_STEPS} />
       </Card>

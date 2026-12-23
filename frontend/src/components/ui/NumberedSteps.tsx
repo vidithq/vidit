@@ -1,11 +1,13 @@
 import type { LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
-import { ACCENT_SURFACE } from "./styles";
+import Link from "next/link";
+import { ACCENT_SURFACE, TEXT_LINK } from "./styles";
 
 /** One ordered instruction: a numbered disc, a title, and prose. `icon` is an
  *  optional glyph between the disc and the text. */
 export type NumberedStep = {
   title: string;
+  href?: string;
   body?: ReactNode;
   icon?: LucideIcon;
 };
@@ -34,7 +36,7 @@ export function NumberedSteps({
   const boxed = variant === "boxed";
   return (
     <ol className={boxed ? "space-y-2" : "space-y-3 list-none"}>
-      {steps.map(({ title, body, icon: Icon }, i) => (
+      {steps.map(({ title, href, body, icon: Icon }, i) => (
         <li
           key={title}
           className={
@@ -67,7 +69,13 @@ export function NumberedSteps({
                   : "text-sm font-medium text-neutral-100"
               }
             >
-              {title}
+              {href ? (
+                <Link href={href} className={TEXT_LINK}>
+                  {title}
+                </Link>
+              ) : (
+                title
+              )}
             </p>
             {body !== undefined && (
               <div

@@ -108,10 +108,6 @@ export function GuideHubContent() {
 
       <Card as="section">
         <SectionEyebrow title="Interactive tutorials" margin="none" />
-        <p className="text-[13px] leading-relaxed text-neutral-400">
-          Launch a guided overlay directly inside the workspace. You can dismiss it at any time
-          with Escape or reopen it from here.
-        </p>
         <div className="flex flex-wrap gap-2">
           {visibleTours.map(({ href, label }) => (
             <Link key={href} href={href} className={buttonClasses("secondary")}>

@@ -3,7 +3,7 @@ import Link from "next/link";
 import { ActionIcon, buttonClasses } from "@/components/ui/Button";
 import { PageShell } from "@/components/ui/PageShell";
 import { Card } from "@/components/ui/Card";
-import { NumberedSteps } from "@/components/ui/NumberedSteps";
+import { NumberedSteps, type NumberedStep } from "@/components/ui/NumberedSteps";
 import { Pill } from "@/components/ui/Pill";
 import { TEXT_LINK } from "@/components/ui/styles";
 import { StatusBadge } from "@/components/event/StatusBadge";
@@ -44,15 +44,23 @@ const STATUSES: { status: EventStatus; note: string }[] = [
   { status: "geolocated", note: "Published and vouched for by an analyst." },
   {
     status: "draft",
-    note: "Imported entry awaiting its owner's review before publishing. Drafts stay visible on the Feed and at their URL.",
+    note: "Awaiting its owner's review before publishing. Visible on the Feed and at its URL.",
   },
   { status: "closed", note: "Discarded draft or retracted geolocation with a public reason." },
 ];
 
-const DRAFT_STEPS = [
+const DRAFT_STEPS: NumberedStep[] = [
   {
     title: "Import creates a draft",
-    body: "Drafts from X, Bluesky, Assist, or OSA imports land in the Drafts queue on your profile, split into Ready and Incomplete.",
+    body: (
+      <>
+        Work from{" "}
+        <Link href={GUIDE_ROUTES.import} className={TEXT_LINK}>
+          X, Bluesky, OSA, or Assist
+        </Link>{" "}
+        lands in the Drafts queue on your profile, split into Ready and Incomplete.
+      </>
+    ),
   },
   {
     title: "Review and complete missing fields",
@@ -60,7 +68,7 @@ const DRAFT_STEPS = [
   },
   {
     title: "Publish or discard",
-    body: "Click Publish geolocation to make it version 1 under your name, or close the draft if it should not be published.",
+    body: "Click Publish geolocation for version 1 under your name, or close the draft.",
   },
 ];
 
@@ -87,8 +95,8 @@ export default function SubmitGuidePage() {
           <Link href={submitHref("single")} className={TEXT_LINK}>
             Submit
           </Link>{" "}
-          and choose <span className={TERM}>Geolocation</span> to publish a public version 1 under
-          your name. Six items are required on a fresh form.
+          and choose <span className={TERM}>Geolocation</span>. Six items are required on a fresh
+          form.
         </p>
         <div className="flex flex-wrap gap-1.5">
           {REQUIRED_ITEMS.map((item) => (
@@ -99,35 +107,34 @@ export default function SubmitGuidePage() {
         </div>
         <ul className={LIST}>
           <li>
-            <span className={TERM}>Sources and archiving:</span> upload raw footage or attach an
-            existing source, add its public URLs (never your own geolocation post), and pick its{" "}
-            <span className={TERM}>Role</span> (Direct, Indirect, or Context). Clicking{" "}
-            <span className={TERM}>Archive</span> opens a Wayback Machine Save Page Now link and a
-            paste box for the resulting Wayback, archive.today, or Ghostarchive snapshot URL.
+            <span className={TERM}>Sources and Archive:</span> link public URLs (never your own
+            geolocation post), pick a <span className={TERM}>Role</span> (Direct, Indirect, or
+            Context), and use <span className={TERM}>Archive</span> to open Wayback Save Page Now
+            and paste back the snapshot URL. See{" "}
+            <Link href={`${GUIDE_ROUTES.records}#sources`} className={TEXT_LINK}>
+              Sources
+            </Link>{" "}
+            to reuse existing files.
           </li>
           <li>
-            <span className={TERM}>Graphic content:</span> open{" "}
-            <span className={TERM}>Capture details</span> on a source to turn on{" "}
+            <span className={TERM}>Graphic content:</span> inside{" "}
+            <span className={TERM}>Capture details</span> on a source, turn on{" "}
             <span className={TERM}>Graphic content</span> for footage showing death, injury, or
             human remains.
           </li>
           <li>
-            <span className={TERM}>Coordinates and Proof:</span> pin the ground target (not the
-            camera position) and attach at least one annotated comparison image. See{" "}
+            <span className={TERM}>Target and Proof:</span> pin the ground target (not the camera
+            position) and attach at least one annotated comparison image (see{" "}
             <Link href={GUIDE_ROUTES.methodology} className={TEXT_LINK}>
               Building a proof
-            </Link>{" "}
-            and{" "}
-            <Link href={`${GUIDE_ROUTES.records}#sources`} className={TEXT_LINK}>
-              Sources
             </Link>
-            .
+            ).
           </li>
           <li>
             <span className={TERM}>Publishing checks:</span> clicking{" "}
             <span className={TERM}>Publish geolocation</span> confirms via a second click, or opens
-            a confirmation dialog if Vidit detects a matching source, a nearby duplicate, or an
-            archive snapshot mismatch.
+            a dialog if Vidit flags a matching source, nearby duplicate, or archive snapshot
+            mismatch.
           </li>
         </ul>
       </Card>
@@ -136,13 +143,7 @@ export default function SubmitGuidePage() {
         <h2 id="statuses" className={SECTION}>
           Statuses and the Drafts queue
         </h2>
-        <p className={BODY}>
-          Every event carries one status. Imported work from{" "}
-          <Link href={GUIDE_ROUTES.import} className={TEXT_LINK}>
-            X, Bluesky, OSA, or Assist
-          </Link>{" "}
-          starts as a draft so you verify it before it counts as a geolocation.
-        </p>
+        <p className={BODY}>Events move through three statuses.</p>
         <dl className="grid items-center gap-x-4 gap-y-3 sm:grid-cols-[auto_1fr]">
           {STATUSES.map(({ status, note }) => (
             <div key={status} className="contents">

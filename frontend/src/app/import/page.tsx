@@ -83,10 +83,8 @@ export default function ImportGuidePage() {
     <PublicGuideShell title={TITLE} column="wide">
       <Card as="section">
         <p className={BODY}>
-          Vidit reads geolocations you already publish on X or Bluesky into
-          drafts for review, or imports structured OSA packages from tools such
-          as Azimut. Social imports work for the X or Bluesky handle linked to
-          your account by an administrator.
+          Import geolocations from your linked X or Bluesky handle (linked by an
+          administrator) or from an OSA file.
         </p>
         <h2 className={SECTION}>Four ways in</h2>
         <div className="grid gap-3 sm:grid-cols-2">
@@ -161,13 +159,9 @@ export default function ImportGuidePage() {
             Submit
           </Link>
           , pick <span className={TERM}>From a social post</span>, and paste
-          the link to one of your own X or Bluesky posts. Vidit creates the
-          draft immediately and opens it for review when no warnings apply. For
-          third-party footage, use the manual Geolocation form instead.
-        </p>
-        <p className={NOTE}>
-          Warnings and refusals appear on the page with no public reply on X or
-          Bluesky, making this the option when you want no public trace.
+          one of your own X or Bluesky posts. Warnings and refusals appear on
+          the page with no public reply on X or Bluesky. For third-party
+          footage, use the manual Geolocation form instead.
         </p>
       </Card>
 

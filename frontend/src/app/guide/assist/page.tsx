@@ -6,7 +6,7 @@ import { Callout } from "@/components/ui/Callout";
 import { PageShell } from "@/components/ui/PageShell";
 import { Card } from "@/components/ui/Card";
 import { IconTile } from "@/components/ui/IconTile";
-import { NumberedSteps } from "@/components/ui/NumberedSteps";
+import { NumberedSteps, type NumberedStep } from "@/components/ui/NumberedSteps";
 import { Pill } from "@/components/ui/Pill";
 import { TEXT_LINK } from "@/components/ui/styles";
 import { GUIDE_ROUTES } from "@/lib/routes";
@@ -33,22 +33,31 @@ const TERM = "text-neutral-100";
 
 const glyph = (Icon: LucideIcon) => <Icon size={13} strokeWidth={1.8} />;
 
-const WORKSPACE_STEPS = [
+const WORKSPACE_STEPS: NumberedStep[] = [
   {
     title: "Import a public post link",
-    body: "Paste a link from X, public Telegram, TikTok, or Facebook and click Import. Use Add post to include additional posts from the same scene. Local file uploads are not accepted on Assist.",
+    body: (
+      <>
+        Open{" "}
+        <Link href="/assist" className={TEXT_LINK}>
+          Assist
+        </Link>
+        , paste a link from X, public Telegram, TikTok, or Facebook, and click Import. Use Add post
+        for additional posts from the same scene. Local file uploads are not accepted.
+      </>
+    ),
   },
   {
     title: "Focus multi-shot videos",
-    body: "For videos with multiple cuts, click or drag across the shots showing the scene to geolocate. Open Edit clips for exact timestamps, or Capture frame to add a sharp still.",
+    body: "Click or drag across the detected cuts showing the scene to geolocate. Open Edit clips for exact timestamps, or Capture frame to add a sharp still.",
   },
   {
     title: "Add Context and Location",
-    body: "Post text fills Context automatically (up to 3,000 characters). Open Location to draw a Polygon or Radius for Geolocate, or switch to Target location to drop a point for Build proof.",
+    body: "Post text fills Context automatically (up to 3,000 characters). Open Location to draw a Polygon or Radius for Geolocate, or switch to Target location for Build proof.",
   },
   {
     title: "Confirm and monitor",
-    body: "Click Start geolocation or Build proof to check media, clips, and remaining quota. Most runs finish in 4 to 8 minutes, and you can cancel an active run from its page.",
+    body: "Review media, clips, and quota before starting. Runs take 4 to 8 minutes and can be cancelled from the run page.",
   },
 ];
 
@@ -103,6 +112,8 @@ export default function AssistGuidePage() {
           Assist investigates conflict footage against satellite and map imagery in two modes:{" "}
           <span className={TERM}>Geolocate</span> searches for the location, and{" "}
           <span className={TERM}>Build proof</span> tests a target coordinate you already suspect.
+          Daily <span className={TERM}>Geolocate</span> and{" "}
+          <span className={TERM}>Build proof</span> quotas reset at 00:00 UTC.
         </p>
         <Callout>
           <span className="font-medium text-neutral-100">Public immediately:</span> every Assist run
@@ -113,33 +124,12 @@ export default function AssistGuidePage() {
           </Link>
           ). Do not submit unpublished, private, or sensitive material.
         </Callout>
-        <ul className={LIST}>
-          <li>
-            <span className={TERM}>Daily quota:</span> the right rail on{" "}
-            <Link href="/assist" className={TEXT_LINK}>
-              /assist
-            </Link>{" "}
-            tracks your remaining <span className={TERM}>Geolocate</span> and{" "}
-            <span className={TERM}>Build proof</span> runs. Quotas reset daily at 00:00 UTC.
-          </li>
-          <li>
-            <span className={TERM}>Runtime:</span> runs typically take 4 to 8 minutes. Nothing
-            publishes as a geolocation until an analyst reviews and publishes it.
-          </li>
-        </ul>
       </Card>
 
       <Card as="section">
         <h2 id="workspace" className={SECTION}>
           Start a run from /assist
         </h2>
-        <p className={BODY}>
-          Open{" "}
-          <Link href="/assist" className={TEXT_LINK}>
-            Assist
-          </Link>{" "}
-          from the rail when enabled on your account.
-        </p>
         <NumberedSteps steps={WORKSPACE_STEPS} />
       </Card>
 
@@ -148,11 +138,10 @@ export default function AssistGuidePage() {
           Reading a run page
         </h2>
         <p className={BODY}>
-          The status badge and next actions sit at the top of the run page, right under the title.
-          Active runs show <span className={TERM}>Queued</span> or{" "}
-          <span className={TERM}>Running</span> with live steps; stopped runs show{" "}
-          <span className={TERM}>Failed</span> or <span className={TERM}>Cancelled</span> with{" "}
-          <span className={TERM}>Try again</span>.
+          The status badge and next actions sit at the top of the run page. Active runs show{" "}
+          <span className={TERM}>Queued</span> or <span className={TERM}>Running</span> with live
+          steps; stopped runs show <span className={TERM}>Failed</span> or{" "}
+          <span className={TERM}>Cancelled</span> with <span className={TERM}>Try again</span>.
         </p>
         <dl className="grid gap-x-8 gap-y-5 border-t border-neutral-800 pt-4 sm:grid-cols-2">
           {OUTCOMES.map(({ badge, accent, title, note }) => (
@@ -174,9 +163,8 @@ export default function AssistGuidePage() {
             <span className={TERM}>Proposed landmarks</span> when relevant.
           </li>
           <li>
-            <span className={TERM}>Always audit first:</span> treat Assist as a research aid, not
-            an authority. Check every landmark against satellite imagery before publishing under
-            your name.
+            <span className={TERM}>Always audit first:</span> nothing publishes automatically. Check
+            every landmark against satellite imagery before publishing under your name.
           </li>
         </ul>
       </Card>

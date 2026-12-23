@@ -9,12 +9,13 @@ import SHOTS from "./shots.json";
 type Shots = typeof SHOTS;
 type ShotRef = { [P in keyof Shots]: { page: P; id: keyof Shots[P] } }[keyof Shots];
 type Size = { width: number; height: number };
+type ShotMarker = { name: string; note: string; href?: string };
 type ShotSpec = {
   file: string;
   alt: string;
   viewport: Size;
   clip?: Size;
-  markers: { name: string; note: string }[];
+  markers: ShotMarker[];
 };
 
 const FRAME = "rounded-lg border border-neutral-800 bg-neutral-900";
@@ -38,7 +39,11 @@ export function Shot({
       />
       <figcaption className="space-y-3">
         <NumberedSteps
-          steps={shot.markers.map(({ name, note }) => ({ title: name, body: note }))}
+          steps={shot.markers.map(({ name, note, href }) => ({
+            title: name,
+            href,
+            body: note,
+          }))}
         />
         {children}
       </figcaption>

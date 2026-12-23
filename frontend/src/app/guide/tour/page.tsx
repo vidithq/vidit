@@ -69,23 +69,14 @@ export default function GuideTourPage() {
     <PageShell title={TITLE} column="wide" back backFallback={GUIDE_ROUTES.hub}>
       <Section
         id="layout"
-        lead="The navigation rail on the left edge opens every surface on Vidit."
+        lead={
+          <>
+            Every surface opens from the left rail. Inline <span className={TERM}>?</span> icons
+            explain controls in place.
+          </>
+        }
       >
-        <Shot page="guide" id="layout">
-          <p className={NOTE}>
-            Use{" "}
-            <Link href="/map" className={TEXT_LINK}>
-              Map
-            </Link>{" "}
-            to explore published events and sites with Basemap layers, Filters, and Go to
-            coordinates, or use{" "}
-            <Link href="/search" className={TEXT_LINK}>
-              Search
-            </Link>{" "}
-            to filter across records. Inline <span className={TERM}>?</span> icons explain every
-            control in place.
-          </p>
-        </Shot>
+        <Shot page="guide" id="layout" />
       </Section>
 
       <Section
@@ -129,7 +120,7 @@ export default function GuideTourPage() {
 
       <Section
         id="working-with-others"
-        lead="Peer approvals vouch for the current version of a geolocation."
+        lead="Other analysts can vouch for a version or join the byline."
       >
         <Shot page="guide" id="approvals" />
         <dl className="grid gap-x-8 gap-y-3 border-t border-neutral-800 pt-4 sm:grid-cols-2">

@@ -22,10 +22,20 @@ describe("/guide/tour", () => {
     expect(ids).toEqual(ANCHORS);
   });
 
-  it("links the map, search, and methodology guide", () => {
+  it("links rail surfaces directly inside the layout legend and links methodology", () => {
     const { container } = render(<GuideTourPage />);
 
-    for (const href of ["/map", "/search", "/methodology"]) {
+    for (const href of [
+      "/map",
+      "/submit",
+      "/assist",
+      "/feed",
+      "/search",
+      "/guide",
+      "/notifications",
+      "/settings",
+      "/methodology",
+    ]) {
       expect(container.querySelector(`a[href="${href}"]`)).not.toBeNull();
     }
   });
