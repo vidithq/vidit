@@ -77,7 +77,7 @@ const SUBMIT_TOUR_STEPS: readonly WalkthroughStep<EventTourTarget>[] = [
   {
     target: "details",
     title: "Details",
-    body: "Set the event date (UTC) when established, choose the armed conflict, add tags, and link a Site if relevant.",
+    body: "Set Event date (UTC) when established, choose Conflict, add Tags, and link a Site if relevant.",
   },
   {
     target: "proof",
@@ -484,8 +484,8 @@ function SubmitForm() {
   return (
     <PageShell
       title="Submit"
-      guideHref="/guide/tour#bringing-your-work-in"
-      guideLabel="Bringing your work in guide"
+      guideHref="/guide"
+      guideLabel="Guides"
       column="wide"
     >
       <SubmitChooser />

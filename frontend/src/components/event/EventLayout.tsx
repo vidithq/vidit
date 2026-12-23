@@ -33,7 +33,7 @@ export function EventLayout({
 
   useEffect(() => {
     if (activeTourTarget === "sources") {
-      sourcesRef.current?.scrollIntoView?.({ behavior: "smooth", block: "center" });
+      sourcesRef.current?.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
     } else if (activeTourTarget === "location") {
       locationRef.current?.scrollIntoView?.({ behavior: "smooth", block: "center" });
     } else if (activeTourTarget === "details") {

@@ -59,7 +59,7 @@ const MAP_TOUR_STEPS: readonly WalkthroughStep<MapTourTarget>[] = [
   {
     target: "basemap",
     title: "Basemap",
-    body: "Open Basemap at the bottom left to switch styles, toggle map layers, or enable NASA VIIRS imagery and FIRMS fires.",
+    body: "Open Basemap at the bottom left to switch styles, toggle map layers, or enable daily satellite imagery and fire detections.",
   },
   {
     target: "inspect",

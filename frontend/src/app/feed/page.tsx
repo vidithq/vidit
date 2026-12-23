@@ -142,8 +142,6 @@ function FeedPageBody() {
   return (
     <PageShell
       title="Feed"
-      guideHref="/guide/tour#working-with-others"
-      guideLabel="Feed guide"
       rail={<FilterCard {...panel} {...tally} />}
       railLabel="Filters"
       narrowRail="hidden"

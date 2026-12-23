@@ -32,7 +32,7 @@ const START_HERE = [
     step: 1,
     href: "/guide/tour",
     title: "Tour Vidit",
-    note: "Layout, map layers, event pages, statuses, and settings.",
+    note: "Layout, map layers, event pages, statuses, and approvals.",
   },
   {
     step: 2,

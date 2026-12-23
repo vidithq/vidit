@@ -67,7 +67,7 @@ const SITE_TOUR_STEPS: readonly WalkthroughStep<SiteTourTarget>[] = [
   {
     target: "details",
     title: "Details",
-    body: "Choose the site kind, then click Publish site. Any analyst can file newer captures afterward.",
+    body: "Choose Kind, then click Publish site. Any analyst can file newer captures afterward.",
   },
 ];
 
@@ -212,7 +212,7 @@ function NewSitePageBody() {
         guideHref="/guide/records#sites"
         guideLabel="Sites guide"
         titleField={
-          <div className={walkthroughSpotlightClass(tour.activeTarget, "name")}>
+          <div className={walkthroughSpotlightClass(tour.activeTarget, "name") ? `m-1 ${walkthroughSpotlightClass(tour.activeTarget, "name")}` : undefined}>
             <SiteNameField value={name} onChange={setName} invalid={flagged && !name.trim()} form={formId} />
           </div>
         }

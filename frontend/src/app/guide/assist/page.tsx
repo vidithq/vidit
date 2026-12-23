@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { Bot, Crosshair, MapPin, Radar, Search, ShieldAlert, type LucideIcon } from "lucide-react";
+import { Bot, Crosshair, type LucideIcon } from "lucide-react";
 import { ActionIcon, buttonClasses } from "@/components/ui/Button";
 import { PageShell } from "@/components/ui/PageShell";
 import { Card } from "@/components/ui/Card";
@@ -31,33 +31,28 @@ const TERM = "text-neutral-100";
 const glyph = (Icon: LucideIcon) => <Icon size={13} strokeWidth={1.8} />;
 
 const OUTCOMES: {
-  icon: LucideIcon;
   badge: string;
   accent?: boolean;
   title: string;
   note: string;
 }[] = [
   {
-    icon: MapPin,
     badge: "Place found / Verified",
     accent: true,
     title: "Matched location and proof",
     note: "Returns the proof figure, proof summary, and matched coordinates. Use Create draft or Download .osa.zip at the top right after auditing every landmark.",
   },
   {
-    icon: Radar,
     badge: "Search lead",
     title: "Suggested search area",
     note: "Returns search notes, a next-check hint, a suggested search circle, and ruled-out or considered candidates. Click Retry with this area to narrow further.",
   },
   {
-    icon: ShieldAlert,
     badge: "Unverified",
     title: "Unverified location or proof",
     note: "Shows candidate coordinates or ruled-out spots without a confirmed visual proof. Click Retry proof only when offered, or adjust the target.",
   },
   {
-    icon: Search,
     badge: "Not found",
     title: "No confirmed match",
     note: "Lists search notes, ruled-out candidates, and proposed landmarks. Click Try again with tighter clips, a smaller search area, or extra clues in Context.",
@@ -118,23 +113,17 @@ export default function AssistGuidePage() {
         <p className={BODY}>
           The outcome badge and next actions sit at the top of the run page, right under the title.
         </p>
-        <div className="grid gap-3 sm:grid-cols-2">
-          {OUTCOMES.map(({ icon, badge, accent, title, note }) => (
-            <div
-              key={badge}
-              className="rounded-lg border border-neutral-800 bg-neutral-900 p-4 space-y-2"
-            >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="inline-flex items-center gap-1.5 text-sm font-medium text-neutral-100">
-                  {glyph(icon)}
-                  {title}
-                </span>
+        <dl className="grid gap-x-8 gap-y-5 border-t border-neutral-800 pt-4 sm:grid-cols-2">
+          {OUTCOMES.map(({ badge, accent, title, note }) => (
+            <div key={badge} className="space-y-1.5">
+              <dt className="flex flex-wrap items-center gap-2">
                 <Pill tone={accent ? "accent" : "neutral"}>{badge}</Pill>
-              </div>
-              <p className={NOTE}>{note}</p>
+                <span className="text-sm font-medium text-neutral-100">{title}</span>
+              </dt>
+              <dd className={NOTE}>{note}</dd>
             </div>
           ))}
-        </div>
+        </dl>
         <ul className={LIST}>
           <li>
             <span className={TERM}>Candidate locations:</span> runs list{" "}

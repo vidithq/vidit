@@ -28,10 +28,11 @@ const LIST = `list-disc space-y-1.5 pl-4 ${NOTE}`;
 const TERM = "text-neutral-100";
 
 const REQUIRED_ITEMS = [
-  "Source file (direct or indirect)",
-  "Subject coordinates",
-  "Armed conflict",
-  "Visual proof",
+  "Title",
+  "Source file",
+  "Coordinates",
+  "Conflict",
+  "Proof",
 ];
 
 export default function SubmitGuidePage() {
@@ -53,7 +54,7 @@ export default function SubmitGuidePage() {
           What you need
         </h2>
         <p className={BODY}>
-          Publishing creates a public version 1 under your name. Four items are required.
+          Publishing creates a public version 1 under your name. Five items are required.
         </p>
         <div className="flex flex-wrap gap-1.5">
           {REQUIRED_ITEMS.map((item) => (

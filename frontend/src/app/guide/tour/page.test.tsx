@@ -11,9 +11,7 @@ const ANCHORS = [
   "map-and-search",
   "reading-an-event",
   "statuses",
-  "bringing-your-work-in",
   "working-with-others",
-  "settings",
 ];
 
 describe("/guide/tour", () => {
@@ -24,18 +22,10 @@ describe("/guide/tour", () => {
     expect(ids).toEqual(ANCHORS);
   });
 
-  it("links the map tutorial, methodology, submit chooser, import, manual submit, Assist, and records guides", () => {
+  it("links the map, search, map tutorial, and methodology guide", () => {
     const { container } = render(<GuideTourPage />);
 
-    for (const href of [
-      "/map?tour=1",
-      "/methodology",
-      "/submit",
-      "/import",
-      "/guide/submit",
-      "/guide/assist",
-      "/guide/records",
-    ]) {
+    for (const href of ["/map", "/search", "/map?tour=1", "/methodology"]) {
       expect(container.querySelector(`a[href="${href}"]`)).not.toBeNull();
     }
   });
@@ -50,14 +40,13 @@ describe("/guide/tour", () => {
     }
   });
 
-  it("leads the signed-in sections with their screenshots", () => {
+  it("leads the approvals section with its screenshot", () => {
     render(<GuideTourPage />);
 
     const shotsIn = (id: string) =>
       Array.from(document.getElementById(id)!.closest("section")!.querySelectorAll("img")).map(
         (img) => img.getAttribute("alt"),
       );
-    expect(shotsIn("working-with-others")).toEqual([SHOTS.guide.approvals.alt, SHOTS.guide.feed.alt]);
-    expect(shotsIn("settings")).toEqual([SHOTS.guide.notifications.alt]);
+    expect(shotsIn("working-with-others")).toEqual([SHOTS.guide.approvals.alt]);
   });
 });

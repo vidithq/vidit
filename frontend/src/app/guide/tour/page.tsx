@@ -1,11 +1,9 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import Link from "next/link";
-import { Crosshair, Import, Layers, Plus, type LucideIcon } from "lucide-react";
 import { ActionIcon, buttonClasses } from "@/components/ui/Button";
 import { PageShell } from "@/components/ui/PageShell";
 import { Card } from "@/components/ui/Card";
-import { IconTile } from "@/components/ui/IconTile";
 import { NumberedSteps } from "@/components/ui/NumberedSteps";
 import { TEXT_LINK } from "@/components/ui/styles";
 import { StatusBadge } from "@/components/event/StatusBadge";
@@ -14,12 +12,11 @@ import { staticPageMetadata } from "../../_og/metadata";
 import { Shot } from "../../_shots/Shot";
 
 // Signed-in product tour (gated by `proxy.ts` and `guide/layout.tsx`). Section ids are contract:
-// other pages and guides link to `#layout`, `#map-and-search`, `#statuses`, `#bringing-your-work-in`,
-// `#working-with-others`, and `#settings`.
+// other pages and guides link to `#layout`, `#map-and-search`, `#statuses`, and `#working-with-others`.
 
 const TITLE = "Find your way around Vidit";
 const DESCRIPTION =
-  "Tour Vidit: the navigation rail, map layers and search filters, reading an event, statuses, bringing your work in, working with other analysts, and your settings.";
+  "Tour Vidit: the navigation rail, map layers and search, reading an event, statuses, and peer approvals.";
 
 export const metadata: Metadata = staticPageMetadata({
   path: "/guide/tour",
@@ -27,16 +24,12 @@ export const metadata: Metadata = staticPageMetadata({
   description: DESCRIPTION,
 });
 
-const glyph = (Icon: LucideIcon) => <Icon size={13} strokeWidth={1.8} />;
-
 const SECTIONS = {
   layout: { title: "The layout" },
   "map-and-search": { title: "The map and search" },
   "reading-an-event": { title: "Reading an event" },
   statuses: { title: "The statuses" },
-  "bringing-your-work-in": { title: "Bringing your work in" },
-  "working-with-others": { title: "Working with others" },
-  settings: { title: "Your settings" },
+  "working-with-others": { title: "Approvals and co-geolocators" },
 } as const;
 
 type SectionId = keyof typeof SECTIONS;
@@ -45,7 +38,6 @@ const HEADING = "text-sm font-medium text-neutral-200 max-sm:scroll-mt-16";
 const SUBHEADING = "text-sm font-medium text-neutral-100";
 const BODY = "text-sm text-neutral-300 leading-relaxed";
 const NOTE = "text-[13px] leading-relaxed text-neutral-400";
-const TILE_PAIRS = "grid gap-3 sm:grid-cols-2";
 
 function Section({
   id,
@@ -72,20 +64,6 @@ function Section({
   );
 }
 
-/** Static reference list: plain bold term and lighter note, visually distinct from clickable tiles. */
-function TermGrid({ items }: { items: readonly { title: string; note: string }[] }) {
-  return (
-    <dl className="grid gap-x-8 gap-y-3 border-t border-neutral-800 pt-4 sm:grid-cols-2">
-      {items.map(({ title, note }) => (
-        <div key={title}>
-          <dt className="text-sm font-medium text-neutral-100">{title}</dt>
-          <dd className={NOTE}>{note}</dd>
-        </div>
-      ))}
-    </dl>
-  );
-}
-
 const STATUSES: { status: EventStatus; note: ReactNode }[] = [
   { status: "geolocated", note: "Published and vouched for by an analyst." },
   { status: "draft", note: "Imported entry awaiting its owner's review before publishing." },
@@ -107,43 +85,9 @@ const DETECTION_STEPS = [
   },
 ];
 
-const SUBMIT_PATHS = [
-  {
-    href: "/import",
-    icon: Import,
-    title: "Import",
-    note: "Bring in X or Bluesky posts, an X archive, an OSA file, or tag @ViditBot.",
-  },
-  {
-    href: "/guide/submit",
-    icon: Plus,
-    title: "New geolocation",
-    note: "Submit raw footage manually from the form.",
-  },
-  {
-    href: "/guide/records",
-    icon: Layers,
-    title: "New source, site, or case",
-    note: "Archive reusable evidence, monitor a place over time, or bundle events.",
-  },
-  {
-    href: "/guide/assist",
-    icon: Crosshair,
-    title: "Run Assist",
-    note: "Investigate a clip or test candidate coordinates.",
-  },
-];
-
-const OTHERS = [
+const COLLABORATION = [
   { title: "Request approval", note: "Ask another analyst to review the current version." },
   { title: "Co-geolocators", note: "Invite contributors so every byline credits them once accepted." },
-];
-
-const SETTINGS = [
-  { title: "Profile", note: "Picture, bio, and links on your public portfolio." },
-  { title: "X and Bluesky handles", note: "Link handles used by social imports and @ViditBot." },
-  { title: "API tokens", note: "Create or revoke tokens for external OSA tools." },
-  { title: "Display", note: "Theme, accent color, and inline field help tooltips." },
 ];
 
 export default function GuideTourPage() {
@@ -215,34 +159,18 @@ export default function GuideTourPage() {
       </Section>
 
       <Section
-        id="bringing-your-work-in"
-        lead={
-          <>
-            Open{" "}
-            <Link href="/submit" className={TEXT_LINK}>
-              Submit
-            </Link>{" "}
-            to import existing work or create a new record.
-          </>
-        }
+        id="working-with-others"
+        lead="Peer approvals vouch for the current version of a geolocation."
       >
-        <div className={TILE_PAIRS}>
-          {SUBMIT_PATHS.map(({ href, icon, title, note }) => (
-            <IconTile key={href} href={href} icon={glyph(icon)} title={title} note={note} />
-          ))}
-        </div>
-      </Section>
-
-      <Section id="working-with-others">
         <Shot page="guide" id="approvals" />
-        <h3 className={SUBHEADING}>Your Feed</h3>
-        <Shot page="guide" id="feed" />
-        <TermGrid items={OTHERS} />
-      </Section>
-
-      <Section id="settings" lead="Settings sits at the foot of the rail once you are signed in.">
-        <Shot page="guide" id="notifications" />
-        <TermGrid items={SETTINGS} />
+        <dl className="grid gap-x-8 gap-y-3 border-t border-neutral-800 pt-4 sm:grid-cols-2">
+          {COLLABORATION.map(({ title, note }) => (
+            <div key={title}>
+              <dt className="text-sm font-medium text-neutral-100">{title}</dt>
+              <dd className={NOTE}>{note}</dd>
+            </div>
+          ))}
+        </dl>
       </Section>
     </PageShell>
   );

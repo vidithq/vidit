@@ -30,7 +30,7 @@
         { "target": "role=button[name=\"Basemap\"]", "place": "right", "name": "Basemap", "note": "Opens style presets, map layers, and satellite overlays." },
         { "target": "role=group[name=\"Vidit basemaps\"]", "place": "right", "name": "Presets", "note": "Auto, Dark, Light, Streets, Terrain, and Satellite 2016." },
         { "target": "role=switch[name=\"Roads\"]", "place": "right", "name": "Layers", "note": "Roads, buildings, military areas, airports, relief, and borders." },
-        { "target": "role=switch[name=\"Daily satellite imagery\"]", "place": "right", "name": "Overlays", "note": "NASA VIIRS daily imagery and FIRMS fire detections." }
+        { "target": "role=switch[name=\"Daily satellite imagery\"]", "place": "right", "name": "Overlays", "note": "Coordinate grid, daily satellite imagery, and fire detections." }
       ]
     },
     "event": {
@@ -64,32 +64,6 @@
         { "target": "section[aria-label=\"Approvals\"] li", "place": "left", "name": "Approval stamps", "note": "Analysts who back the current version." },
         { "target": "section[aria-label=\"Approvals\"] >> role=button[name=\"Approve\"]", "place": "right", "name": "Approve", "note": "Adds your stamp to the current version after confirmation." }
       ]
-    },
-    "feed": {
-      "file": "feed.webp",
-      "route": "/feed",
-      "session": "signed-in",
-      "viewport": { "width": 1440, "height": 900 },
-      "dpr": 1,
-      "alt": "The Feed page, signed in, numbered",
-      "markers": [
-        { "target": "role=switch[name=\"Following\"]", "place": "right", "name": "Following", "note": "Limit the feed to analysts you follow." },
-        { "target": "article >> nth=0", "place": "left", "name": "Feed item", "note": "Open any geolocation, draft, or Assist run." },
-        { "target": "aside[aria-label=\"Filters\"]", "place": "top-left", "name": "Filters", "note": "Narrow by type, conflict, dates, source, or approvals." }
-      ]
-    },
-    "notifications": {
-      "file": "notifications.webp",
-      "route": "/settings",
-      "session": "signed-in",
-      "viewport": { "width": 1440, "height": 900 },
-      "clip": { "x": 0, "y": 0, "width": 1040, "height": 540 },
-      "dpr": 1,
-      "alt": "The Notifications card of Settings, numbered",
-      "markers": [
-        { "target": "role=group[name=\"Accept approval requests from\"]", "place": "left", "name": "Approval requests", "note": "Choose who can ask you for an approval." },
-        { "target": "role=switch[name=\"New follower\"]", "place": "left", "name": "Email switches", "note": "Toggle email alerts per notification type." }
-      ]
     }
   },
   "import": {
@@ -98,14 +72,13 @@
       "route": "/submit",
       "session": "signed-in",
       "viewport": { "width": 1440, "height": 1240 },
-      "clip": { "x": 96, "y": 24, "width": 1248, "height": 1160 },
+      "clip": { "x": 96, "y": 24, "width": 1248, "height": 412 },
       "dpr": 1,
-      "alt": "The Submit chooser, signed in, with Import and New workflows numbered",
+      "alt": "The Import row of the Submit chooser, signed in, with OSA file, Bulk import, and From a social post numbered",
       "markers": [
         { "target": "role=group[name=\"Submission mode\"] >> role=link[name=/^OSA file/]", "place": "top-left", "name": "OSA file", "note": "Import a .osa.json or .osa.zip package from Azimut or another tool." },
         { "target": "role=group[name=\"Submission mode\"] >> role=link[name=/^Bulk import/]", "place": "top-left", "name": "Bulk import", "note": "Upload your X archive to recover past geolocations as drafts." },
-        { "target": "role=group[name=\"Submission mode\"] >> role=link[name=/^From a social post/]", "place": "top-left", "name": "From a social post", "note": "Paste one of your own X or Bluesky posts." },
-        { "target": "role=group[name=\"Submission mode\"] >> role=link[name=/^Geolocation/]", "place": "top-left", "name": "Geolocation", "note": "Publish a single event manually from raw footage." }
+        { "target": "role=group[name=\"Submission mode\"] >> role=link[name=/^From a social post/]", "place": "top-left", "name": "From a social post", "note": "Paste one of your own X or Bluesky posts." }
       ]
     }
   },
@@ -120,8 +93,8 @@
       "alt": "The manual geolocation submit form, signed in, with its sections numbered",
       "markers": [
         { "target": "role=heading[name=/^Sources/]", "place": "left", "name": "Sources", "note": "Upload raw footage or attach an existing source, paste public URLs (never your own post), and click Archive to save snapshots." },
-        { "target": "role=heading[name=\"Location\"]", "place": "left", "name": "Location", "note": "Enter decimal coordinates or click the map on the ground target, not where the camera stood." },
-        { "target": "role=heading[name=\"Details\"]", "place": "left", "name": "Details", "note": "Write a short factual title, set the event date (UTC) when established, choose the armed conflict, and link a Site if relevant." },
+        { "target": "role=heading[name=\"Location\"]", "place": "right", "name": "Location", "note": "Enter decimal coordinates or click the map on the ground target, not where the camera stood." },
+        { "target": "role=heading[name=\"Details\"]", "place": "left", "name": "Details", "note": "Set Event date (UTC) when established, choose Conflict, add Tags, and link a Site if relevant." },
         { "target": "role=heading[name=\"Proof\"]", "place": "left", "name": "Proof", "note": "Attach an annotated comparison image and a brief matching explanation." },
         { "target": "role=button[name=\"Publish geolocation\"]", "place": "left", "name": "Publish geolocation", "note": "Click twice to confirm version 1." }
       ]
@@ -157,7 +130,7 @@
         { "target": "role=textbox[name=\"Name\"]", "place": "left", "name": "Name", "note": "Short factual name for the site. Earlier names stay readable in History." },
         { "target": "role=heading[name=/^Sources/]", "place": "left", "name": "Sources", "note": "First dated satellite capture (UTC) with its full provider permalink and a factual note." },
         { "target": "role=heading[name=\"Location\"]", "place": "left", "name": "Location", "note": "Trace the boundary polygon on the map. Overlapping sites are flagged, and older contours stay visible in History." },
-        { "target": "role=heading[name=\"Details\"]", "place": "left", "name": "Details", "note": "Choose the site kind and publish. Any analyst can file newer captures afterward." }
+        { "target": "role=heading[name=\"Details\"]", "place": "left", "name": "Details", "note": "Choose Kind and click Publish site. Any analyst can file newer captures afterward." }
       ]
     }
   }
