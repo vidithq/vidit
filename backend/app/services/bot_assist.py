@@ -17,6 +17,7 @@ from app.models.user import User
 from app.schemas.assist import (
     ASSIST_CONTEXT_MAX_LENGTH,
     ASSIST_MAX_CLIP_RANGES,
+    ASSIST_MAX_MEDIA,
     AssistClipRange,
     AssistRunCreate,
     AssistTarget,
@@ -308,14 +309,21 @@ def _candidate_from_source_post(post: SourcePost) -> _SourcePostCandidate:
     )
 
 
-def _pick_source_media(media: tuple[ParsedMedia, ...]) -> ParsedMedia | None:
+def _select_source_media(media: tuple[ParsedMedia, ...]) -> tuple[ParsedMedia, ...]:
+    """Select the post's photos and at most one video, in post order, up to ``ASSIST_MAX_MEDIA``."""
+    selected: list[ParsedMedia] = []
+    has_video = False
     for item in media:
         if item.kind == "video":
-            return item
-    for item in media:
-        if item.kind == "image":
-            return item
-    return None
+            if has_video:
+                continue
+            has_video = True
+        elif item.kind != "image":
+            continue
+        selected.append(item)
+        if len(selected) == ASSIST_MAX_MEDIA:
+            break
+    return tuple(selected)
 
 
 def _resolve_source_post(
@@ -325,14 +333,14 @@ def _resolve_source_post(
     mention_rec = record_by_id(mention.tweet_id, handle=mention.author_handle, client=client)
 
     # 1. Quoted post on the mention itself.
-    if mention_rec.quoted is not None and _pick_source_media(tuple(mention_rec.quoted.media)):
+    if mention_rec.quoted is not None and _select_source_media(tuple(mention_rec.quoted.media)):
         return _candidate_from_source_post(mention_rec.quoted)
     if mention_rec.quoted_status_id is not None:
         try:
             quoted_rec = record_by_id(mention_rec.quoted_status_id, handle="", client=client)
         except TweetNotAccessible:
             quoted_rec = None
-        if quoted_rec is not None and _pick_source_media(tuple(quoted_rec.media)):
+        if quoted_rec is not None and _select_source_media(tuple(quoted_rec.media)):
             return _candidate_from_record(quoted_rec)
 
     # 2. Direct parent post (third-party authors allowed in assist mode).
@@ -343,9 +351,11 @@ def _resolve_source_post(
         except TweetNotAccessible:
             parent_rec = None
         if parent_rec is not None:
-            if _pick_source_media(tuple(parent_rec.media)):
+            if _select_source_media(tuple(parent_rec.media)):
                 return _candidate_from_record(parent_rec)
-            if parent_rec.quoted is not None and _pick_source_media(tuple(parent_rec.quoted.media)):
+            if parent_rec.quoted is not None and _select_source_media(
+                tuple(parent_rec.quoted.media)
+            ):
                 return _candidate_from_source_post(parent_rec.quoted)
             if parent_rec.quoted_status_id is not None:
                 try:
@@ -354,11 +364,11 @@ def _resolve_source_post(
                     )
                 except TweetNotAccessible:
                     parent_quoted = None
-                if parent_quoted is not None and _pick_source_media(tuple(parent_quoted.media)):
+                if parent_quoted is not None and _select_source_media(tuple(parent_quoted.media)):
                     return _candidate_from_record(parent_quoted)
 
     # 3. Media attached directly to the mention post.
-    if _pick_source_media(tuple(mention_rec.media)):
+    if _select_source_media(tuple(mention_rec.media)):
         return _candidate_from_record(mention_rec)
     return None
 
@@ -447,39 +457,52 @@ def handle_assist_mention(
     if post is None:
         return AssistMentionResult(refusal="No photo or video found on the parent or quoted post.")
 
-    media_item = _pick_source_media(post.media)
-    if media_item is None:
+    media_items = _select_source_media(post.media)
+    if not media_items:
         return AssistMentionResult(refusal="No photo or video found on the parent or quoted post.")
-    if command.clip_ranges and media_item.kind != "video":
+    if command.clip_ranges and not any(item.kind == "video" for item in media_items):
         return AssistMentionResult(refusal="Video timestamps can only be used on video footage.")
 
-    fetched = fetch_cdn_media(media_item, client=ingest_client)
-    if fetched is None:
-        return AssistMentionResult(refusal="Could not fetch media from the source post.")
-    raw_bytes, content_type = fetched
-    if (
-        media_item.kind == "video"
-        and not command.clip_ranges
-        and _has_several_shots(raw_bytes, content_type)
+    fetched_items: list[tuple[ParsedMedia, bytes, str]] = []
+    for item in media_items:
+        fetched = fetch_cdn_media(item, client=ingest_client)
+        if fetched is None:
+            continue
+        raw_bytes, content_type = fetched
+        if (
+            item.kind == "video"
+            and not command.clip_ranges
+            and _has_several_shots(raw_bytes, content_type)
+        ):
+            return AssistMentionResult(shots_source_url=post.source_url)
+        fetched_items.append((item, raw_bytes, content_type))
+
+    if not fetched_items or (
+        command.clip_ranges and not any(item.kind == "video" for item, _, _ in fetched_items)
     ):
-        return AssistMentionResult(shots_source_url=post.source_url)
+        return AssistMentionResult(refusal="Could not fetch media from the source post.")
 
     source_url = post.source_url
-    try:
-        upload = uploads_service.stage_source_bytes(
-            db,
-            uploader=owner,
-            data=raw_bytes,
-            content_type=content_type,
-            source_url=source_url,
-            source_posted_at=x_status_posted_at(source_url),
-        )
-    except CodedError as exc:
-        return AssistMentionResult(refusal=str(exc))
+    source_posted_at = x_status_posted_at(source_url)
+    staged_upload_ids = []
+    for _item, raw_bytes, content_type in fetched_items:
+        try:
+            upload = uploads_service.stage_source_bytes(
+                db,
+                uploader=owner,
+                data=raw_bytes,
+                content_type=content_type,
+                source_url=source_url,
+                source_posted_at=source_posted_at,
+            )
+        except CodedError as exc:
+            return AssistMentionResult(refusal=str(exc))
+        staged_upload_ids.append(upload.id)
 
     payload = AssistRunCreate(
         mode=command.mode,
-        upload_id=upload.id,
+        upload_id=staged_upload_ids[0],
+        additional_upload_ids=staged_upload_ids[1:],
         title=_source_title(post),
         context=_compose_context(post, command.note, client=ingest_client),
         target=command.target,
