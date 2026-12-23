@@ -37,7 +37,7 @@ from app.services.bot_assist import (
     implicit_geolocate_command,
     parse_assist_command,
 )
-from app.services.detection import Outcome, linked_owner, persist_detections
+from app.services.detection import Outcome, linked_owner, linked_x_handles, persist_detections
 from app.services.email_layout import app_url
 from app.services.row_locks import claim_retryable_job
 from app.services.tweet_ingest import (
@@ -56,6 +56,7 @@ from app.services.x_api import (
     Mention,
     OAuth1Credentials,
     XApiError,
+    build_linked_rules,
     fetch_mentions,
     post_reply,
     search_recent_mentions,
@@ -887,8 +888,6 @@ def _fetch_linked_catch_up(
     x_read_client: httpx.Client | None,
 ) -> list[Mention]:
     """Pull mentions from linked accounts via recent search so viral threads stay unbilled."""
-    from app.services.x_stream import build_linked_rules, linked_x_handles
-
     queries = build_linked_rules(settings.x_bot_handle, linked_x_handles(db))
     if not queries:
         return []

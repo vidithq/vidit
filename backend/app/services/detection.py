@@ -1202,6 +1202,20 @@ def linked_owner(db: Session, handle: str) -> User | None:
     )
 
 
+def linked_x_handles(db: Session) -> list[str]:
+    """Every ``x_handle`` belonging to a live Vidit account, sorted lowercase."""
+    rows = (
+        db.query(User.x_handle)
+        .filter(
+            User.x_handle.isnot(None),
+            User.deleted_at.is_(None),
+            User.is_active.is_(True),
+        )
+        .all()
+    )
+    return sorted({raw.strip().lower() for (raw,) in rows if isinstance(raw, str) and raw.strip()})
+
+
 def linked_bluesky_owner(
     db: Session, *, did: str | None = None, handle: str | None = None
 ) -> User | None:

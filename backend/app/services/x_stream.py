@@ -26,16 +26,18 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.database import SessionLocal
-from app.models.user import User
 from app.services import bot
-from app.services.detection import linked_owner
+from app.services.detection import linked_owner, linked_x_handles
 from app.services.tweet_ingest import x_post
 from app.services.x_api import (
     STREAM_PARAMS,
+    STREAM_RULE_MAX_LEN,
     STREAM_URL,
     StreamRule,
     XApiError,
+    build_linked_rules,
     list_stream_rules,
+    normalize_x_handle,
     parse_stream_event,
     update_stream_rules,
 )
@@ -43,7 +45,7 @@ from app.services.x_api import (
 logger = logging.getLogger(__name__)
 
 # X pay-per-use filtered stream cap per rule, verified via dry_run=true.
-RULE_MAX_LEN = 1024
+RULE_MAX_LEN = STREAM_RULE_MAX_LEN
 LINKED_RULE_TAG = "vidit:linked"
 PUBLIC_RULE_TAG = "vidit:public"
 
@@ -66,67 +68,7 @@ _INITIAL_BACKOFF_S = 5.0
 _MAX_BACKOFF_S = 120.0
 _USER_AGENT = "vidit-bot/1.0"
 
-_VALID_HANDLE_RE = re.compile(r"^[a-z0-9_]{1,15}$")
 _NEGATED_CONV_RE = re.compile(r"(?:^|\s)-conversation_id:(\d+)\b")
-
-
-def _clean_handle(raw: str) -> str | None:
-    handle = raw.strip().lstrip("@").lower()
-    return handle if _VALID_HANDLE_RE.fullmatch(handle) else None
-
-
-def linked_x_handles(db: Session) -> list[str]:
-    """Every valid normalized ``x_handle`` belonging to a live Vidit account."""
-    rows = db.query(User.x_handle).filter(User.is_live, User.x_handle.isnot(None)).all()
-    handles: set[str] = set()
-    for (raw,) in rows:
-        if isinstance(raw, str):
-            cleaned = _clean_handle(raw)
-            if cleaned is not None:
-                handles.add(cleaned)
-    return sorted(handles)
-
-
-def build_linked_rules(
-    bot_handle: str,
-    handles: Iterable[str],
-    *,
-    max_len: int = RULE_MAX_LEN,
-) -> list[str]:
-    """Pack linked handles into ``@<bot> -is:retweet (from:a OR from:b)`` rules <= ``max_len``."""
-    bot_clean = _clean_handle(bot_handle)
-    if bot_clean is None:
-        return []
-    unique = sorted(
-        {
-            cleaned
-            for raw in handles
-            if (cleaned := _clean_handle(raw)) is not None and cleaned != bot_clean
-        }
-    )
-    if not unique:
-        return []
-
-    prefix = f"@{bot_clean} -is:retweet ("
-    suffix = ")"
-    rules: list[str] = []
-    batch: list[str] = []
-    batch_len = len(prefix) + len(suffix)
-
-    for handle in unique:
-        clause = f"from:{handle}"
-        added_len = len(clause) if not batch else len(" OR ") + len(clause)
-        if batch and batch_len + added_len > max_len:
-            rules.append(f"{prefix}{' OR '.join(batch)}{suffix}")
-            batch = [clause]
-            batch_len = len(prefix) + len(suffix) + len(clause)
-        elif len(prefix) + len(suffix) + len(clause) <= max_len:
-            batch.append(clause)
-            batch_len += added_len
-
-    if batch:
-        rules.append(f"{prefix}{' OR '.join(batch)}{suffix}")
-    return rules
 
 
 def build_public_rule(
@@ -143,7 +85,7 @@ def build_public_rule(
     """
     if paused:
         return None
-    bot_clean = _clean_handle(bot_handle)
+    bot_clean = normalize_x_handle(bot_handle)
     if bot_clean is None:
         return None
     rule = f"@{bot_clean} -is:retweet -from:{bot_clean} -to:{bot_clean}"

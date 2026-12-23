@@ -24,9 +24,10 @@ import base64
 import hashlib
 import hmac
 import logging
+import re
 import secrets
 import time
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from urllib.parse import quote
 
@@ -52,6 +53,8 @@ _REAL_SNOWFLAKE_MIN_MS = 1_600_000_000_000
 
 STREAM_URL = f"{API_BASE}/tweets/search/stream"
 STREAM_RULES_URL = f"{API_BASE}/tweets/search/stream/rules"
+STREAM_RULE_MAX_LEN = 1024
+_VALID_HANDLE_RE = re.compile(r"^[a-z0-9_]{1,15}$")
 STREAM_PARAMS: dict[str, str] = {
     "tweet.fields": (
         "created_at,author_id,conversation_id,in_reply_to_user_id,"
@@ -390,6 +393,54 @@ def update_stream_rules(
     if body.get("errors"):
         raise XApiError(f"stream rule add errors: {body['errors']!r}")
     return _parse_rules(body.get("data"))
+
+
+def normalize_x_handle(raw: str) -> str | None:
+    """Normalize an X handle or return ``None`` if it contains invalid characters."""
+    handle = raw.strip().lstrip("@").lower()
+    return handle if _VALID_HANDLE_RE.fullmatch(handle) else None
+
+
+def build_linked_rules(
+    bot_handle: str,
+    handles: Iterable[str],
+    *,
+    max_len: int = STREAM_RULE_MAX_LEN,
+) -> list[str]:
+    """Pack linked handles into ``@<bot> -is:retweet (from:a OR from:b)`` queries <= ``max_len``."""
+    bot_clean = normalize_x_handle(bot_handle)
+    if bot_clean is None:
+        return []
+    unique = sorted(
+        {
+            cleaned
+            for raw in handles
+            if (cleaned := normalize_x_handle(raw)) is not None and cleaned != bot_clean
+        }
+    )
+    if not unique:
+        return []
+
+    prefix = f"@{bot_clean} -is:retweet ("
+    suffix = ")"
+    rules: list[str] = []
+    batch: list[str] = []
+    batch_len = len(prefix) + len(suffix)
+
+    for handle in unique:
+        clause = f"from:{handle}"
+        added_len = len(clause) if not batch else len(" OR ") + len(clause)
+        if batch and batch_len + added_len > max_len:
+            rules.append(f"{prefix}{' OR '.join(batch)}{suffix}")
+            batch = [clause]
+            batch_len = len(prefix) + len(suffix) + len(clause)
+        elif len(prefix) + len(suffix) + len(clause) <= max_len:
+            batch.append(clause)
+            batch_len += added_len
+
+    if batch:
+        rules.append(f"{prefix}{' OR '.join(batch)}{suffix}")
+    return rules
 
 
 def parse_stream_event(payload: dict[str, object]) -> tuple[Mention | None, tuple[str, ...]]:
