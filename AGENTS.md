@@ -19,8 +19,9 @@ Update `docs/*.md` when architecture, invariants, or decisions change; CI enforc
 
 ### Issues and epics
 
+- Open an issue only for substantial or multi-PR work, or when asked. Small single-PR changes do not need an issue.
 - Issue types: Feature, Debt, Task, Bug, Epic.
-- Every issue belongs to exactly one epic. Standing epics (never close): [Debt](https://github.com/vidithq/vidit/issues/636), [Bugs](https://github.com/vidithq/vidit/issues/637), and [Small features](https://github.com/vidithq/vidit/issues/832) for single-PR features. Create an outcome epic only when a feature spans multiple issues; open its body with the closing condition.
+- Every issue belongs to exactly one epic. Standing epics (never close): [Debt](https://github.com/vidithq/vidit/issues/636), [Bugs](https://github.com/vidithq/vidit/issues/637), and [Small features](https://github.com/vidithq/vidit/issues/832). Create an outcome epic only when a feature spans multiple issues; open its body with the closing condition.
 - Instance operations live outside this repository.
 
 ## Doc writing rules
