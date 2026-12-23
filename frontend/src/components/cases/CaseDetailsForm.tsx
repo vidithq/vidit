@@ -232,6 +232,8 @@ export function CaseDetailsForm({
   return (
     <CaseShell
       title={pageTitle}
+      guideHref="/guide/records#cases"
+      guideLabel="Cases guide"
       titleField={
         <TitleField
           value={title}

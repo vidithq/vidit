@@ -358,7 +358,7 @@ function SubmitForm() {
           form={form}
           title="Submit"
           guideHref="/guide/submit"
-          guideLabel="Submit guide"
+          guideLabel="Publish geolocation guide"
           byline={geolocators.byline}
           onBack={backToChooser}
           actions={actions}
@@ -489,7 +489,12 @@ function SubmitForm() {
   if (mode === "osa") return <OsaImportCard username={user.username} shell={importShell} />;
 
   return (
-    <PageShell title="Submit" guideHref="/guide/submit" guideLabel="Submit guide" column="wide">
+    <PageShell
+      title="Submit"
+      guideHref="/guide/tour#bringing-your-work-in"
+      guideLabel="Bringing your work in guide"
+      column="wide"
+    >
       <SubmitChooser />
     </PageShell>
   );

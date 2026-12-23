@@ -17,6 +17,8 @@ import { formatDate } from "@/lib/format";
 export function CaseShell({
   title,
   titleField,
+  guideHref,
+  guideLabel,
   owner,
   backFallback,
   actions,
@@ -28,6 +30,8 @@ export function CaseShell({
 }: {
   title: string;
   titleField?: ReactNode;
+  guideHref?: string;
+  guideLabel?: string;
   owner: ComponentProps<typeof AuthorByline>["author"];
   backFallback?: string;
   actions: ReactNode;
@@ -41,6 +45,8 @@ export function CaseShell({
     <RecordShell
       title={title}
       titleField={titleField}
+      guideHref={guideHref}
+      guideLabel={guideLabel}
       backFallback={backFallback}
       subtitle={
         <RecordSubtitle
