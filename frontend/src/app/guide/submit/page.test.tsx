@@ -1,9 +1,10 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("next/navigation", () => import("@/test/navigationStub"));
 
 import SubmitGuidePage from "./page";
+import SHOTS from "../../_shots/shots.json";
 
 describe("/guide/submit", () => {
   it("renders the preparation, step-by-step, and post-publish sections", () => {
@@ -29,5 +30,14 @@ describe("/guide/submit", () => {
     ]) {
       expect(container.querySelector(`a[href="${href}"]`)).not.toBeNull();
     }
+  });
+
+  it("numbers the submit form screenshot from shots.json", () => {
+    render(<SubmitGuidePage />);
+
+    const shot = SHOTS.submit.form;
+    const figure = screen.getByAltText(shot.alt).closest("figure")!;
+    const legend = within(figure).getAllByRole("listitem").map((li) => li.textContent);
+    expect(legend).toEqual(shot.markers.map(({ label }, i) => `${i + 1}${label}`));
   });
 });

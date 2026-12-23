@@ -133,6 +133,7 @@ export default function GuideTourPage() {
         id="map-and-search"
         lead="Every published event and tracked site sits on the map, readable without signing in."
       >
+        <Shot page="guide" id="map-layers" />
         <div className={TILE_PAIRS}>
           {MAP_TOOLS.map(({ icon, title, note }) => (
             <IconTile key={title} icon={glyph(icon)} title={title} note={note} />

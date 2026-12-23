@@ -7,6 +7,11 @@ import { AssistConfirmDialog } from "@/components/assist/AssistConfirmDialog";
 import { AssistLocationCard, assistModeOf } from "@/components/assist/AssistLocationCard";
 import { AssistRail } from "@/components/assist/AssistRail";
 import { AssistSourceCard } from "@/components/assist/AssistSourceCard";
+import {
+  ASSIST_TOUR_STEPS,
+  AssistWalkthroughCard,
+  type AssistTourTarget,
+} from "@/components/assist/AssistWalkthrough";
 import { assistInput, emptyAssistSource, inspect, type AssistSourceValue } from "@/components/assist/assistMedia";
 import { useDrawHistory, type ZoneShape } from "@/components/sites/ZoneEditor";
 import { Button } from "@/components/ui/Button";
@@ -40,8 +45,10 @@ import {
   type AssistSearchArea,
 } from "@/lib/assist";
 import { cleanNumber, coordinatePair, inBounds, pairInputs } from "@/lib/coordinates";
+import { cn } from "@/lib/cn";
 import { missingSummary } from "@/lib/eventMeta";
 import { assistRunHref } from "@/lib/routes";
+import { markAssistTourSeen, useAssistTourSeen } from "@/lib/tutorialPreference";
 import {
   EMPTY_DRAW,
   drawFromZone,
@@ -110,6 +117,12 @@ function AssistWorkspace() {
   const [busy, setBusy] = useState(false);
   const [locationOpen, setLocationOpen] = useState(!!fromRunId || !!prefillPair || shape === "point");
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const tourSeen = useAssistTourSeen(userId);
+  const [tourStep, setTourStep] = useState<number | null>(null);
+  const [tourDismissed, setTourDismissed] = useState(false);
+  const sourceSectionRef = useRef<HTMLDivElement>(null);
+  const contextSectionRef = useRef<HTMLDivElement>(null);
+  const locationSectionRef = useRef<HTMLDivElement>(null);
 
   const hydratedFromRunRef = useRef<string | null>(null);
   useEffect(() => {
@@ -175,6 +188,57 @@ function AssistWorkspace() {
   const { data: recentRuns, loading: recentRunsLoading } = useApiResource<AssistRunListItem[]>(
     user && enabled ? assistRunsPath({ author: user.username, limit: 5 }) : null,
   );
+
+  // Auto-open the walkthrough on an analyst's first blank visit (never when retrying or prefilled).
+  const autoOpenTour =
+    tourStep === null &&
+    !tourDismissed &&
+    !tourSeen &&
+    !recentRunsLoading &&
+    recentRuns !== null &&
+    recentRuns.length === 0 &&
+    !fromRunId &&
+    !prefillPair &&
+    !searchParams.get("source_url");
+  const activeTourStep = tourStep ?? (autoOpenTour ? 0 : null);
+  const activeTourTarget: AssistTourTarget | null =
+    activeTourStep !== null ? ASSIST_TOUR_STEPS[activeTourStep].target : null;
+
+  useEffect(() => {
+    if (activeTourTarget === "source") {
+      sourceSectionRef.current?.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
+    } else if (activeTourTarget === "context") {
+      contextSectionRef.current?.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
+    } else if (activeTourTarget === "location") {
+      locationSectionRef.current?.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
+    }
+  }, [activeTourTarget]);
+
+  function goToTourStep(next: number) {
+    const clamped = Math.max(0, Math.min(ASSIST_TOUR_STEPS.length - 1, next));
+    if (ASSIST_TOUR_STEPS[clamped].target === "location") {
+      setLocationOpen(true);
+    }
+    setTourStep(clamped);
+  }
+
+  function dismissTour() {
+    setTourStep(null);
+    setTourDismissed(true);
+    if (userId) markAssistTourSeen(userId);
+  }
+
+  function replayTour() {
+    setTourDismissed(false);
+    setTourStep(0);
+  }
+
+  const sectionSpotlight = (target: AssistTourTarget) => {
+    if (activeTourTarget === null) return "";
+    return activeTourTarget === target
+      ? "rounded-lg ring-2 ring-orange-500/60 ring-offset-2 ring-offset-neutral-950 transition-opacity"
+      : "opacity-55 transition-opacity";
+  };
 
   const submitMutation = useMutation(
     async (payload: AssistRunCreate) => createAssistRun(payload),
@@ -274,76 +338,129 @@ function AssistWorkspace() {
       column="wide"
       title="Assist"
       stickyActions={
-        <CountBadge count={missing.length} label={missingSummary(missing)}>
-          {(describedBy) => (
-            <Button
-              action="assist"
-              variant="primary"
-              disabled={!canStart}
-              aria-describedby={describedBy}
-              onClick={() => {
-                submitMutation.reset();
-                setConfirmOpen(true);
-              }}
-            >
-              {startLabel}
-            </Button>
+        <div
+          className={cn(
+            activeTourTarget === "start" &&
+              "rounded-lg ring-2 ring-orange-500/60 ring-offset-2 ring-offset-neutral-950",
           )}
-        </CountBadge>
+        >
+          <CountBadge count={missing.length} label={missingSummary(missing)}>
+            {(describedBy) => (
+              <Button
+                action="assist"
+                variant="primary"
+                disabled={!canStart}
+                aria-describedby={describedBy}
+                onClick={() => {
+                  submitMutation.reset();
+                  setConfirmOpen(true);
+                }}
+              >
+                {startLabel}
+              </Button>
+            )}
+          </CountBadge>
+        </div>
       }
       rail={
         <AssistRail
           quota={quota}
           runs={recentRuns}
           runsLoading={recentRunsLoading}
+          onStartTour={replayTour}
         />
       }
       narrowRail="below"
       railLabel="Quota and recent runs"
     >
-      <AssistSourceCard
-        value={source}
-        onBusy={setBusy}
-        reviewOpen={confirmOpen}
-        onChange={setSource}
-        onPostTextExtracted={(postText) => {
-          setContext((prev) => mergePostTextWithContext(prev, postText, prefillNote));
-        }}
-      />
+      {activeTourStep !== null && activeTourTarget === "start" && (
+        <AssistWalkthroughCard
+          step={activeTourStep}
+          onPrev={() => goToTourStep(activeTourStep - 1)}
+          onNext={() => goToTourStep(activeTourStep + 1)}
+          onDismiss={dismissTour}
+        />
+      )}
 
-      <section>
-        <SectionEyebrow title="Context" />
-        <Card dense>
-          <Textarea
-            aria-label="Context notes"
-            rows={3}
-            maxLength={ASSIST_CONTEXT_MAX_LEN}
-            value={context}
-            onChange={(e) => setContext(e.target.value)}
-            placeholder="Optional notes (date, unit, direction, rough location)"
+      <div ref={sourceSectionRef} className="space-y-3">
+        <div className={sectionSpotlight("source")}>
+          <AssistSourceCard
+            value={source}
+            onBusy={setBusy}
+            reviewOpen={confirmOpen}
+            onChange={setSource}
+            onPostTextExtracted={(postText) => {
+              setContext((prev) => mergePostTextWithContext(prev, postText, prefillNote));
+            }}
           />
-        </Card>
-      </section>
+        </div>
+        {activeTourStep !== null && activeTourTarget === "source" && (
+          <AssistWalkthroughCard
+            step={activeTourStep}
+            onPrev={() => goToTourStep(activeTourStep - 1)}
+            onNext={() => goToTourStep(activeTourStep + 1)}
+            onDismiss={dismissTour}
+          />
+        )}
+      </div>
 
-      {!locationOpen ? (
-        <SectionEyebrow title="Location" toggle={{ open:false, onToggle:()=>setLocationOpen(true) }} />
-      ) : <AssistLocationCard
-        shape={shape}
-        onShapeChange={setShape}
-        lat={lat}
-        setLat={setLat}
-        lng={lng}
-        setLng={setLng}
-        retryRadiusM={retryRadiusM}
-        radiusM={radiusM}
-        setRadiusM={setRadiusM}
-        drawHistory={drawHistory}
-        center={
-          prefillLat !== null && prefillLng !== null && prefillPair
-            ? { lat: prefillLat, lng: prefillLng, zoom: PREFILL_ZOOM }
-            : undefined
-        }
-      />}
+      <div ref={contextSectionRef} className="space-y-3">
+        <section className={sectionSpotlight("context")}>
+          <SectionEyebrow title="Context" />
+          <Card dense>
+            <Textarea
+              aria-label="Context notes"
+              rows={3}
+              maxLength={ASSIST_CONTEXT_MAX_LEN}
+              value={context}
+              onChange={(e) => setContext(e.target.value)}
+              placeholder="Optional notes (date, unit, direction, rough location)"
+            />
+          </Card>
+        </section>
+        {activeTourStep !== null && activeTourTarget === "context" && (
+          <AssistWalkthroughCard
+            step={activeTourStep}
+            onPrev={() => goToTourStep(activeTourStep - 1)}
+            onNext={() => goToTourStep(activeTourStep + 1)}
+            onDismiss={dismissTour}
+          />
+        )}
+      </div>
+
+      <div ref={locationSectionRef} className="space-y-3">
+        <div className={sectionSpotlight("location")}>
+          {!locationOpen ? (
+            <SectionEyebrow title="Location" toggle={{ open: false, onToggle: () => setLocationOpen(true) }} />
+          ) : (
+            <AssistLocationCard
+              shape={shape}
+              onShapeChange={setShape}
+              lat={lat}
+              setLat={setLat}
+              lng={lng}
+              setLng={setLng}
+              retryRadiusM={retryRadiusM}
+              radiusM={radiusM}
+              setRadiusM={setRadiusM}
+              drawHistory={drawHistory}
+              center={
+                prefillLat !== null && prefillLng !== null && prefillPair
+                  ? { lat: prefillLat, lng: prefillLng, zoom: PREFILL_ZOOM }
+                  : undefined
+              }
+            />
+          )}
+        </div>
+        {activeTourStep !== null && activeTourTarget === "location" && (
+          <AssistWalkthroughCard
+            step={activeTourStep}
+            onPrev={() => goToTourStep(activeTourStep - 1)}
+            onNext={() => goToTourStep(activeTourStep + 1)}
+            onDismiss={dismissTour}
+          />
+        )}
+      </div>
 
       {confirmOpen && (
         <AssistConfirmDialog

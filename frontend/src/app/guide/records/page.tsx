@@ -10,6 +10,7 @@ import { newCaseHref } from "@/lib/cases";
 import { NEW_SOURCE_HREF, submitHref } from "@/lib/routes";
 import { NEW_SITE_HREF } from "@/lib/sites";
 import { staticPageMetadata } from "../../_og/metadata";
+import { Shot } from "../../_shots/Shot";
 
 // Public guide explaining how Sources, Events, Sites, and Cases work together (`PUBLIC_PREFIXES`
 // in `proxy.ts`). Section ids (`#sources`, `#sites`, `#cases`) are stable anchors linked from
@@ -299,6 +300,7 @@ export default function RecordsGuidePage() {
           single moment. Sites appear on the map alongside events and carry their own dated
           satellite history.
         </p>
+        <Shot page="records" id="site-new" />
         <NumberedSteps steps={SITE_STEPS} />
         <p className={NOTE}>
           Vidit reports when a site was last seen in a dated satellite capture; it never claims

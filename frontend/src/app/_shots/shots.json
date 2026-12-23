@@ -8,10 +8,12 @@
       "dpr": 1,
       "alt": "The map with the rail expanded on its left edge, signed in, each rail entry numbered",
       "markers": [
-        { "target": "aside a[href=\"/map\"]", "place": "right", "label": "Map: every located event, as a pin." },
-        { "target": "aside a[href=\"/submit\"]", "place": "right", "label": "Submit: a geolocation or an import from X." },
-        { "target": "aside a[href=\"/feed\"]", "place": "right", "label": "Feed shows recent activity from all analysts." },
-        { "target": "aside a[href=\"/search\"]", "place": "right", "label": "Search, then About, which holds the guides." },
+        { "target": "aside a[href=\"/map\"]", "place": "right", "label": "Map: every located event and tracked site." },
+        { "target": "aside a[href=\"/submit\"]", "place": "right", "label": "Submit: publish a geolocation, source, site, case, or import work." },
+        { "target": "aside a[href=\"/assist\"]", "place": "right", "label": "Assist: investigate footage or build a visual proof." },
+        { "target": "aside a[href=\"/feed\"]", "place": "right", "label": "Feed shows recent geolocations, drafts, and Assist runs." },
+        { "target": "aside a[href=\"/search\"]", "place": "right", "label": "Search across events, sites, cases, sources, and analysts." },
+        { "target": "aside a[href=\"/guide\"]", "place": "right", "label": "Guides: walkthroughs, proof methodology, and reference pages." },
         { "target": "aside a[href^=\"/profile/\"]", "place": "right", "label": "Your profile, with your Drafts queue." },
         { "target": "aside a[href=\"/notifications\"]", "place": "right", "label": "Notifications, then Settings." },
         { "target": "aside button[aria-label=\"Collapse sidebar\"]", "place": "right", "label": "Show or hide the labels." }
@@ -29,6 +31,20 @@
         { "target": "aside button[aria-label=\"Close navigation\"]", "place": "right", "label": "Close, or a tap outside, shuts it." }
       ]
     },
+    "map-layers": {
+      "file": "map-layers.webp",
+      "route": "/map",
+      "viewport": { "width": 1440, "height": 900 },
+      "clip": { "x": 56, "y": 140, "width": 1080, "height": 760 },
+      "dpr": 1,
+      "alt": "The map with the basemap, layers, and satellite overlays panel open, numbered",
+      "markers": [
+        { "target": "role=button[name=\"Basemap\"]", "place": "right", "label": "Basemap button opens style presets, layers, and satellite overlays." },
+        { "target": "role=group[name=\"Vidit basemaps\"]", "place": "right", "label": "Basemap presets: Auto, Dark, Light, Streets, Terrain, and Satellite 2016." },
+        { "target": "role=switch[name=\"Roads\"]", "place": "right", "label": "Layers: toggle roads, buildings, military areas and airports, relief, and borders." },
+        { "target": "role=switch[name=\"Daily satellite imagery\"]", "place": "right", "label": "Overlays: enable NASA VIIRS daily satellite imagery and FIRMS fire detections." }
+      ]
+    },
     "event": {
       "file": "event.webp",
       "route": "/events/{event}",
@@ -44,7 +60,7 @@
         { "target": "text=\"Details\"", "place": "left", "label": "Details: status, dates, conflict, tags." },
         { "target": "text=\"Proof\"", "place": "left", "label": "Proof: the analyst's evidence for the location." },
         { "target": "role=button[name=/^v\\d/]", "place": "left", "label": "Versions: open an earlier version or the full history." },
-        { "target": "role=button[name=/report/i]", "place": "right", "label": "Share the event, or report it." },
+        { "target": "role=button[name=/report/i]", "place": "right", "label": "Share the event, export OSA, or report it." },
         { "target": "section[aria-label=\"Approvals\"] li", "place": "left", "label": "Approvals: who backs the current version." }
       ]
     },
@@ -70,8 +86,8 @@
       "alt": "The Feed page, signed in, numbered",
       "markers": [
         { "target": "role=switch[name=\"Following\"]", "place": "right", "label": "Turn on Following to see only the analysts you follow." },
-        { "target": "article >> nth=0", "place": "left", "label": "Open a geolocation, draft or assist run by clicking its card." },
-        { "target": "aside[aria-label=\"Filters\"]", "place": "top-left", "label": "Filters narrow the feed." }
+        { "target": "article >> nth=0", "place": "left", "label": "Open a geolocation, draft, or Assist run by clicking its card." },
+        { "target": "aside[aria-label=\"Filters\"]", "place": "top-left", "label": "Filters narrow the feed by type, conflict, dates, source, or approvals." }
       ]
     },
     "notifications": {
@@ -84,7 +100,7 @@
       "alt": "The Notifications card of Settings, numbered",
       "markers": [
         { "target": "role=group[name=\"Accept approval requests from\"]", "place": "left", "label": "Who can ask you for an approval." },
-        { "target": "role=switch[name=\"New follower\"]", "place": "left", "label": "One email switch per kind." }
+        { "target": "role=switch[name=\"New follower\"]", "place": "left", "label": "One email switch per notification kind." }
       ]
     }
   },
@@ -93,15 +109,81 @@
       "file": "submit-modes.webp",
       "route": "/submit",
       "session": "signed-in",
-      "viewport": { "width": 1440, "height": 900 },
-      "clip": { "x": 96, "y": 24, "width": 1248, "height": 700 },
+      "viewport": { "width": 1440, "height": 1240 },
+      "clip": { "x": 96, "y": 24, "width": 1248, "height": 1160 },
       "dpr": 1,
-      "alt": "The Submit page, signed in, with its three ways in numbered",
+      "alt": "The Submit chooser, signed in, with Import and New workflows numbered",
       "markers": [
-        { "target": "role=group[name=\"Submission mode\"]", "place": "right", "label": "The chooser: pick how you bring work in." },
-        { "target": "role=group[name=\"Submission mode\"] >> role=link[name=/^Geolocation/]", "place": "top-left", "label": "Geolocation: one event you fill in yourself." },
-        { "target": "role=group[name=\"Submission mode\"] >> role=link[name=/^From a social post/]", "place": "top-left", "label": "From a social post: read one of your own posts." },
-        { "target": "role=group[name=\"Submission mode\"] >> role=link[name=/^Bulk import/]", "place": "top-left", "label": "Bulk import: upload your X archive." }
+        { "target": "role=group[name=\"Submission mode\"] >> role=link[name=/^OSA file/]", "place": "top-left", "label": "OSA file: import a .osa.json or .osa.zip exported from Azimut or another tool." },
+        { "target": "role=group[name=\"Submission mode\"] >> role=link[name=/^Bulk import/]", "place": "top-left", "label": "Bulk import: upload your X archive to recover past geolocations as drafts." },
+        { "target": "role=group[name=\"Submission mode\"] >> role=link[name=/^From a social post/]", "place": "top-left", "label": "From a social post: paste one of your own X or Bluesky posts." },
+        { "target": "role=group[name=\"Submission mode\"] >> role=link[name=/^Geolocation/]", "place": "top-left", "label": "Geolocation: publish a single event manually from scratch." }
+      ]
+    }
+  },
+  "submit": {
+    "form": {
+      "file": "form.webp",
+      "route": "/submit?mode=single",
+      "session": "signed-in",
+      "viewport": { "width": 1440, "height": 1040 },
+      "clip": { "x": 72, "y": 16, "width": 1320, "height": 960 },
+      "dpr": 1,
+      "alt": "The manual geolocation submit form, signed in, with its sections numbered",
+      "markers": [
+        { "target": "role=heading[name=/^Sources/]", "place": "left", "label": "Sources: upload footage, attach existing sources, and archive post links." },
+        { "target": "role=heading[name=\"Location\"]", "place": "left", "label": "Location: enter subject coordinates in decimal degrees or click the map." },
+        { "target": "role=heading[name=\"Details\"]", "place": "left", "label": "Details: set the event date (UTC), armed conflict, tags, and linked sites." },
+        { "target": "role=heading[name=\"Proof\"]", "place": "left", "label": "Proof: attach your annotated comparison image and matching explanation." },
+        { "target": "role=button[name=\"Publish geolocation\"]", "place": "left", "label": "Publish geolocation: click twice to confirm version 1." }
+      ]
+    }
+  },
+  "assist": {
+    "workspace": {
+      "file": "workspace.webp",
+      "route": "/assist",
+      "session": "signed-in",
+      "viewport": { "width": 1440, "height": 1020 },
+      "clip": { "x": 72, "y": 16, "width": 1320, "height": 960 },
+      "dpr": 1,
+      "alt": "The Assist workspace, signed in, with Source, Context, Location, Start, and rail numbered",
+      "markers": [
+        { "target": "text=\"Source\"", "place": "left", "label": "Source: paste a link from X, Telegram, TikTok, or Facebook, or upload media and pick shots." },
+        { "target": "text=\"Context\"", "place": "left", "label": "Context: add analyst notes up to 3,000 characters." },
+        { "target": "text=\"Location\"", "place": "left", "label": "Location: draw a search circle or polygon for Geolocate, or drop a point for Prove." },
+        { "target": "role=button[name=\"Start geolocation\"]", "place": "left", "label": "Start geolocation (or Build proof): confirm media, clips, and quota before running." },
+        { "target": "aside[aria-label=\"Quota and recent runs\"]", "place": "left", "label": "Right rail: daily quota, recent runs, and the button to replay the Assist tutorial." }
+      ]
+    },
+    "run-place": {
+      "file": "run-place.webp",
+      "route": "/assist/{assist_run}",
+      "viewport": { "width": 1440, "height": 1020 },
+      "clip": { "x": 72, "y": 16, "width": 1320, "height": 940 },
+      "dpr": 1,
+      "alt": "A completed Assist run with Place outcome showing proof figure, summary, and coordinates",
+      "markers": [
+        { "target": "role=heading[name=\"Proof figure\"]", "place": "left", "label": "Proof figure: source frame beside aligned satellite imagery with matched anchor rings." },
+        { "target": "role=heading[name=\"Proof summary\"]", "place": "left", "label": "Proof summary: anchor list and reasoning to audit independently." },
+        { "target": "role=heading[name=\"Location\"]", "place": "left", "label": "Location: verified pin and coordinates ready to copy or open in Google Maps." }
+      ]
+    }
+  },
+  "records": {
+    "site-new": {
+      "file": "site-new.webp",
+      "route": "/sites/new",
+      "session": "signed-in",
+      "viewport": { "width": 1440, "height": 980 },
+      "clip": { "x": 72, "y": 16, "width": 1320, "height": 920 },
+      "dpr": 1,
+      "alt": "The New site form, signed in, with Name, Sources, Location contour map, and Details numbered",
+      "markers": [
+        { "target": "role=textbox[name=\"Name\"]", "place": "left", "label": "Name: short factual name for the site." },
+        { "target": "role=heading[name=/^Sources/]", "place": "left", "label": "Sources: file the first dated satellite capture with its provider permalink." },
+        { "target": "role=heading[name=\"Location\"]", "place": "left", "label": "Location: trace the site's contour polygon on the map." },
+        { "target": "role=heading[name=\"Details\"]", "place": "left", "label": "Details: choose the site kind before publishing." }
       ]
     }
   }

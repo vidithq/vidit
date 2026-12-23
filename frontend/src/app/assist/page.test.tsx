@@ -1,7 +1,8 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { apiFetch } from "@/lib/api";
+import { resetClientStores } from "@/lib/clientStorage";
 import { signedInAs } from "@/test/auth";
 import { navState } from "@/test/navigationStub";
 
@@ -56,5 +57,57 @@ describe("Assist retry", () => {
     await waitFor(() => expect(slider).toHaveValue(String(radius)));
     expect(screen.getByDisplayValue("48.010000")).toBeInTheDocument();
     expect(slider).toBeValid();
+  });
+});
+
+describe("Assist first-run walkthrough", () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+    resetClientStores();
+    navState.search = "";
+  });
+
+  it("opens automatically on a first blank visit, steps through all four steps, and replays from the rail", () => {
+    render(<AssistPage />);
+
+    expect(screen.getByText("Step 1 of 4")).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { name: "Add footage and pick the exact shots" }),
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(screen.getByText("Step 2 of 4")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(screen.getByText("Step 3 of 4")).toBeInTheDocument();
+    // Advancing to Location opens the Location card so the controls are visible.
+    expect(screen.getByRole("slider", { name: "Radius" })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(screen.getByText("Step 4 of 4")).toBeInTheDocument();
+    expect(screen.getByText("Place")).toBeInTheDocument();
+    expect(screen.getByText("Area")).toBeInTheDocument();
+    expect(screen.getByText("None")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    expect(screen.queryByRole("region", { name: "Assist walkthrough" })).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Assist tutorial" }));
+    expect(screen.getByText("Step 1 of 4")).toBeInTheDocument();
+  });
+
+  it("stays closed when retrying a previous run", async () => {
+    navState.search = "from_run=previous";
+    vi.mocked(apiFetch).mockResolvedValue({
+      id: "previous",
+      mode: "geolocate",
+      source_kind: "upload",
+      source_url: "https://example.org/source",
+      source_media: [{ kind: "image", url: "/pic1.jpg" }, { kind: "image", url: "/pic2.jpg" }],
+    });
+
+    render(<AssistPage />);
+    await screen.findByText("Reusing 2 media files from previous run");
+    expect(screen.queryByRole("region", { name: "Assist walkthrough" })).toBeNull();
   });
 });

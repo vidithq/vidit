@@ -8,6 +8,7 @@ import { NumberedSteps, type NumberedStep } from "@/components/ui/NumberedSteps"
 import { Pill } from "@/components/ui/Pill";
 import { TEXT_LINK } from "@/components/ui/styles";
 import { staticPageMetadata } from "../../_og/metadata";
+import { Shot } from "../../_shots/Shot";
 
 // Public guide for the `/assist` web workspace (see `PUBLIC_PREFIXES` in `proxy.ts`).
 
@@ -135,6 +136,12 @@ export default function AssistGuidePage() {
         <h2 id="workspace" className={SECTION}>
           Start a run from /assist
         </h2>
+        <p className={NOTE}>
+          The first time you open <span className="font-mono text-neutral-200">/assist</span>, an
+          interactive four-step walkthrough highlights each section. Click{" "}
+          <span className={TERM}>Assist tutorial</span> in the right rail at any time to replay it.
+        </p>
+        <Shot page="assist" id="workspace" />
         <NumberedSteps steps={WORKSPACE_STEPS} />
       </Card>
 
@@ -142,6 +149,7 @@ export default function AssistGuidePage() {
         <h2 id="outcomes" className={SECTION}>
           Reading a run outcome
         </h2>
+        <Shot page="assist" id="run-place" />
         <div className="grid gap-3 sm:grid-cols-3">
           {OUTCOMES.map(({ icon, badge, title, note }) => (
             <div

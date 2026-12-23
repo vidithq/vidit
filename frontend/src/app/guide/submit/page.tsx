@@ -17,6 +17,7 @@ import { Pill } from "@/components/ui/Pill";
 import { TEXT_LINK } from "@/components/ui/styles";
 import { submitHref } from "@/lib/routes";
 import { staticPageMetadata } from "../../_og/metadata";
+import { Shot } from "../../_shots/Shot";
 
 // Public step-by-step walkthrough for manual geolocation submission (`PUBLIC_PREFIXES` in `proxy.ts`).
 
@@ -174,6 +175,7 @@ export default function SubmitGuidePage() {
         <h2 id="steps" className={SECTION}>
           Step by step
         </h2>
+        <Shot page="submit" id="form" />
         <NumberedSteps steps={STEPS} />
       </Card>
 

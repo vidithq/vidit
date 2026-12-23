@@ -1,9 +1,10 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("next/navigation", () => import("@/test/navigationStub"));
 
 import RecordsGuidePage from "./page";
+import SHOTS from "../../_shots/shots.json";
 
 describe("/guide/records", () => {
   it("renders the overview, sources, sites, and cases sections behind stable anchors", () => {
@@ -29,5 +30,14 @@ describe("/guide/records", () => {
     ]) {
       expect(container.querySelector(`a[href="${href}"]`)).not.toBeNull();
     }
+  });
+
+  it("numbers the new site screenshot from shots.json", () => {
+    render(<RecordsGuidePage />);
+
+    const shot = SHOTS.records["site-new"];
+    const figure = screen.getByAltText(shot.alt).closest("figure")!;
+    const legend = within(figure).getAllByRole("listitem").map((li) => li.textContent);
+    expect(legend).toEqual(shot.markers.map(({ label }, i) => `${i + 1}${label}`));
   });
 });

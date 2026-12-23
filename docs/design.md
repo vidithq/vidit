@@ -534,7 +534,9 @@ A shot is a part of the video that detection finds between two cuts. A clip is a
 
 The source editor keeps the original video beside the detected shots. Select several shots by dragging across them, or set start and end times in **Edit clips**. Multiple shots require an explicit selection. If detection fails or finds no cuts, the full video stays selected and the analyst can still trim it.
 
-The source editor takes links to X and public Telegram posts. **Add post** imports the files of another post, and the editor groups the files by post. A run includes all attached photos and one active video. Switching videos preserves each selection. The confirmation shows which media and clips will be submitted. The run page lists the clips in the **Source** card.
+The source editor takes links to X, public Telegram, TikTok, and Facebook posts. **Add post** imports the files of another post, and the editor groups the files by post. A run includes all attached photos and one active video. Switching videos preserves each selection. The confirmation shows which media and clips will be submitted. The run page lists the clips in the **Source** card.
+
+On an analyst's first blank visit to `/assist` (with zero recent runs and no prefilled link or retry), [`AssistWalkthroughCard`](../frontend/src/components/assist/AssistWalkthrough.tsx) opens a four-step spotlight walkthrough across **Source**, **Context**, **Location**, and **Start geolocation**, persisted per account in [`lib/tutorialPreference.ts`](../frontend/src/lib/tutorialPreference.ts) and replayable at any time from **Assist tutorial** in [`AssistRail`](../frontend/src/components/assist/AssistRail.tsx).
 
 A search lead shows the suggested circle and estimated radius without a pin or coordinates at its center. Retry preserves the circle, including radii outside the range for a new search. The main column shows the next check with the notes and lists the places ruled out below them. Each row gives the observed contradiction and coordinates. [Assist results](data-model.md#geolocation-assist-results) defines the outcomes.
 

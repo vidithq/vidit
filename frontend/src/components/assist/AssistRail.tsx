@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { assistRunItem } from "@/components/items";
+import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { DetailCard, DetailRow } from "@/components/ui/DetailRow";
 import { Item } from "@/components/ui/Item";
@@ -22,10 +23,12 @@ export function AssistRail({
   quota,
   runs,
   runsLoading,
+  onStartTour,
 }: {
   quota: AssistQuotaRead | null;
   runs: AssistRunListItem[] | null;
   runsLoading: boolean;
+  onStartTour?: () => void;
 }) {
   return (
     <div className="space-y-6">
@@ -53,19 +56,22 @@ export function AssistRail({
           {runsLoading ? (
             <PageLoading variant="compact" />
           ) : !runs || runs.length === 0 ? (
-            <div className="space-y-1.5 text-sm text-neutral-500">
-              <p>No runs yet.</p>
-              <p className="text-xs">
-                <Link href="/guide/assist" className={TEXT_LINK}>
-                  Read the Assist guide
-                </Link>
-              </p>
-            </div>
+            <p className="text-sm text-neutral-500">No runs yet.</p>
           ) : (
             runs.map((run) => (
               <Item key={run.id} variant="compact" {...assistRunItem(run)} />
             ))
           )}
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-neutral-800 pt-2">
+            {onStartTour && (
+              <Button variant="ghost" action="guide" onClick={onStartTour}>
+                Assist tutorial
+              </Button>
+            )}
+            <Link href="/guide/assist" className={`text-xs ${TEXT_LINK}`}>
+              Assist guide
+            </Link>
+          </div>
         </Card>
       </section>
     </div>
