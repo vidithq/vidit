@@ -125,27 +125,13 @@ function NewSitePageBody() {
 
   useEffect(() => {
     if (tour.activeTarget === "sources") {
-      sourcesRef.current?.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
+      sourcesRef.current?.scrollIntoView?.({ behavior: "smooth", block: "center" });
     } else if (tour.activeTarget === "location") {
-      locationRef.current?.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
+      locationRef.current?.scrollIntoView?.({ behavior: "smooth", block: "center" });
     } else if (tour.activeTarget === "details") {
-      detailsRef.current?.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
+      detailsRef.current?.scrollIntoView?.({ behavior: "smooth", block: "center" });
     }
   }, [tour.activeTarget]);
-
-  const renderTourCard = (target: SiteTourTarget) =>
-    tour.activeStep !== null && tour.activeTarget === target ? (
-      <WalkthroughCard
-        steps={SITE_TOUR_STEPS}
-        step={tour.activeStep}
-        label="New site walkthrough"
-        guideHref="/guide/records#sites"
-        guideLabel="Read the Sites guide"
-        onPrev={tour.prev}
-        onNext={tour.next}
-        onDismiss={tour.dismiss}
-      />
-    ) : null;
 
   const zone = drawReady(history.state) ? zoneFromVertices(history.state.vertices) : null;
   const zoneKey = zone ? JSON.stringify(zone.coordinates) : "";
@@ -230,7 +216,6 @@ function NewSitePageBody() {
             <SiteNameField value={name} onChange={setName} invalid={flagged && !name.trim()} form={formId} />
           </div>
         }
-        panels={renderTourCard("name")}
         backFallback="/map"
         actions={{
           pinned: (
@@ -258,55 +243,58 @@ function NewSitePageBody() {
       >
         <PageColumns
           main={
-            <div ref={sourcesRef} className="space-y-3">
-              <div className={walkthroughSpotlightClass(tour.activeTarget, "sources")}>
-                <SourcesRow count={1} invalid={flagged && source.missing.length > 0}>
-                  <SiteSourceEditor state={source} flagged={flagged} name={sourceName(0)} />
-                </SourcesRow>
-              </div>
-              {renderTourCard("sources")}
+            <div ref={sourcesRef} className={walkthroughSpotlightClass(tour.activeTarget, "sources")}>
+              <SourcesRow count={1} invalid={flagged && source.missing.length > 0}>
+                <SiteSourceEditor state={source} flagged={flagged} name={sourceName(0)} />
+              </SourcesRow>
             </div>
           }
           side={
             <>
-              <div ref={locationRef} className="space-y-3">
-                <div className={walkthroughSpotlightClass(tour.activeTarget, "location")}>
-                  <SectionHeader
-                    name="location"
-                    concept="site_location"
-                    besideScroller
-                    slot={{
-                      invalid: flagged && !zone,
-                      content: (
-                        <ZoneEditor
-                          label="Contour"
-                          history={history}
-                          center={{ lat: viewState.latitude, lng: viewState.longitude, zoom: viewState.zoom }}
-                          invalid={flagged && !zone}
-                        />
-                      ),
-                    }}
-                  />
-                </div>
-                {renderTourCard("location")}
+              <div ref={locationRef} className={walkthroughSpotlightClass(tour.activeTarget, "location")}>
+                <SectionHeader
+                  name="location"
+                  concept="site_location"
+                  besideScroller
+                  slot={{
+                    invalid: flagged && !zone,
+                    content: (
+                      <ZoneEditor
+                        label="Contour"
+                        history={history}
+                        center={{ lat: viewState.latitude, lng: viewState.longitude, zoom: viewState.zoom }}
+                        invalid={flagged && !zone}
+                      />
+                    ),
+                  }}
+                />
               </div>
-              <div ref={detailsRef} className="space-y-3">
-                <div className={walkthroughSpotlightClass(tour.activeTarget, "details")}>
-                  <SectionHeader
-                    name="details"
-                    concept="site_details"
-                    slot={{
-                      invalid: flagged && !kind,
-                      content: <SiteKindCard value={kind} onChange={setKind} invalid={flagged && !kind} />,
-                    }}
-                  />
-                </div>
-                {renderTourCard("details")}
+              <div ref={detailsRef} className={walkthroughSpotlightClass(tour.activeTarget, "details")}>
+                <SectionHeader
+                  name="details"
+                  concept="site_details"
+                  slot={{
+                    invalid: flagged && !kind,
+                    content: <SiteKindCard value={kind} onChange={setKind} invalid={flagged && !kind} />,
+                  }}
+                />
               </div>
             </>
           }
         />
       </RecordShell>
+      {tour.activeStep !== null && (
+        <WalkthroughCard
+          steps={SITE_TOUR_STEPS}
+          step={tour.activeStep}
+          label="New site walkthrough"
+          guideHref="/guide/records#sites"
+          guideLabel="Read the Sites guide"
+          onPrev={tour.prev}
+          onNext={tour.next}
+          onDismiss={tour.dismiss}
+        />
+      )}
       {confirmingPublish && hasWarnings && (
         <ConfirmDialog
           title={

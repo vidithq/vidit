@@ -54,44 +54,37 @@ const WORKFLOWS = [
     icon: Import,
     title: "Import existing work",
     note: "Bring in posts from X or Bluesky, upload an X archive, or import OSA files.",
-    needs: ["Linked handle or OSA file"],
   },
   {
     href: "/bot",
     icon: Bot,
     title: "Use @ViditBot on X",
     note: "Tag the bot under a post on X to save a draft or start an Assist run.",
-    needs: ["Linked X handle"],
   },
   {
     href: "/guide/assist",
     icon: Crosshair,
     title: "Run Assist on footage",
-    note: "Investigate a clip or prove candidate coordinates from /assist.",
-    needs: ["Photo or video", "Optional area hint"],
+    note: "Import a post link to investigate footage or test candidate coordinates.",
   },
   {
     href: "/guide/records",
     icon: Layers,
     title: "Sources, Sites, and Cases",
     note: "Reuse evidence across events, track a site over time, or assemble a case.",
-    needs: ["Links", "Dated imagery", "Events"],
   },
 ] as const;
 
 const INTERACTIVE_TOURS = [
   { href: "/map?tour=1", label: "Map" },
-  { href: `${submitHref("single")}&tour=1`, label: "Geolocation form" },
+  { href: `${submitHref("single")}&tour=1`, label: "Submit a geolocation" },
   { href: "/assist?tour=1", label: "Assist" },
   { href: `${NEW_SITE_HREF}?tour=1`, label: "New site" },
 ] as const;
 
 export default function GuideHubPage() {
   return (
-    <PageShell
-      title={TITLE}
-      subtitle="Short guides and interactive walkthroughs for Vidit. Every form field also has a ? help tooltip."
-    >
+    <PageShell title={TITLE}>
       <Card as="section">
         <SectionEyebrow title="Start here" margin="none" />
         <div className="grid gap-3 sm:grid-cols-3">
@@ -110,14 +103,13 @@ export default function GuideHubPage() {
       <Card as="section">
         <SectionEyebrow title="More workflows" margin="none" />
         <div className="grid gap-3 sm:grid-cols-2">
-          {WORKFLOWS.map(({ href, icon, title, note, needs }) => (
+          {WORKFLOWS.map(({ href, icon, title, note }) => (
             <IconTile
               key={href}
               href={href}
               icon={glyph(icon)}
               title={title}
               note={note}
-              needs={[...needs]}
             />
           ))}
         </div>
@@ -125,9 +117,6 @@ export default function GuideHubPage() {
 
       <Card as="section">
         <SectionEyebrow title="Interactive tutorials" margin="none" />
-        <p className="text-[13px] leading-relaxed text-neutral-400">
-          Walk through the interface step by step inside the app.
-        </p>
         <div className="flex flex-wrap gap-2">
           {INTERACTIVE_TOURS.map(({ href, label }) => (
             <Link key={href} href={href} className={buttonClasses("secondary")}>

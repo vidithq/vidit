@@ -331,25 +331,6 @@ function SubmitForm() {
       </div>
     ) : null;
 
-    const submitSpotlight =
-      submitTour.activeStep !== null && submitTour.activeTarget !== null
-        ? {
-            activeTarget: submitTour.activeTarget,
-            card: (
-              <WalkthroughCard
-                steps={SUBMIT_TOUR_STEPS}
-                step={submitTour.activeStep}
-                label="Submit walkthrough"
-                guideHref="/guide/submit"
-                guideLabel="Read the full submit guide"
-                onPrev={submitTour.prev}
-                onNext={submitTour.next}
-                onDismiss={submitTour.dismiss}
-              />
-            ),
-          }
-        : undefined;
-
     // No `onSubmit`: the publishes are explicit buttons, and one clicked while its floor is short
     // flags the missing fields red.
     return (
@@ -363,8 +344,20 @@ function SubmitForm() {
           onBack={backToChooser}
           actions={actions}
           panels={handoffPanels}
-          spotlight={submitSpotlight}
+          activeTourTarget={submitTour.activeTarget}
         />
+        {submitTour.activeStep !== null && (
+          <WalkthroughCard
+            steps={SUBMIT_TOUR_STEPS}
+            step={submitTour.activeStep}
+            label="Submit walkthrough"
+            guideHref="/guide/submit"
+            guideLabel="Read the full submit guide"
+            onPrev={submitTour.prev}
+            onNext={submitTour.next}
+            onDismiss={submitTour.dismiss}
+          />
+        )}
         {confirmingWarnings && hasSourceMatches && (
           <EventSourceMatchesDialog
             slotMatches={slotMatches}

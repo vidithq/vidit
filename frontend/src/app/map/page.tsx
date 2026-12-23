@@ -88,20 +88,16 @@ function MapWalkthroughOverlay() {
   if (!user || tour.activeStep === null) return null;
 
   return (
-    <div className="pointer-events-auto absolute bottom-6 right-4 z-1000 w-[min(25rem,calc(100vw-2rem))] sm:right-6">
-      <WalkthroughCard
-        steps={MAP_TOUR_STEPS}
-        step={tour.activeStep}
-        label="Map walkthrough"
-        guideHref="/guide/tour#map-and-search"
-        guideLabel="Read the map guide"
-        pointer="none"
-        className="mt-0"
-        onPrev={tour.prev}
-        onNext={tour.next}
-        onDismiss={tour.dismiss}
-      />
-    </div>
+    <WalkthroughCard
+      steps={MAP_TOUR_STEPS}
+      step={tour.activeStep}
+      label="Map walkthrough"
+      guideHref="/guide/tour#map-and-search"
+      guideLabel="Read the map guide"
+      onPrev={tour.prev}
+      onNext={tour.next}
+      onDismiss={tour.dismiss}
+    />
   );
 }
 

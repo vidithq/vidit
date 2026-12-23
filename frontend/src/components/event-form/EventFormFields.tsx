@@ -9,7 +9,7 @@ import {
 } from "react";
 
 import Link from "next/link";
-import type { EventLayoutSlots, EventLayoutSpotlight } from "@/components/event/EventLayout";
+import type { EventLayoutSlots, EventTourTarget } from "@/components/event/EventLayout";
 import { EventShell } from "@/components/event/EventShell";
 import { LazyRichTextEditor } from "@/components/editor/LazyRichTextEditor";
 import type { RecordSlot } from "@/components/records/SectionHeader";
@@ -243,7 +243,7 @@ export function EventFormShell({
   formId,
   onSubmit,
   row = null,
-  spotlight,
+  activeTourTarget = null,
 }: {
   form: EventFormState;
   /** The page name: a visually hidden `h1` and the browser tab's title. */
@@ -261,7 +261,7 @@ export function EventFormShell({
   onSubmit?: () => void;
   /** The stored row behind the form (the edited or published event). `null` on a fresh submit. */
   row?: EventDetail | null;
-  spotlight?: EventLayoutSpotlight;
+  activeTourTarget?: EventTourTarget | null;
 }) {
   const { titleField, body } = eventFormSlots(form, { row, formId });
   return (
@@ -274,7 +274,7 @@ export function EventFormShell({
       backFallback={backFallback}
       onBack={onBack}
       panels={panels}
-      spotlight={spotlight}
+      activeTourTarget={activeTourTarget}
       actions={{
         pinned: actions,
         below: (

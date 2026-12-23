@@ -14,7 +14,7 @@ import { Shot } from "../../_shots/Shot";
 
 const TITLE = "Run Assist on footage";
 const DESCRIPTION =
-  "Use Vidit Assist from /assist or @ViditBot: import media from supported social links or files, trim clips, set a search area or target point, and review outcomes before publishing.";
+  "Use Vidit Assist from /assist or @ViditBot: import media from X, public Telegram, TikTok, or Facebook posts, trim clips, set a search area or target location, and review outcomes before publishing.";
 
 export const metadata: Metadata = staticPageMetadata({
   path: "/guide/assist",

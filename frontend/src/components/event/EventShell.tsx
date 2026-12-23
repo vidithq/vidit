@@ -5,7 +5,7 @@ import type { ComponentProps, ReactNode } from "react";
 import {
   EventLayout,
   type EventLayoutSlots,
-  type EventLayoutSpotlight,
+  type EventTourTarget,
 } from "@/components/event/EventLayout";
 import { RecordShell, type RecordShellActions } from "@/components/records/RecordShell";
 
@@ -21,7 +21,7 @@ export function EventShell({
   panels,
   form,
   body,
-  spotlight,
+  activeTourTarget,
 }: {
   title: ReactNode;
   titleField?: ReactNode;
@@ -34,7 +34,7 @@ export function EventShell({
   panels?: ReactNode;
   form?: ComponentProps<"form">;
   body?: EventLayoutSlots;
-  spotlight?: EventLayoutSpotlight;
+  activeTourTarget?: EventTourTarget | null;
 }) {
   return (
     <RecordShell
@@ -49,7 +49,7 @@ export function EventShell({
       panels={panels}
       form={form}
     >
-      {body && <EventLayout {...body} spotlight={spotlight} />}
+      {body && <EventLayout {...body} activeTourTarget={activeTourTarget} />}
     </RecordShell>
   );
 }

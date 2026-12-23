@@ -15,18 +15,21 @@ export interface WalkthroughStep<Target extends string = string> {
   extra?: ReactNode;
 }
 
-/** Accent spotlight ring on the active section and subtle dimming on non-active sections. */
+/** Dimmed, slightly blurred treatment for UI surfaces outside the active tutorial step. */
+export const WALKTHROUGH_DIM_CLASS = "opacity-40 blur-[1.5px] transition-all duration-200";
+
+/** Accent spotlight ring on the active section and subtle blur/dimming on non-active sections. */
 export function walkthroughSpotlightClass(activeTarget: string | null, target: string): string {
   if (activeTarget === null) return "";
   return activeTarget === target
-    ? "rounded-lg ring-2 ring-orange-500 ring-offset-4 ring-offset-neutral-950 transition-opacity"
-    : "opacity-35 transition-opacity";
+    ? "relative z-30 rounded-lg ring-2 ring-orange-500 ring-offset-4 ring-offset-neutral-950 transition-all duration-200"
+    : WALKTHROUGH_DIM_CLASS;
 }
 
 /**
- * Elevated interactive tutorial coachmark shared across onboarding walkthroughs. Uses the elevated
- * popover surface (`bg-neutral-800`), a tinted header band, a segmented progress bar, and an
- * optional speech-bubble caret so it reads distinctly from surrounding form cards.
+ * Floating interactive tutorial card shared across onboarding walkthroughs. Sits in a fixed
+ * elevated overlay over the page so advancing steps never shifts the underlying layout while
+ * non-targeted surfaces soften behind it.
  */
 export function WalkthroughCard<Target extends string>({
   steps,
@@ -37,7 +40,6 @@ export function WalkthroughCard<Target extends string>({
   onPrev,
   onNext,
   onDismiss,
-  pointer = "top-left",
   className,
 }: {
   steps: readonly WalkthroughStep<Target>[];
@@ -49,8 +51,6 @@ export function WalkthroughCard<Target extends string>({
   onPrev: () => void;
   onNext: () => void;
   onDismiss: () => void;
-  /** Places the speech-bubble caret toward the highlighted element, or omits it for floating overlays. */
-  pointer?: "top-left" | "top-right" | "none";
   className?: string;
 }) {
   const current = steps[step];
@@ -59,24 +59,13 @@ export function WalkthroughCard<Target extends string>({
   return (
     <section
       aria-label={label}
+      // z scale: map panels 1000, this floating overlay 1050, mobile drawer scrim 1090, rail 1100.
       className={cn(
-        "relative mt-4 rounded-xl border-2 border-orange-500/75 bg-neutral-800 shadow-2xl shadow-black/60",
+        "pointer-events-auto fixed bottom-5 left-1/2 z-1050 w-[min(29rem,calc(100vw-2rem))] -translate-x-1/2 rounded-xl border border-orange-500/70 bg-neutral-900/95 shadow-[0_24px_60px_rgba(0,0,0,0.85)] backdrop-blur-md sm:left-[calc(50%+1.75rem)]",
         className,
       )}
     >
-      {pointer !== "none" && (
-        <span
-          aria-hidden
-          className={cn(
-            "pointer-events-none absolute -top-2 size-3.5 rotate-45 overflow-hidden border-l-2 border-t-2 border-orange-500/75 bg-neutral-800",
-            pointer === "top-right" ? "right-8" : "left-8",
-          )}
-        >
-          <span className="block size-full bg-orange-500/15" />
-        </span>
-      )}
-
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-t-[10px] border-b border-orange-500/30 bg-orange-500/15 px-4 py-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-t-[11px] border-b border-orange-500/25 bg-orange-500/15 px-4 py-2.5">
         <div className="flex items-center gap-2">
           <span className="flex size-6 items-center justify-center rounded-md bg-orange-500 text-white shadow-xs">
             <BookOpen size={13} strokeWidth={2.2} aria-hidden />
@@ -117,7 +106,7 @@ export function WalkthroughCard<Target extends string>({
 
         {current.extra}
 
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-neutral-700/80 pt-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-neutral-800 pt-3">
           <Link href={guideHref} className={`text-xs ${TEXT_LINK}`}>
             {guideLabel}
           </Link>

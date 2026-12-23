@@ -137,9 +137,9 @@
       "dpr": 1,
       "alt": "The Assist workspace, signed in, with Source, Context, Location, and Start numbered",
       "markers": [
-        { "target": "text=\"Source\"", "place": "left", "name": "Source", "note": "Paste a link from X, public Telegram, TikTok, or Facebook, or upload media. Drag across detected cuts to focus on one scene." },
+        { "target": "text=\"Source\"", "place": "left", "name": "Source", "note": "Paste a link from an X, public Telegram, TikTok, or Facebook post and click Import. Drag across detected cuts on videos to focus on one scene." },
         { "target": "text=\"Context\"", "place": "left", "name": "Context", "note": "Add rough region, date, camera direction, or visible clues (up to 3,000 characters)." },
-        { "target": "text=\"Location\"", "place": "left", "name": "Location", "note": "Draw a search circle or polygon for Geolocate, or drop a single point to switch to Prove mode." },
+        { "target": "text=\"Location\"", "place": "left", "name": "Location", "note": "Draw a Polygon or Radius for Geolocate, or switch to Target location to test a coordinate in Prove mode." },
         { "target": "role=button[name=\"Start geolocation\"]", "place": "left", "name": "Start geolocation", "note": "Confirm media, clips, and daily quota before starting the run." }
       ]
     },

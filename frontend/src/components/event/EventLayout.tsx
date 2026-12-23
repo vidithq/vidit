@@ -4,14 +4,9 @@ import { useEffect, useRef, type ReactNode } from "react";
 
 import { SectionHeader, type RecordSlot } from "@/components/records/SectionHeader";
 import { PageColumns } from "@/components/ui/PageShell";
-import { walkthroughSpotlightClass } from "@/components/ui/Walkthrough";
+import { WALKTHROUGH_DIM_CLASS, walkthroughSpotlightClass } from "@/components/ui/Walkthrough";
 
 export type EventTourTarget = "sources" | "location" | "details" | "proof";
-
-export interface EventLayoutSpotlight {
-  activeTarget: EventTourTarget;
-  card: ReactNode;
-}
 
 /** The body of `EventShell`, filled the same way by the event page and the forms. */
 export interface EventLayoutSlots {
@@ -29,45 +24,40 @@ export function EventLayout({
   details,
   location,
   sites,
-  spotlight,
-}: EventLayoutSlots & { spotlight?: EventLayoutSpotlight }) {
+  activeTourTarget = null,
+}: EventLayoutSlots & { activeTourTarget?: EventTourTarget | null }) {
   const sourcesRef = useRef<HTMLDivElement>(null);
   const locationRef = useRef<HTMLDivElement>(null);
   const detailsRef = useRef<HTMLDivElement>(null);
   const proofRef = useRef<HTMLDivElement>(null);
-  const active = spotlight?.activeTarget ?? null;
 
   useEffect(() => {
-    if (active === "sources") {
-      sourcesRef.current?.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
-    } else if (active === "location") {
-      locationRef.current?.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
-    } else if (active === "details") {
-      detailsRef.current?.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
-    } else if (active === "proof") {
-      proofRef.current?.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
+    if (activeTourTarget === "sources") {
+      sourcesRef.current?.scrollIntoView?.({ behavior: "smooth", block: "center" });
+    } else if (activeTourTarget === "location") {
+      locationRef.current?.scrollIntoView?.({ behavior: "smooth", block: "center" });
+    } else if (activeTourTarget === "details") {
+      detailsRef.current?.scrollIntoView?.({ behavior: "smooth", block: "center" });
+    } else if (activeTourTarget === "proof") {
+      proofRef.current?.scrollIntoView?.({ behavior: "smooth", block: "center" });
     }
-  }, [active]);
+  }, [activeTourTarget]);
 
   return (
     <PageColumns
       main={
         <>
-          {spotlight ? (
-            <div ref={sourcesRef} className="space-y-3">
-              <div className={walkthroughSpotlightClass(active, "sources")}>{sources}</div>
-              {active === "sources" && spotlight.card}
+          {activeTourTarget ? (
+            <div ref={sourcesRef} className={walkthroughSpotlightClass(activeTourTarget, "sources")}>
+              {sources}
             </div>
           ) : (
             sources
           )}
           {proof &&
-            (spotlight ? (
-              <div ref={proofRef} className="space-y-3">
-                <div className={walkthroughSpotlightClass(active, "proof")}>
-                  <SectionHeader name="proof" slot={proof} />
-                </div>
-                {active === "proof" && spotlight.card}
+            (activeTourTarget ? (
+              <div ref={proofRef} className={walkthroughSpotlightClass(activeTourTarget, "proof")}>
+                <SectionHeader name="proof" slot={proof} />
               </div>
             ) : (
               <SectionHeader name="proof" slot={proof} />
@@ -77,28 +67,22 @@ export function EventLayout({
       side={
         <>
           {location &&
-            (spotlight ? (
-              <div ref={locationRef} className="space-y-3">
-                <div className={walkthroughSpotlightClass(active, "location")}>
-                  <SectionHeader name="location" slot={location} besideScroller />
-                </div>
-                {active === "location" && spotlight.card}
+            (activeTourTarget ? (
+              <div ref={locationRef} className={walkthroughSpotlightClass(activeTourTarget, "location")}>
+                <SectionHeader name="location" slot={location} besideScroller />
               </div>
             ) : (
               <SectionHeader name="location" slot={location} besideScroller />
             ))}
-          {spotlight ? (
-            <div ref={detailsRef} className="space-y-3">
-              <div className={walkthroughSpotlightClass(active, "details")}>
-                <SectionHeader name="details" slot={details} besideScroller={!location} />
-              </div>
-              {active === "details" && spotlight.card}
+          {activeTourTarget ? (
+            <div ref={detailsRef} className={walkthroughSpotlightClass(activeTourTarget, "details")}>
+              <SectionHeader name="details" slot={details} besideScroller={!location} />
             </div>
           ) : (
             <SectionHeader name="details" slot={details} besideScroller={!location} />
           )}
           {sites && (
-            <div className={active ? "opacity-35 transition-opacity" : undefined}>{sites}</div>
+            <div className={activeTourTarget ? WALKTHROUGH_DIM_CLASS : undefined}>{sites}</div>
           )}
         </>
       }

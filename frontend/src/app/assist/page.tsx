@@ -18,6 +18,7 @@ import { PageLoading, PageShell } from "@/components/ui/PageShell";
 import { Pill } from "@/components/ui/Pill";
 import { SectionEyebrow } from "@/components/ui/SectionEyebrow";
 import {
+  WALKTHROUGH_DIM_CLASS,
   WalkthroughCard,
   walkthroughSpotlightClass,
   type WalkthroughStep,
@@ -71,7 +72,7 @@ const ASSIST_TOUR_STEPS: readonly WalkthroughStep<AssistTourTarget>[] = [
   {
     target: "source",
     title: "Source",
-    body: "Paste a link from X, public Telegram, TikTok, or Facebook, or upload media. For multi-shot videos, drag across the shots showing the target place.",
+    body: "Paste a link from an X, public Telegram, TikTok, or Facebook post and click Import. Add more posts with Add post, and drag across detected cuts on videos to focus on one scene.",
   },
   {
     target: "context",
@@ -81,7 +82,7 @@ const ASSIST_TOUR_STEPS: readonly WalkthroughStep<AssistTourTarget>[] = [
   {
     target: "location",
     title: "Location",
-    body: "Draw a search circle or polygon for Geolocate, or drop a single point to switch to Prove mode.",
+    body: "Draw a Polygon or Radius to guide a Geolocate run, or switch to Target location to drop a point and build a proof.",
   },
   {
     target: "start",
@@ -254,28 +255,13 @@ function AssistWorkspace() {
 
   useEffect(() => {
     if (tour.activeTarget === "source") {
-      sourceSectionRef.current?.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
+      sourceSectionRef.current?.scrollIntoView?.({ behavior: "smooth", block: "center" });
     } else if (tour.activeTarget === "context") {
-      contextSectionRef.current?.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
+      contextSectionRef.current?.scrollIntoView?.({ behavior: "smooth", block: "center" });
     } else if (tour.activeTarget === "location") {
-      locationSectionRef.current?.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
+      locationSectionRef.current?.scrollIntoView?.({ behavior: "smooth", block: "center" });
     }
   }, [tour.activeTarget]);
-
-  const renderTourCard = (target: AssistTourTarget, pointer: "top-left" | "top-right" = "top-left") =>
-    tour.activeStep !== null && tour.activeTarget === target ? (
-      <WalkthroughCard
-        steps={ASSIST_TOUR_STEPS}
-        step={tour.activeStep}
-        label="Assist walkthrough"
-        guideHref="/guide/assist"
-        guideLabel="Read the full Assist guide"
-        pointer={pointer}
-        onPrev={tour.prev}
-        onNext={tour.next}
-        onDismiss={tour.dismiss}
-      />
-    ) : null;
 
   const submitMutation = useMutation(
     async (payload: AssistRunCreate) => createAssistRun(payload),
@@ -377,12 +363,7 @@ function AssistWorkspace() {
       guideHref="/guide/assist"
       guideLabel="Assist guide"
       stickyActions={
-        <div
-          className={cn(
-            tour.activeTarget === "start" &&
-              "rounded-lg ring-2 ring-orange-500 ring-offset-4 ring-offset-neutral-950",
-          )}
-        >
+        <div className={walkthroughSpotlightClass(tour.activeTarget, "start")}>
           <CountBadge count={missing.length} label={missingSummary(missing)}>
             {(describedBy) => (
               <Button
@@ -402,34 +383,31 @@ function AssistWorkspace() {
         </div>
       }
       rail={
-        <AssistRail
-          quota={quota}
-          runs={recentRuns}
-          runsLoading={recentRunsLoading}
-        />
+        <div className={cn(tour.activeTarget !== null && WALKTHROUGH_DIM_CLASS)}>
+          <AssistRail
+            quota={quota}
+            runs={recentRuns}
+            runsLoading={recentRunsLoading}
+          />
+        </div>
       }
       narrowRail="below"
       railLabel="Quota and recent runs"
     >
-      {renderTourCard("start", "top-right")}
-
-      <div ref={sourceSectionRef} className="space-y-3">
-        <div className={walkthroughSpotlightClass(tour.activeTarget, "source")}>
-          <AssistSourceCard
-            value={source}
-            onBusy={setBusy}
-            reviewOpen={confirmOpen}
-            onChange={setSource}
-            onPostTextExtracted={(postText) => {
-              setContext((prev) => mergePostTextWithContext(prev, postText, prefillNote));
-            }}
-          />
-        </div>
-        {renderTourCard("source")}
+      <div ref={sourceSectionRef} className={walkthroughSpotlightClass(tour.activeTarget, "source")}>
+        <AssistSourceCard
+          value={source}
+          onBusy={setBusy}
+          reviewOpen={confirmOpen}
+          onChange={setSource}
+          onPostTextExtracted={(postText) => {
+            setContext((prev) => mergePostTextWithContext(prev, postText, prefillNote));
+          }}
+        />
       </div>
 
-      <div ref={contextSectionRef} className="space-y-3">
-        <section className={walkthroughSpotlightClass(tour.activeTarget, "context")}>
+      <div ref={contextSectionRef} className={walkthroughSpotlightClass(tour.activeTarget, "context")}>
+        <section>
           <SectionEyebrow title="Context" />
           <Card dense>
             <Textarea
@@ -442,35 +420,44 @@ function AssistWorkspace() {
             />
           </Card>
         </section>
-        {renderTourCard("context")}
       </div>
 
-      <div ref={locationSectionRef} className="space-y-3">
-        <div className={walkthroughSpotlightClass(tour.activeTarget, "location")}>
-          {!locationOpen ? (
-            <SectionEyebrow title="Location" toggle={{ open: false, onToggle: () => setLocationOpen(true) }} />
-          ) : (
-            <AssistLocationCard
-              shape={shape}
-              onShapeChange={setShape}
-              lat={lat}
-              setLat={setLat}
-              lng={lng}
-              setLng={setLng}
-              retryRadiusM={retryRadiusM}
-              radiusM={radiusM}
-              setRadiusM={setRadiusM}
-              drawHistory={drawHistory}
-              center={
-                prefillLat !== null && prefillLng !== null && prefillPair
-                  ? { lat: prefillLat, lng: prefillLng, zoom: PREFILL_ZOOM }
-                  : undefined
-              }
-            />
-          )}
-        </div>
-        {renderTourCard("location")}
+      <div ref={locationSectionRef} className={walkthroughSpotlightClass(tour.activeTarget, "location")}>
+        {!locationOpen ? (
+          <SectionEyebrow title="Location" toggle={{ open: false, onToggle: () => setLocationOpen(true) }} />
+        ) : (
+          <AssistLocationCard
+            shape={shape}
+            onShapeChange={setShape}
+            lat={lat}
+            setLat={setLat}
+            lng={lng}
+            setLng={setLng}
+            retryRadiusM={retryRadiusM}
+            radiusM={radiusM}
+            setRadiusM={setRadiusM}
+            drawHistory={drawHistory}
+            center={
+              prefillLat !== null && prefillLng !== null && prefillPair
+                ? { lat: prefillLat, lng: prefillLng, zoom: PREFILL_ZOOM }
+                : undefined
+            }
+          />
+        )}
       </div>
+
+      {tour.activeStep !== null && (
+        <WalkthroughCard
+          steps={ASSIST_TOUR_STEPS}
+          step={tour.activeStep}
+          label="Assist walkthrough"
+          guideHref="/guide/assist"
+          guideLabel="Read the full Assist guide"
+          onPrev={tour.prev}
+          onNext={tour.next}
+          onDismiss={tour.dismiss}
+        />
+      )}
 
       {confirmOpen && (
         <AssistConfirmDialog
