@@ -15,11 +15,19 @@ import { CountBadge } from "@/components/ui/CountBadge";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Textarea } from "@/components/ui/Input";
 import { PageLoading, PageShell } from "@/components/ui/PageShell";
+import { Pill } from "@/components/ui/Pill";
 import { SectionEyebrow } from "@/components/ui/SectionEyebrow";
+import {
+  WALKTHROUGH_DIM_CLASS,
+  WalkthroughCard,
+  walkthroughSpotlightClass,
+  type WalkthroughStep,
+} from "@/components/ui/Walkthrough";
 import { useAssistConfig } from "@/contexts/AssistConfigContext";
 import { useApiResource } from "@/hooks/useApiResource";
 import { useMutation } from "@/hooks/useMutation";
 import { useRequireAuth } from "@/hooks/useRequireAuth";
+import { useWalkthrough } from "@/hooks/useWalkthrough";
 import { apiFetch } from "@/lib/api";
 import {
   ASSIST_CONTEXT_MAX_LEN,
@@ -40,8 +48,10 @@ import {
   type AssistSearchArea,
 } from "@/lib/assist";
 import { cleanNumber, coordinatePair, inBounds, pairInputs } from "@/lib/coordinates";
+import { cn } from "@/lib/cn";
 import { missingSummary } from "@/lib/eventMeta";
-import { assistRunHref } from "@/lib/routes";
+import { useHelpHidden } from "@/lib/helpPreference";
+import { assistRunHref, GUIDE_ROUTES } from "@/lib/routes";
 import {
   EMPTY_DRAW,
   drawFromZone,
@@ -50,6 +60,68 @@ import {
 } from "@/lib/siteZone";
 
 const PREFILL_ZOOM = 12;
+
+type AssistTourTarget = "source" | "context" | "location" | "start";
+type AssistShotsTourTarget = "shots" | "clips";
+
+const ASSIST_OUTCOMES = [
+  { label: "Place found", tone: "accent" as const, note: "Matched pin, proof figure, and Create draft." },
+  { label: "Search lead", tone: "neutral" as const, note: "Suggested search area and candidate notes." },
+  { label: "Unverified / Not found", tone: "neutral" as const, note: "Ruled-out candidates and retry options." },
+];
+
+const ASSIST_TOUR_STEPS: readonly WalkthroughStep<AssistTourTarget>[] = [
+  {
+    target: "source",
+    title: "Source",
+    body: "Paste a link from an X, public Telegram, TikTok, or Facebook post and click Import. Use Add post to bring in additional posts.",
+  },
+  {
+    target: "context",
+    title: "Context",
+    body: "Add rough region, date, camera direction, or landmarks (up to 3,000 characters). Post text from a link fills in automatically.",
+  },
+  {
+    target: "location",
+    title: "Location",
+    body: "Draw a Polygon or Radius to guide a Geolocate run, or switch to Target location to drop a point and build a proof.",
+  },
+  {
+    target: "start",
+    title: "Start geolocation",
+    body: "Runs are public as soon as they start. The outcome badge and next actions appear at the top of the run page once finished.",
+    extra: (
+      <div className="grid gap-2 sm:grid-cols-3">
+        {ASSIST_OUTCOMES.map(({ label, tone, note }) => (
+          <div
+            key={label}
+            className="space-y-1 rounded-md border border-neutral-700 bg-neutral-900 p-2.5"
+          >
+            <Pill tone={tone}>{label}</Pill>
+            <p className="text-xs leading-relaxed text-neutral-400">{note}</p>
+          </div>
+        ))}
+      </div>
+    ),
+  },
+];
+
+const ASSIST_TOUR_TARGETS = ASSIST_TOUR_STEPS.map((s) => s.target);
+
+const ASSIST_SHOTS_STEPS: readonly WalkthroughStep<AssistShotsTourTarget>[] = [
+  {
+    target: "shots",
+    title: "Select shots",
+    body: "Click or drag across the detected cuts showing the scene to geolocate. Focusing on one continuous scene produces better matches.",
+  },
+  {
+    target: "clips",
+    title: "Edit clips and capture frames",
+    body: "Open Edit clips to set exact timestamps, or capture a sharp video frame to include alongside the clip.",
+  },
+];
+
+const ASSIST_SHOTS_TARGETS = ASSIST_SHOTS_STEPS.map((s) => s.target);
 
 function clampRadius(raw: string | null): number {
   const n = raw ? cleanNumber(raw) : null;
@@ -88,6 +160,7 @@ function AssistWorkspace() {
       : null;
   const prefillNote = (searchParams.get("note") ?? "").trim().slice(0, ASSIST_CONTEXT_MAX_LEN);
   const fromRunId = searchParams.get("from_run")?.trim() || null;
+  const tourRequested = searchParams.get("tour") === "1";
 
   const [source, setSource] = useState<AssistSourceValue>(() =>
     emptyAssistSource(searchParams.get("source_url") ?? ""),
@@ -110,6 +183,9 @@ function AssistWorkspace() {
   const [busy, setBusy] = useState(false);
   const [locationOpen, setLocationOpen] = useState(!!fromRunId || !!prefillPair || shape === "point");
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const sourceSectionRef = useRef<HTMLDivElement>(null);
+  const contextSectionRef = useRef<HTMLDivElement>(null);
+  const locationSectionRef = useRef<HTMLDivElement>(null);
 
   const hydratedFromRunRef = useRef<string | null>(null);
   useEffect(() => {
@@ -175,6 +251,51 @@ function AssistWorkspace() {
   const { data: recentRuns, loading: recentRunsLoading } = useApiResource<AssistRunListItem[]>(
     user && enabled ? assistRunsPath({ author: user.username, limit: 5 }) : null,
   );
+
+  const helpHidden = useHelpHidden();
+
+  const tour = useWalkthrough({
+    tourId: "assist",
+    userId,
+    targets: ASSIST_TOUR_TARGETS,
+    autoOpen: false,
+    requested: tourRequested,
+    onTargetEnter: (target) => {
+      if (target === "location") setLocationOpen(true);
+    },
+    onClearRequest: () => router.replace("/assist", { scroll: false }),
+  });
+
+  const hasMultiShotVideo = source.items.some(
+    (item) => item.kind === "video" && item.status === "ready" && item.shots.length > 1,
+  );
+  const shotsTour = useWalkthrough({
+    tourId: "assist-shots",
+    userId: user?.id ?? null,
+    targets: ASSIST_SHOTS_TARGETS,
+    autoOpen:
+      !!user &&
+      !authLoading &&
+      !configLoading &&
+      enabled &&
+      !helpHidden &&
+      hasMultiShotVideo &&
+      tour.activeStep === null,
+    requested: false,
+  });
+
+  const spotlightTarget: AssistTourTarget | null =
+    tour.activeTarget ?? (shotsTour.activeStep !== null ? "source" : null);
+
+  useEffect(() => {
+    if (spotlightTarget === "source") {
+      sourceSectionRef.current?.scrollIntoView?.({ behavior: "smooth", block: "center" });
+    } else if (spotlightTarget === "context") {
+      contextSectionRef.current?.scrollIntoView?.({ behavior: "smooth", block: "center" });
+    } else if (spotlightTarget === "location") {
+      locationSectionRef.current?.scrollIntoView?.({ behavior: "smooth", block: "center" });
+    }
+  }, [spotlightTarget]);
 
   const submitMutation = useMutation(
     async (payload: AssistRunCreate) => createAssistRun(payload),
@@ -273,77 +394,121 @@ function AssistWorkspace() {
     <PageShell
       column="wide"
       title="Assist"
+      guideHref={GUIDE_ROUTES.assist}
+      guideLabel="Assist guide"
       stickyActions={
-        <CountBadge count={missing.length} label={missingSummary(missing)}>
-          {(describedBy) => (
-            <Button
-              action="assist"
-              variant="primary"
-              disabled={!canStart}
-              aria-describedby={describedBy}
-              onClick={() => {
-                submitMutation.reset();
-                setConfirmOpen(true);
-              }}
-            >
-              {startLabel}
-            </Button>
-          )}
-        </CountBadge>
+        <div className={walkthroughSpotlightClass(spotlightTarget, "start")}>
+          <CountBadge count={missing.length} label={missingSummary(missing)}>
+            {(describedBy) => (
+              <Button
+                action="assist"
+                variant="primary"
+                disabled={!canStart}
+                aria-describedby={describedBy}
+                onClick={() => {
+                  submitMutation.reset();
+                  setConfirmOpen(true);
+                }}
+              >
+                {startLabel}
+              </Button>
+            )}
+          </CountBadge>
+        </div>
       }
       rail={
-        <AssistRail
-          quota={quota}
-          runs={recentRuns}
-          runsLoading={recentRunsLoading}
-        />
+        <div className={cn(spotlightTarget !== null && WALKTHROUGH_DIM_CLASS)}>
+          <AssistRail
+            quota={quota}
+            runs={recentRuns}
+            runsLoading={recentRunsLoading}
+          />
+        </div>
       }
       narrowRail="below"
       railLabel="Quota and recent runs"
     >
-      <AssistSourceCard
-        value={source}
-        onBusy={setBusy}
-        reviewOpen={confirmOpen}
-        onChange={setSource}
-        onPostTextExtracted={(postText) => {
-          setContext((prev) => mergePostTextWithContext(prev, postText, prefillNote));
-        }}
-      />
+      <div ref={sourceSectionRef} className={walkthroughSpotlightClass(spotlightTarget, "source")}>
+        <AssistSourceCard
+          value={source}
+          onBusy={setBusy}
+          reviewOpen={confirmOpen}
+          onChange={setSource}
+          onPostTextExtracted={(postText) => {
+            setContext((prev) => mergePostTextWithContext(prev, postText, prefillNote));
+          }}
+        />
+      </div>
 
-      <section>
-        <SectionEyebrow title="Context" />
-        <Card dense>
-          <Textarea
-            aria-label="Context notes"
-            rows={3}
-            maxLength={ASSIST_CONTEXT_MAX_LEN}
-            value={context}
-            onChange={(e) => setContext(e.target.value)}
-            placeholder="Optional notes (date, unit, direction, rough location)"
+      <div ref={contextSectionRef} className={walkthroughSpotlightClass(spotlightTarget, "context")}>
+        <section>
+          <SectionEyebrow title="Context" concept="assist_context" />
+          <Card dense>
+            <Textarea
+              aria-label="Context notes"
+              rows={3}
+              maxLength={ASSIST_CONTEXT_MAX_LEN}
+              value={context}
+              onChange={(e) => setContext(e.target.value)}
+              placeholder="Optional notes (date, unit, direction, rough location)"
+            />
+          </Card>
+        </section>
+      </div>
+
+      <div ref={locationSectionRef} className={walkthroughSpotlightClass(spotlightTarget, "location")}>
+        {!locationOpen ? (
+          <SectionEyebrow
+            title="Location"
+            concept="assist_location"
+            toggle={{ open: false, onToggle: () => setLocationOpen(true) }}
           />
-        </Card>
-      </section>
+        ) : (
+          <AssistLocationCard
+            shape={shape}
+            onShapeChange={setShape}
+            lat={lat}
+            setLat={setLat}
+            lng={lng}
+            setLng={setLng}
+            retryRadiusM={retryRadiusM}
+            radiusM={radiusM}
+            setRadiusM={setRadiusM}
+            drawHistory={drawHistory}
+            center={
+              prefillLat !== null && prefillLng !== null && prefillPair
+                ? { lat: prefillLat, lng: prefillLng, zoom: PREFILL_ZOOM }
+                : undefined
+            }
+          />
+        )}
+      </div>
 
-      {!locationOpen ? (
-        <SectionEyebrow title="Location" toggle={{ open:false, onToggle:()=>setLocationOpen(true) }} />
-      ) : <AssistLocationCard
-        shape={shape}
-        onShapeChange={setShape}
-        lat={lat}
-        setLat={setLat}
-        lng={lng}
-        setLng={setLng}
-        retryRadiusM={retryRadiusM}
-        radiusM={radiusM}
-        setRadiusM={setRadiusM}
-        drawHistory={drawHistory}
-        center={
-          prefillLat !== null && prefillLng !== null && prefillPair
-            ? { lat: prefillLat, lng: prefillLng, zoom: PREFILL_ZOOM }
-            : undefined
-        }
-      />}
+      {tour.activeStep !== null && (
+        <WalkthroughCard
+          steps={ASSIST_TOUR_STEPS}
+          step={tour.activeStep}
+          label="Assist walkthrough"
+          guideHref={GUIDE_ROUTES.assist}
+          guideLabel="Read the full Assist guide"
+          onPrev={tour.prev}
+          onNext={tour.next}
+          onDismiss={tour.dismiss}
+        />
+      )}
+
+      {tour.activeStep === null && shotsTour.activeStep !== null && (
+        <WalkthroughCard
+          steps={ASSIST_SHOTS_STEPS}
+          step={shotsTour.activeStep}
+          label="Video shots walkthrough"
+          guideHref={GUIDE_ROUTES.assist}
+          guideLabel="Read the Assist guide"
+          onPrev={shotsTour.prev}
+          onNext={shotsTour.next}
+          onDismiss={shotsTour.dismiss}
+        />
+      )}
 
       {confirmOpen && (
         <AssistConfirmDialog

@@ -9,7 +9,7 @@ import {
 } from "react";
 
 import Link from "next/link";
-import type { EventLayoutSlots } from "@/components/event/EventLayout";
+import type { EventLayoutSlots, EventTourTarget } from "@/components/event/EventLayout";
 import { EventShell } from "@/components/event/EventShell";
 import { LazyRichTextEditor } from "@/components/editor/LazyRichTextEditor";
 import type { RecordSlot } from "@/components/records/SectionHeader";
@@ -233,6 +233,8 @@ export function useEventForm(
 export function EventFormShell({
   form,
   title,
+  guideHref,
+  guideLabel,
   byline,
   backFallback,
   onBack,
@@ -241,10 +243,13 @@ export function EventFormShell({
   formId,
   onSubmit,
   row = null,
+  activeTourTarget = null,
 }: {
   form: EventFormState;
   /** The page name: a visually hidden `h1` and the browser tab's title. */
   title: string;
+  guideHref?: string;
+  guideLabel?: string;
   byline: ReactNode;
   backFallback?: string;
   onBack?: () => void;
@@ -256,16 +261,20 @@ export function EventFormShell({
   onSubmit?: () => void;
   /** The stored row behind the form (the edited or published event). `null` on a fresh submit. */
   row?: EventDetail | null;
+  activeTourTarget?: EventTourTarget | null;
 }) {
   const { titleField, body } = eventFormSlots(form, { row, formId });
   return (
     <EventShell
       title={title}
       titleField={titleField}
+      guideHref={guideHref}
+      guideLabel={guideLabel}
       byline={byline}
       backFallback={backFallback}
       onBack={onBack}
       panels={panels}
+      activeTourTarget={activeTourTarget}
       actions={{
         pinned: actions,
         below: (

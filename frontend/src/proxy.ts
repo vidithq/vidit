@@ -10,7 +10,7 @@ import { CSRF_COOKIE } from "@/lib/api-constants";
 // absent in the edge runtime.
 
 // Paths reachable without a session; everything else is default-deny. Content routes (map,
-// events, profiles, search) are public. Write and account surfaces (`/submit`,
+// events, profiles, search) are public. Write, guide, and account surfaces (`/submit`, `/guide`,
 // `/settings`, `/admin`, `/feed`), `/profile/[username]/drafts`, and
 // `/sources/new` / `/sources/[id]/edit` stay behind the edge wall; other write sub-routes under a
 // public prefix (`/events/[id]/edit`) bounce client side via `useRequireAuth`. The invite code
@@ -25,7 +25,6 @@ const PUBLIC_PREFIXES = [
   "/archive",
   // Bot guide: the bot's X bio, pinned post and replies send readers here.
   "/bot",
-  "/guide",
   // Legal notice: must be reachable by anyone, an authority included.
   "/legal",
   // Privacy policy, read before signing up as often as after.

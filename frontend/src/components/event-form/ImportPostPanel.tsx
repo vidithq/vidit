@@ -9,7 +9,7 @@ import { ActionIcon, Button, buttonClasses, type ButtonAction } from "@/componen
 import { Input } from "@/components/ui/Input";
 import { FieldHelp } from "@/components/ui/FieldHelp";
 import { FORM_SUCCESS_BANNER } from "@/components/ui/form-styles";
-import { TEXT_LINK, WARNING_CALLOUT } from "@/components/ui/styles";
+import { WARNING_CALLOUT } from "@/components/ui/styles";
 import { useDraftsCount } from "@/contexts/DraftsContext";
 import { useApiResource } from "@/hooks/useApiResource";
 import { useMutation } from "@/hooks/useMutation";
@@ -147,10 +147,7 @@ export function ImportPostPanel({
       <div className="space-y-1.5">
         <p className="text-sm text-neutral-200">
           Paste one of your own X or Bluesky posts. Its coordinates, source and media become a
-          draft you review. <FieldHelp concept="section_import" />{" "}
-          <Link href="/import#paste" className={TEXT_LINK}>
-            Import guide
-          </Link>
+          draft you review. <FieldHelp concept="section_import" />
         </p>
         <Input
           type="url"

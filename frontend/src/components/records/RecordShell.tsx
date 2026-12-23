@@ -19,6 +19,8 @@ export interface RecordShellActions {
 export function RecordShell({
   title,
   titleField,
+  guideHref,
+  guideLabel,
   subtitle,
   backFallback,
   onBack,
@@ -29,6 +31,8 @@ export function RecordShell({
 }: {
   title: ReactNode;
   titleField?: ReactNode;
+  guideHref?: string;
+  guideLabel?: string;
   subtitle?: ReactNode;
   backFallback?: string;
   onBack?: () => void;
@@ -46,6 +50,8 @@ export function RecordShell({
         onBack={onBack}
         title={title}
         titleField={titleField}
+        guideHref={guideHref}
+        guideLabel={guideLabel}
         subtitle={subtitle}
         stickyActions={actions?.pinned}
         headerSide={actions?.below ?? null}

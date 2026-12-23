@@ -1,7 +1,11 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { apiFetch } from "@/lib/api";
+import { detectAssistShots } from "@/lib/assist";
+import { resetClientStores } from "@/lib/clientStorage";
+import { setHelpHidden } from "@/lib/helpPreference";
+import { importSourceFile } from "@/lib/sources";
 import { signedInAs } from "@/test/auth";
 import { navState } from "@/test/navigationStub";
 
@@ -15,6 +19,14 @@ vi.mock("@/hooks/useApiResource", () => ({ useApiResource: () => ({ data: [] }) 
 vi.mock("@/lib/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/api")>()),
   apiFetch: vi.fn(),
+}));
+vi.mock("@/lib/assist", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/assist")>()),
+  detectAssistShots: vi.fn(),
+}));
+vi.mock("@/lib/sources", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/sources")>()),
+  importSourceFile: vi.fn(),
 }));
 
 import AssistPage from "./page";
@@ -56,5 +68,124 @@ describe("Assist retry", () => {
     await waitFor(() => expect(slider).toHaveValue(String(radius)));
     expect(screen.getByDisplayValue("48.010000")).toBeInTheDocument();
     expect(slider).toBeValid();
+  });
+});
+
+describe("Assist walkthroughs", () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+    resetClientStores();
+    navState.search = "";
+  });
+
+  it("stays closed on a blank visit and links the Assist guide", () => {
+    render(<AssistPage />);
+
+    expect(screen.getByRole("link", { name: "Assist guide" })).toHaveAttribute(
+      "href",
+      "/guide/assist",
+    );
+    expect(screen.queryByRole("region", { name: "Assist walkthrough" })).toBeNull();
+  });
+
+  it("opens on ?tour=1, steps through all four steps, and can be reopened", () => {
+    navState.search = "tour=1";
+    const { unmount } = render(<AssistPage />);
+
+    expect(screen.getByText("Step 1 of 4")).toBeInTheDocument();
+    expect(
+      within(screen.getByRole("region", { name: "Assist walkthrough" })).getByRole("heading", {
+        name: "Source",
+      }),
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(screen.getByText("Step 2 of 4")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(screen.getByText("Step 3 of 4")).toBeInTheDocument();
+    expect(screen.getByRole("slider", { name: "Radius" })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(screen.getByText("Step 4 of 4")).toBeInTheDocument();
+    expect(screen.getByText("Place found")).toBeInTheDocument();
+    expect(screen.getByText("Search lead")).toBeInTheDocument();
+    expect(screen.getByText("Unverified / Not found")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    expect(screen.queryByRole("region", { name: "Assist walkthrough" })).toBeNull();
+    unmount();
+
+    // Launching from the guide again reopens even after dismissal.
+    navState.search = "tour=1";
+    render(<AssistPage />);
+    expect(screen.getByText("Step 1 of 4")).toBeInTheDocument();
+  });
+
+  it("opens the video shots walkthrough automatically when a multi-shot video finishes detection", async () => {
+    vi.mocked(importSourceFile).mockResolvedValue({
+      id: "vid-1",
+      kind: "video",
+      storage_url: "/clip.mp4",
+      sha256: "abc123",
+      original_filename: "clip.mp4",
+      post_text: "",
+      post_media: [{ kind: "video" }],
+    } as never);
+    vi.mocked(detectAssistShots).mockResolvedValue({
+      duration_s: 24,
+      shots: [
+        { index: 0, start_s: 0, end_s: 10, preview_url: "/s0.jpg" },
+        { index: 1, start_s: 10, end_s: 24, preview_url: "/s1.jpg" },
+      ],
+    } as never);
+
+    render(<AssistPage />);
+    expect(screen.queryByRole("region", { name: "Video shots walkthrough" })).toBeNull();
+
+    fireEvent.change(screen.getByLabelText("X, Telegram, TikTok or Facebook post link"), {
+      target: { value: "https://x.com/analyst/status/1234567890" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Import" }));
+
+    const shotsRegion = await screen.findByRole("region", { name: "Video shots walkthrough" });
+    expect(within(shotsRegion).getByRole("heading", { name: "Select shots" })).toBeInTheDocument();
+
+    fireEvent.click(within(shotsRegion).getByRole("button", { name: "Next" }));
+    expect(
+      within(shotsRegion).getByRole("heading", { name: "Edit clips and capture frames" }),
+    ).toBeInTheDocument();
+
+    fireEvent.click(within(shotsRegion).getByRole("button", { name: "Done" }));
+    expect(screen.queryByRole("region", { name: "Video shots walkthrough" })).toBeNull();
+  });
+
+  it("respects the help-hidden preference for the video shots walkthrough", async () => {
+    setHelpHidden(true);
+    vi.mocked(importSourceFile).mockResolvedValue({
+      id: "vid-2",
+      kind: "video",
+      storage_url: "/clip2.mp4",
+      sha256: "def456",
+      original_filename: "clip2.mp4",
+      post_text: "",
+      post_media: [{ kind: "video" }],
+    } as never);
+    vi.mocked(detectAssistShots).mockResolvedValue({
+      duration_s: 24,
+      shots: [
+        { index: 0, start_s: 0, end_s: 10, preview_url: "/s0.jpg" },
+        { index: 1, start_s: 10, end_s: 24, preview_url: "/s1.jpg" },
+      ],
+    } as never);
+
+    render(<AssistPage />);
+    fireEvent.change(screen.getByLabelText("X, Telegram, TikTok or Facebook post link"), {
+      target: { value: "https://x.com/analyst/status/1234567891" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Import" }));
+
+    await waitFor(() => expect(detectAssistShots).toHaveBeenCalled());
+    expect(screen.queryByRole("region", { name: "Video shots walkthrough" })).toBeNull();
   });
 });

@@ -202,7 +202,7 @@ def compose_failure_reply(reason: str | None = None) -> str:
     """The in-thread Bluesky reply for a linked author whose mention produced nothing."""
     diagnosis = REFUSAL_MESSAGES.get(reason or "")
     warning = f"⚠ {diagnosis}" if diagnosis else "⚠ Unexpected error. Contact the site admins"
-    return _within_reply_cap("\n".join(["❌ Nothing saved", warning, app_url("/import")]))
+    return _within_reply_cap("\n".join(["❌ Nothing saved", warning, app_url("/import#detection")]))
 
 
 def _post_reply_failsoft(

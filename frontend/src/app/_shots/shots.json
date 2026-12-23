@@ -6,27 +6,17 @@
       "session": "signed-in",
       "viewport": { "width": 1440, "height": 900 },
       "dpr": 1,
-      "alt": "The map with the rail expanded on its left edge, signed in, each rail entry numbered",
+      "alt": "The map with the navigation rail expanded on its left edge, signed in, each entry numbered",
       "markers": [
-        { "target": "aside a[href=\"/map\"]", "place": "right", "label": "Map: every located event, as a pin." },
-        { "target": "aside a[href=\"/submit\"]", "place": "right", "label": "Submit: a geolocation or an import from X." },
-        { "target": "aside a[href=\"/feed\"]", "place": "right", "label": "Feed shows recent activity from all analysts." },
-        { "target": "aside a[href=\"/search\"]", "place": "right", "label": "Search, then About, which holds the guides." },
-        { "target": "aside a[href^=\"/profile/\"]", "place": "right", "label": "Your profile, with your Drafts queue." },
-        { "target": "aside a[href=\"/notifications\"]", "place": "right", "label": "Notifications, then Settings." },
-        { "target": "aside button[aria-label=\"Collapse sidebar\"]", "place": "right", "label": "Show or hide the labels." }
-      ]
-    },
-    "layout-phone": {
-      "file": "layout-phone.webp",
-      "route": "/map",
-      "session": "signed-in",
-      "viewport": { "width": 375, "height": 812 },
-      "dpr": 2,
-      "alt": "The map on a phone with the navigation drawer open, numbered",
-      "markers": [
-        { "target": "role=button[name=\"Open navigation\"]", "place": "top-right", "label": "Menu opens the rail as a drawer." },
-        { "target": "aside button[aria-label=\"Close navigation\"]", "place": "right", "label": "Close, or a tap outside, shuts it." }
+        { "target": "aside a[href=\"/map\"]", "place": "right", "name": "Map", "href": "/map", "note": "Published events and tracked sites, with Basemap layers, Filters, and Go to coordinates." },
+        { "target": "aside a[href=\"/submit\"]", "place": "right", "name": "Submit", "href": "/submit", "note": "Publish a geolocation, source, site, or case, or import existing work." },
+        { "target": "aside a[href=\"/assist\"]", "place": "right", "name": "Assist", "href": "/assist", "note": "Investigate footage or test coordinates (when enabled on this instance)." },
+        { "target": "aside a[href=\"/feed\"]", "place": "right", "name": "Feed", "href": "/feed", "note": "Recent geolocations, drafts, and Assist runs." },
+        { "target": "aside a[href=\"/search\"]", "place": "right", "name": "Search", "href": "/search", "note": "Filter events, sites, cases, sources, and analysts." },
+        { "target": "aside a[href=\"/guide\"]", "place": "right", "name": "Guides", "href": "/guide", "note": "Walkthroughs, methodology, and interactive tutorials." },
+        { "target": "aside a[href^=\"/profile/\"]", "place": "right", "name": "Profile", "note": "Your public portfolio and Drafts queue." },
+        { "target": "aside a[href=\"/notifications\"]", "place": "right", "name": "Notifications", "href": "/notifications", "note": "Approval requests, co-geolocator invites, and alerts." },
+        { "target": "aside a[href=\"/settings\"]", "place": "right", "name": "Settings", "href": "/settings", "note": "Account details, invites, API tokens, display, notifications, and password." }
       ]
     },
     "event": {
@@ -37,15 +27,15 @@
       "dpr": 1,
       "alt": "A geolocation's page with its parts numbered",
       "markers": [
-        { "target": "h1 >> xpath=following::a[starts-with(@href, \"/profile/\")][1]", "place": "right", "label": "Byline: the analysts credited, owner first." },
-        { "target": "text=/^Sources \\(\\d+\\)$/", "place": "left", "label": "Sources: each file and the links it was posted at, stored on Vidit so it outlives the post." },
-        { "target": "role=button[name=/copy/i] >> nth=0", "place": "right", "label": "Coordinates: open them in Google Maps, or copy them." },
-        { "target": "role=link[name=/copy of source 1/] >> nth=0", "place": "right", "label": "A link. An orange archive mark opens its stored copy." },
-        { "target": "text=\"Details\"", "place": "left", "label": "Details: status, dates, conflict, tags." },
-        { "target": "text=\"Proof\"", "place": "left", "label": "Proof: the analyst's evidence for the location." },
-        { "target": "role=button[name=/^v\\d/]", "place": "left", "label": "Versions: open an earlier version or the full history." },
-        { "target": "role=button[name=/report/i]", "place": "right", "label": "Share the event, or report it." },
-        { "target": "section[aria-label=\"Approvals\"] li", "place": "left", "label": "Approvals: who backs the current version." }
+        { "target": "h1 >> xpath=following::a[starts-with(@href, \"/profile/\")][1]", "place": "right", "name": "Byline", "note": "Credited analysts, owner first." },
+        { "target": "text=/^Sources \\(\\d+\\)$/", "place": "left", "name": "Sources", "note": "Uploaded files and public links, preserved on Vidit." },
+        { "target": "role=button[name=/copy/i] >> nth=0", "place": "right", "name": "Coordinates", "note": "Copy coordinates or open them in Google Maps." },
+        { "target": "role=link[name=/copy of source 1/] >> nth=0", "place": "right", "name": "Archive copy", "note": "Orange badge opens the stored snapshot of a link." },
+        { "target": "text=\"Details\"", "place": "left", "name": "Details", "note": "Status, dates, armed conflict, and tags." },
+        { "target": "text=\"Proof\"", "place": "left", "name": "Proof", "note": "Visual comparison and matching notes." },
+        { "target": "role=button[name=/^v\\d/]", "place": "left", "name": "Versions", "note": "Switch to an earlier version or open full history." },
+        { "target": "role=button[name=/report/i]", "place": "right", "name": "Report", "note": "Flag an issue for admin review. Use the Share icon beside it to copy a link or export OSA." },
+        { "target": "section[aria-label=\"Approvals\"] li", "place": "left", "name": "Approvals", "note": "Analysts who stand behind the current version." }
       ]
     },
     "approvals": {
@@ -57,51 +47,8 @@
       "dpr": 1,
       "alt": "Another analyst's geolocation, signed in, with its approvals numbered",
       "markers": [
-        { "target": "section[aria-label=\"Approvals\"] li", "place": "left", "label": "Each stamp backs the current version." },
-        { "target": "section[aria-label=\"Approvals\"] >> role=button[name=\"Approve\"]", "place": "right", "label": "Approve adds your stamp, once you confirm." }
-      ]
-    },
-    "feed": {
-      "file": "feed.webp",
-      "route": "/feed",
-      "session": "signed-in",
-      "viewport": { "width": 1440, "height": 900 },
-      "dpr": 1,
-      "alt": "The Feed page, signed in, numbered",
-      "markers": [
-        { "target": "role=switch[name=\"Following\"]", "place": "right", "label": "Turn on Following to see only the analysts you follow." },
-        { "target": "article >> nth=0", "place": "left", "label": "Open a geolocation, draft or assist run by clicking its card." },
-        { "target": "aside[aria-label=\"Filters\"]", "place": "top-left", "label": "Filters narrow the feed." }
-      ]
-    },
-    "notifications": {
-      "file": "notifications.webp",
-      "route": "/settings",
-      "session": "signed-in",
-      "viewport": { "width": 1440, "height": 900 },
-      "clip": { "x": 0, "y": 0, "width": 1040, "height": 540 },
-      "dpr": 1,
-      "alt": "The Notifications card of Settings, numbered",
-      "markers": [
-        { "target": "role=group[name=\"Accept approval requests from\"]", "place": "left", "label": "Who can ask you for an approval." },
-        { "target": "role=switch[name=\"New follower\"]", "place": "left", "label": "One email switch per kind." }
-      ]
-    }
-  },
-  "import": {
-    "submit-modes": {
-      "file": "submit-modes.webp",
-      "route": "/submit",
-      "session": "signed-in",
-      "viewport": { "width": 1440, "height": 900 },
-      "clip": { "x": 96, "y": 24, "width": 1248, "height": 700 },
-      "dpr": 1,
-      "alt": "The Submit page, signed in, with its three ways in numbered",
-      "markers": [
-        { "target": "role=group[name=\"Submission mode\"]", "place": "right", "label": "The chooser: pick how you bring work in." },
-        { "target": "role=group[name=\"Submission mode\"] >> role=link[name=/^Geolocation/]", "place": "top-left", "label": "Geolocation: one event you fill in yourself." },
-        { "target": "role=group[name=\"Submission mode\"] >> role=link[name=/^From a social post/]", "place": "top-left", "label": "From a social post: read one of your own posts." },
-        { "target": "role=group[name=\"Submission mode\"] >> role=link[name=/^Bulk import/]", "place": "top-left", "label": "Bulk import: upload your X archive." }
+        { "target": "section[aria-label=\"Approvals\"] li", "place": "left", "name": "Approval stamps", "note": "Analysts who back the current version." },
+        { "target": "section[aria-label=\"Approvals\"] >> role=button[name=\"Approve\"]", "place": "right", "name": "Approve", "note": "Adds your stamp to the current version after confirmation." }
       ]
     }
   }

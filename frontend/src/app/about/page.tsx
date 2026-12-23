@@ -4,15 +4,10 @@ import {
   ShieldCheck,
   Users,
   AtSign,
-  Bot,
   MessageCircle,
   Mail,
   Lock,
   Coins,
-  BookOpen,
-  Compass,
-  Crosshair,
-  Import,
   FileLock,
   Scale,
   ScrollText,
@@ -75,34 +70,6 @@ const CONTACT = [
     value: "contact@vidit.app",
     href: "mailto:contact@vidit.app",
     external: false,
-  },
-];
-
-// Guides hub (the rail has no per-guide entry); Getting started leads since it teaches the whole loop.
-const GUIDES = [
-  {
-    icon: Compass,
-    label: "Getting started",
-    value: "Find your way around Vidit",
-    href: "/guide",
-  },
-  {
-    icon: Crosshair,
-    label: "Methodology",
-    value: "Building a proof",
-    href: "/methodology",
-  },
-  {
-    icon: Import,
-    label: "Import guide",
-    value: "Import your work from X",
-    href: "/import",
-  },
-  {
-    icon: Bot,
-    label: "Bot guide",
-    value: "Use @ViditBot on X",
-    href: "/bot",
   },
 ];
 
@@ -181,9 +148,6 @@ export default function AboutPage() {
       narrowRail="below"
       rail={
         <div className="space-y-6">
-          <Section dense icon={BookOpen} title="Guides">
-            <LinkRows rows={GUIDES} />
-          </Section>
           <Section dense icon={MessageCircle} title="Stay in touch">
             <LinkRows rows={CONTACT} />
           </Section>

@@ -287,6 +287,8 @@ export function SourceForm({
         back
         backFallback={initial ? sourceHref(initial.id) : submitHref()}
         title={pageTitle}
+        guideHref="/guide/records#sources"
+        guideLabel="Sources guide"
         titleField={
           <TitleField
             value={draft.title}

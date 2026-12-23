@@ -321,7 +321,7 @@ def archive_import_failed_email(*, to: str) -> Email:
                 "Anything imported before the failure is kept, and uploading the same archive "
                 "again skips it and continues from there.",
             ],
-            action=Action("Upload the archive again", app_url("/import")),
+            action=Action("Upload the archive again", app_url("/import#archive")),
             note="If it keeps failing, reach out on the Discord linked from the site footer.",
         ),
     )
@@ -396,7 +396,7 @@ def registration_confirmation_email(*, to: str, link: str) -> Email:
                 "address within the next 24 hours.",
                 "Until you follow the link, no account exists: the registration is held "
                 "aside. If you do not confirm, it expires and the address is released.",
-                f"Once you are in, the Getting started page shows you around: {app_url('/guide')}",
+                f"Once you are in, the Guides page shows you around: {app_url('/guide')}",
             ],
             action=Action("Confirm your address", link),
             note="If you did not register on Vidit, ignore this email.",

@@ -28,7 +28,7 @@ export function AssistRail({
   return (
     <div className="space-y-6">
       <section>
-        <SectionEyebrow title="Quota" />
+        <SectionEyebrow title="Quota" concept="assist_quota" />
         <DetailCard label="Quota">
           <DetailRow
             label="Geolocate"

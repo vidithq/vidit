@@ -4,6 +4,7 @@ import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useRequireAuth } from "@/hooks/useRequireAuth";
 import { useStoredDraft } from "@/hooks/useStoredDraft";
+import { useWalkthrough } from "@/hooks/useWalkthrough";
 import { cn } from "@/lib/cn";
 import { createEvent } from "@/lib/events";
 import { countLabel } from "@/lib/format";
@@ -20,6 +21,8 @@ import { Callout } from "@/components/ui/Callout";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { PageLoading, PageShell } from "@/components/ui/PageShell";
 import { RemoveButton } from "@/components/ui/RemoveButton";
+import { WalkthroughCard, type WalkthroughStep } from "@/components/ui/Walkthrough";
+import type { EventTourTarget } from "@/components/event/EventLayout";
 import { FORM_SUCCESS_BANNER } from "@/components/ui/form-styles";
 import { ImportArchivePanel } from "@/components/event-form/ImportArchivePanel";
 import { ImportPostPanel } from "@/components/event-form/ImportPostPanel";
@@ -53,12 +56,37 @@ import {
   duplicateMatchesHeading,
   useDuplicateProbe,
 } from "@/components/event-form/fields/DuplicateProbe";
-import { eventHref, submitHref, type SubmitMode } from "@/lib/routes";
+import { eventHref, GUIDE_ROUTES, submitHref, type SubmitMode } from "@/lib/routes";
 
 // The page's paths, differing only in where the work starts: `single` is one geolocation by hand,
 // `xpost` reads one of your own X posts into a detection you review, `bulk` backfills an
 // archive, `osa` uploads an OSA JSON or ZIP file.
 const MODES: readonly SubmitMode[] = ["single", "xpost", "bulk", "osa"];
+
+const SUBMIT_TOUR_STEPS: readonly WalkthroughStep<EventTourTarget>[] = [
+  {
+    target: "sources",
+    title: "Sources",
+    body: "Upload raw footage or attach an existing source, add its public URLs (never your own post), and use Archive to save and paste a Wayback snapshot.",
+  },
+  {
+    target: "location",
+    title: "Location",
+    body: "Enter decimal coordinates or click the map on the ground target, not where the camera stood.",
+  },
+  {
+    target: "details",
+    title: "Details",
+    body: "Set Event date (UTC) when established, choose Conflict, add Tags, and link a Site if relevant.",
+  },
+  {
+    target: "proof",
+    title: "Proof",
+    body: "Add an annotated comparison image and short explanation, then click Publish geolocation to confirm version 1.",
+  },
+];
+
+const SUBMIT_TOUR_TARGETS = SUBMIT_TOUR_STEPS.map((s) => s.target);
 
 /** The path the `mode` query names; `null` is the chooser. */
 function modeFrom(params: URLSearchParams): SubmitMode | null {
@@ -80,6 +108,7 @@ function SubmitForm() {
   const searchParams = useSearchParams();
 
   const mode = modeFrom(searchParams);
+  const tourRequested = searchParams.get("tour") === "1";
   // Whether the entry under this one in the history is the chooser: the path was opened from it
   // on this page. Back then walks back to it, and otherwise opens it.
   const fromChooser = useRef(false);
@@ -230,6 +259,15 @@ function SubmitForm() {
     },
   });
 
+  const submitTour = useWalkthrough({
+    tourId: "submit",
+    userId: user?.id ?? null,
+    targets: SUBMIT_TOUR_TARGETS,
+    autoOpen: false,
+    requested: mode === "single" && tourRequested,
+    onClearRequest: () => router.replace(submitHref("single"), { scroll: false }),
+  });
+
   if (authLoading || !user || !stored.ready) {
     return <PageLoading />;
   }
@@ -300,11 +338,26 @@ function SubmitForm() {
         <EventFormShell
           form={form}
           title="Submit"
+          guideHref={GUIDE_ROUTES.submit}
+          guideLabel="Publish geolocation guide"
           byline={geolocators.byline}
           onBack={backToChooser}
           actions={actions}
           panels={handoffPanels}
+          activeTourTarget={submitTour.activeTarget}
         />
+        {submitTour.activeStep !== null && (
+          <WalkthroughCard
+            steps={SUBMIT_TOUR_STEPS}
+            step={submitTour.activeStep}
+            label="Submit walkthrough"
+            guideHref={GUIDE_ROUTES.submit}
+            guideLabel="Read the full submit guide"
+            onPrev={submitTour.prev}
+            onNext={submitTour.next}
+            onDismiss={submitTour.dismiss}
+          />
+        )}
         {confirmingWarnings && hasSourceMatches && (
           <EventSourceMatchesDialog
             slotMatches={slotMatches}
@@ -408,9 +461,23 @@ function SubmitForm() {
     );
   }
 
+  const importGuideHref =
+    mode === "osa"
+      ? `${GUIDE_ROUTES.import}#osa`
+      : mode === "bulk"
+        ? `${GUIDE_ROUTES.import}#archive`
+        : `${GUIDE_ROUTES.import}#paste`;
   // All import entries take the chooser's shell, their submit pinned like the form's publishes.
   const importShell: ImportShell = ({ actions, body, column }) => (
-    <PageShell title="Submit" column={column} back onBack={backToChooser} stickyActions={actions}>
+    <PageShell
+      title="Submit"
+      guideHref={importGuideHref}
+      guideLabel="Import guide"
+      column={column}
+      back
+      onBack={backToChooser}
+      stickyActions={actions}
+    >
       {body}
     </PageShell>
   );
@@ -419,7 +486,12 @@ function SubmitForm() {
   if (mode === "osa") return <OsaImportCard username={user.username} shell={importShell} />;
 
   return (
-    <PageShell title="Submit" column="wide">
+    <PageShell
+      title="Submit"
+      guideHref={GUIDE_ROUTES.hub}
+      guideLabel="Guides"
+      column="wide"
+    >
       <SubmitChooser />
     </PageShell>
   );

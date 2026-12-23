@@ -180,4 +180,14 @@ describe("NewSitePage", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Publish anyway" }));
     await waitFor(() => expect(createSite).toHaveBeenCalledTimes(1));
   });
+
+  it("links the Sites guide without auto-opening a walkthrough overlay", () => {
+    render(<NewSitePage />);
+
+    expect(screen.getByRole("link", { name: "Sites guide" })).toHaveAttribute(
+      "href",
+      "/guide/records#sites",
+    );
+    expect(screen.queryByRole("region", { name: /walkthrough/i })).toBeNull();
+  });
 });

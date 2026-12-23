@@ -69,3 +69,15 @@ export function assistHref(params?: AssistPrefillParams): string {
 export function assistRunHref(id: string): string {
   return `/assist/${encodeURIComponent(id)}`;
 }
+
+/** Canonical paths for signed-in guides (`/guide/*`) and public reference guides. */
+export const GUIDE_ROUTES = {
+  hub: "/guide",
+  tour: "/guide/tour",
+  submit: "/guide/submit",
+  assist: "/guide/assist",
+  records: "/guide/records",
+  methodology: "/methodology",
+  import: "/import",
+  bot: "/bot",
+} as const;

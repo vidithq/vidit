@@ -1,76 +1,49 @@
 import { render, screen, within } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { userRow } from "@/test/auth";
+import { authState } from "@/test/authStub";
 import { redirect } from "@/test/navigationStub";
 
 vi.mock("next/navigation", () => import("@/test/navigationStub"));
+vi.mock("@/contexts/AuthContext", () => import("@/test/authStub"));
 
 import ImportGuidePage from "./page";
 import ArchiveGuideRedirect from "../archive/page";
-import SHOTS from "../_shots/shots.json";
+
+beforeEach(() => {
+  authState.user = null;
+  authState.loading = false;
+});
 
 describe("/import", () => {
-  it("states the conditions once and holds one section per entry", () => {
+  it("leads with the four entry sections in matching order and holds the detection reference", () => {
     const { container } = render(<ImportGuidePage />);
 
     expect(
-      screen.getByRole("heading", { name: "Import your work from X" }),
+      screen.getByRole("heading", { name: "Import your work" }),
     ).toBeInTheDocument();
-    for (const heading of [
-      "What makes a draft",
-      "What the draft carries",
-      "Tag @ViditBot on X",
-      "Paste a post URL on Vidit",
-      "Upload your X archive",
-    ]) {
-      expect(
-        screen.getAllByRole("heading", { name: heading }).length,
-      ).toBeGreaterThan(0);
-    }
 
-    // The anchors the two redirect stubs and the import panels target.
-    for (const id of ["detection", "bot", "paste", "archive"]) {
-      expect(container.querySelector(`#${id}`)).not.toBeNull();
-    }
-  });
+    const sectionIds = Array.from(container.querySelectorAll("h2[id]")).map((h) => h.id);
+    expect(sectionIds).toEqual(["archive", "paste", "bot", "osa", "detection"]);
 
-  it("opens on a chooser linking the three entry sections", () => {
-    // The chooser is the first action: each tile must resolve to its section.
-    const { container } = render(<ImportGuidePage />);
-
-    for (const [href, title] of [
-      ["#archive", "Upload your X archive"],
-      ["#bot", "Tag @ViditBot on X"],
-      ["#paste", "Paste a post URL"],
-    ]) {
-      const tile = container.querySelector(`a[href="${href}"]`);
-      expect(tile).not.toBeNull();
-      expect(tile?.textContent).toContain(title);
-    }
-  });
-
-  it("numbers the Submit mode selector from the marker list the capture script reads", () => {
-    render(<ImportGuidePage />);
-
-    const shot = SHOTS.import["submit-modes"];
-    const figure = screen.getByAltText(shot.alt).closest("figure")!;
-    const legend = within(figure).getAllByRole("listitem").map((li) => li.textContent);
-    expect(legend).toEqual(shot.markers.map(({ label }, i) => `${i + 1}${label}`));
-    expect(within(figure).getByText(/@ViditBot needs no form/)).toBeInTheDocument();
+    const tileHrefs = Array.from(container.querySelectorAll('a[href^="#"]')).map((a) =>
+      a.getAttribute("href"),
+    );
+    expect(tileHrefs).toEqual(["#archive", "#paste", "#bot", "#osa"]);
   });
 
   it("states the coordinate rule at the one hop the bot and the paste read", () => {
-    // Two entries read the post plus its direct reply parent only, so a "same thread" rule would mislead; only the bare tag reads further and only the archive reads a whole self thread.
     render(<ImportGuidePage />);
 
     expect(
-      screen.getByText(/your own post it directly replies to/i),
+      screen.getByText(/your own post it\s+directly replies to/i),
     ).toBeInTheDocument();
     expect(
-      screen.getByText(/says nothing but @ViditBot points at the thread above/i),
+      screen.getByText(/climbs up to three of your own\s+parent posts/i),
     ).toBeInTheDocument();
     expect(
-      screen.getByText(/the only entry that stitches full self\s+threads/i),
+      screen.getByText(/stitches full self threads/i),
     ).toBeInTheDocument();
   });
 
@@ -93,10 +66,13 @@ describe("/import", () => {
     expect(section.querySelector('a[href="/bot"]')).not.toBeNull();
   });
 
-  it("leaves the detection lifecycle to the Getting started page", () => {
-    const { container } = render(<ImportGuidePage />);
+  it("shows the gated submit statuses link only when signed in", () => {
+    const { container, rerender } = render(<ImportGuidePage />);
+    expect(container.querySelector('a[href="/guide/submit#statuses"]')).toBeNull();
 
-    expect(container.querySelector('a[href="/guide#statuses"]')).not.toBeNull();
+    authState.user = userRow({ username: "analyst" });
+    rerender(<ImportGuidePage />);
+    expect(container.querySelector('a[href="/guide/submit#statuses"]')).not.toBeNull();
   });
 });
 

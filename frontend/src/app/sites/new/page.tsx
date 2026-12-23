@@ -27,6 +27,7 @@ import { useMapState } from "@/contexts/MapStateContext";
 import { useDebouncedEffect } from "@/hooks/useDebouncedEffect";
 import { useMutation } from "@/hooks/useMutation";
 import { useRequireAuth } from "@/hooks/useRequireAuth";
+import { GUIDE_ROUTES } from "@/lib/routes";
 import { CONTOUR_REQUIREMENT, EMPTY_DRAW, drawReady, zoneFromVertices } from "@/lib/siteZone";
 import {
   checkOverlaps,
@@ -144,6 +145,8 @@ export default function NewSitePage() {
     <>
       <RecordShell
         title="New site"
+        guideHref={`${GUIDE_ROUTES.records}#sites`}
+        guideLabel="Sites guide"
         titleField={
           <SiteNameField value={name} onChange={setName} invalid={flagged && !name.trim()} form={formId} />
         }

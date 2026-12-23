@@ -93,15 +93,15 @@ export const FIELD_HELP = {
     label: "What does the status mean?",
   },
   origin: {
-    text: "Where this entry entered Vidit: imported from an X bot mention, pasted X post or X archive, or pushed from Azimut or another OSA tool. Kept distinct from the sources (where the footage was posted).",
+    text: "Where this entry entered Vidit: imported from an X or Bluesky bot mention, pasted social post, X archive, Assist run, or pushed from Azimut or another OSA tool. Kept distinct from the sources (where the footage was posted).",
     label: "What is the origin?",
   },
   section_location: {
-    text: "The footage being located, and the coordinates of the subject it shows.",
+    text: "Coordinates of the ground location the footage shows, not where the camera stood.",
     label: "What goes in Location?",
   },
   section_import: {
-    text: "Vidit reads one of your own X posts into a draft you review before publishing; the import guide states what it reads.",
+    text: "Vidit reads one of your own X or Bluesky posts into a draft you review before publishing.",
     label: "What does importing do?",
   },
   section_details: {
@@ -177,7 +177,7 @@ export const FIELD_HELP = {
     label: "What is the Bluesky handle for?",
   },
   invite_analysts: {
-    text: "Each invite code is single use and bound to the invitee's X handle, which their new account links on sign-up. Share the link with the analyst you invite.",
+    text: "Each invite code is single use and bound to the invitee's X or Bluesky handle, which their new account links on sign-up. Share the link with the analyst you invite.",
     label: "How do invite codes work?",
   },
   api_tokens: {
@@ -340,6 +340,22 @@ export const FIELD_HELP = {
     text: "Hot spots the VIIRS sensor detected on the previous UTC day, at 375 m: fires, flares and other heat sources.",
     label: "What are fire detections?",
     sources: [MAP_SOURCES.nasaFirms, MAP_SOURCES.nasaGibs],
+  },
+  assist_source: {
+    text: "Paste a link from an X, public Telegram, TikTok, or Facebook post and click Import. Add more posts with Add post; on multi-shot videos, drag across the cuts showing the target scene.",
+    label: "What goes in Assist Source?",
+  },
+  assist_context: {
+    text: "Optional analyst notes (up to 3,000 characters): rough region, date, camera direction, or landmarks. Text from an imported post fills in automatically.",
+    label: "What goes in Assist Context?",
+  },
+  assist_location: {
+    text: "Optional. Draw a Polygon or Radius to focus a Geolocate run, or switch to Target location to test candidate coordinates in Build proof mode.",
+    label: "What goes in Assist Location?",
+  },
+  assist_quota: {
+    text: "Daily run limits per account for Geolocate and Build proof, resetting at 00:00 UTC. Every run is public as soon as it starts and usually takes 4 to 8 minutes.",
+    label: "How does Assist quota work?",
   },
 } as const satisfies Record<string, HelpEntry>;
 

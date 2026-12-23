@@ -372,7 +372,7 @@ export function AssistSourceCard({
   );
   return (
     <section>
-      <SectionEyebrow title={groups.length > 1 ? "Sources" : "Source"} />
+      <SectionEyebrow title={groups.length > 1 ? "Sources" : "Source"} concept="assist_source" />
       <div ref={panel}>
         <Card dense className="@container min-w-0">
           {reusedRun ? (

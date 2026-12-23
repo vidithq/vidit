@@ -19,7 +19,7 @@ describe("ConfirmRegistrationPage", () => {
     navState.search = "token=a-valid-looking-token";
   });
 
-  it("offers the archive import and the Getting started page, and moves nowhere on its own", async () => {
+  it("offers map, submit, and Guides after confirmation, and moves nowhere on its own", async () => {
     vi.useFakeTimers();
     apiFetch.mockResolvedValue({});
     refresh.mockResolvedValue(undefined);
@@ -32,10 +32,13 @@ describe("ConfirmRegistrationPage", () => {
       expect.objectContaining({ method: "POST" }),
     );
     expect(
-      screen.getByRole("link", { name: "Import your X archive" }),
-    ).toHaveAttribute("href", "/submit?mode=bulk");
+      screen.getByRole("link", { name: "Explore the map" }),
+    ).toHaveAttribute("href", "/map");
     expect(
-      screen.getByRole("link", { name: "Read Getting started" }),
+      screen.getByRole("link", { name: "Publish a geolocation" }),
+    ).toHaveAttribute("href", "/submit");
+    expect(
+      screen.getByRole("link", { name: "Open Guides" }),
     ).toHaveAttribute("href", "/guide");
 
     await act(() => vi.advanceTimersByTimeAsync(1000));
@@ -53,7 +56,7 @@ describe("ConfirmRegistrationPage", () => {
       "href",
       "/resend-confirmation",
     );
-    expect(screen.queryByRole("link", { name: "Read Getting started" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Open Guides" })).toBeNull();
   });
 
   it.each([null, "abc"])("refuses the token %s without calling the API", (token) => {
@@ -84,7 +87,7 @@ describe("ConfirmRegistrationPage", () => {
 
     expect(screen.getByText("Already signed in")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Open map" })).toHaveAttribute("href", "/map");
-    expect(screen.getByRole("link", { name: "Read Getting started" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "Open Guides" })).toHaveAttribute(
       "href",
       "/guide",
     );

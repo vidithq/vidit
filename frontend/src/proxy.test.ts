@@ -80,6 +80,31 @@ describe("proxy assist route access", () => {
   });
 });
 
+describe("proxy guide route access", () => {
+  it.each(["/guide", "/guide/tour", "/guide/submit", "/guide/assist", "/guide/records"])(
+    "redirects signed-out visits to %s to login",
+    (path) => {
+      expect(proxy(req(path)).headers.get("location")).toBe(
+        `http://localhost:3000/login?next=${encodeURIComponent(path)}`,
+      );
+    },
+  );
+
+  it.each(["/guide", "/guide/tour", "/guide/submit", "/guide/assist", "/guide/records"])(
+    "allows signed-in visits to %s",
+    (path) => {
+      expect(proxy(req(path, true)).headers.get("location")).toBeNull();
+    },
+  );
+
+  it.each(["/methodology", "/import", "/bot"])(
+    "keeps public reference page %s accessible signed out",
+    (path) => {
+      expect(proxy(req(path)).headers.get("location")).toBeNull();
+    },
+  );
+});
+
 describe("proxy static asset matcher", () => {
   const matcherRe = new RegExp(`^${config.matcher[0]}$`);
 

@@ -1,14 +1,16 @@
 import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
-import { PageShell } from "@/components/ui/PageShell";
+import { PublicGuideShell } from "@/components/auth/PublicGuideShell";
+import { SignedInOnly } from "@/components/auth/SignedInOnly";
 import { Card } from "@/components/ui/Card";
 import { NumberedSteps, type NumberedStep } from "@/components/ui/NumberedSteps";
 import { TEXT_LINK } from "@/components/ui/styles";
+import { GUIDE_ROUTES } from "@/lib/routes";
 import { staticPageMetadata } from "../_og/metadata";
 
 // Public methodology guide (see `PUBLIC_PREFIXES` in `proxy.ts`), linked from the proof section of the forms. Server component for SEO.
-// The example's numbered discs are baked into the image and number the steps of the same index.
+// The example's numbered discs 1 to 4 are baked into the image and mark the first four steps.
 
 const TITLE = "Building a proof";
 const DESCRIPTION =
@@ -26,7 +28,7 @@ export const metadata: Metadata = staticPageMetadata({
 const PROOF_STEPS: NumberedStep[] = [
   {
     title: "Verify and archive the source",
-    body: "Link the original post and each mirror of the same file, each with its post time (UTC) when known, never your own geolocation post. Links sort automatically by posted time, earliest first. Reverse-image-search the file to rule out recycled footage, then archive each link: Archive beside a link opens the Wayback Machine with the link filled in and takes back its snapshot, or an archive.today (any mirror) or Ghostarchive copy.",
+    body: "Link the original post and each mirror of the same file, each with its post time (UTC) when known, never your own geolocation post. Links sort automatically by posted time, earliest first. Reverse-image-search the file to rule out recycled footage, then archive each link: Archive beside a link opens the Wayback Machine Save Page Now form and takes back the snapshot URL, or an archive.today (any mirror) or Ghostarchive copy.",
   },
   {
     title: "Pin the visual anchors",
@@ -38,7 +40,7 @@ const PROOF_STEPS: NumberedStep[] = [
   },
   {
     title: "Annotate the match",
-    body: "Box each anchor on both images, one colour per feature.",
+    body: "Box each anchor on both images, one colour per feature. Vidit's submit form requires at least one annotated image in Proof, not text alone.",
   },
   {
     title: "Check the time of day",
@@ -52,7 +54,7 @@ const PROOF_STEPS: NumberedStep[] = [
 
 export default function MethodologyPage() {
   return (
-    <PageShell title={TITLE} back backFallback="/about">
+    <PublicGuideShell title={TITLE} column="wide">
       <Card as="section">
         <p className="text-sm text-neutral-300 leading-relaxed">
           A proof is a visual argument: the source frame next to satellite
@@ -74,11 +76,24 @@ export default function MethodologyPage() {
             <Link href={EXAMPLE_EVENT} className={TEXT_LINK}>
               Destruction of the checkpoint at Vodyane
             </Link>
-            . Each number on the image marks the step of the same number.
+            . Numbers 1 to 4 on the image mark the first four steps below.
           </figcaption>
         </figure>
         <NumberedSteps steps={PROOF_STEPS} />
+        <SignedInOnly>
+          <p className="text-[13px] leading-relaxed text-neutral-400">
+            Ready to publish? Follow{" "}
+            <Link href={GUIDE_ROUTES.submit} className={TEXT_LINK}>
+              Publish and review drafts
+            </Link>{" "}
+            for the submission checklist and Drafts workflow, or read{" "}
+            <Link href={`${GUIDE_ROUTES.records}#sources`} className={TEXT_LINK}>
+              Sources, Sites, and Cases
+            </Link>{" "}
+            for reusable sources.
+          </p>
+        </SignedInOnly>
       </Card>
-    </PageShell>
+    </PublicGuideShell>
   );
 }
