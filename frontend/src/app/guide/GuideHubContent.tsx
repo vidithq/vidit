@@ -17,7 +17,7 @@ const START_HERE = [
     step: 1,
     href: GUIDE_ROUTES.tour,
     title: "How Vidit works",
-    note: "Navigation rail, visibility and OPSEC, event pages, and peer approvals.",
+    note: "Navigation rail, what is public, event pages, and peer approvals.",
   },
   {
     step: 2,

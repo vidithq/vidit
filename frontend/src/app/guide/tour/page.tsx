@@ -13,7 +13,7 @@ import { Shot } from "../../_shots/Shot";
 
 const TITLE = "How Vidit works";
 const DESCRIPTION =
-  "Orient yourself on Vidit: the navigation rail, visibility and OPSEC, reading an event page, and peer approvals.";
+  "Orient yourself on Vidit: the navigation rail, what is public, reading an event page, and peer approvals.";
 
 export const metadata: Metadata = staticPageMetadata({
   path: "/guide/tour",
@@ -23,7 +23,7 @@ export const metadata: Metadata = staticPageMetadata({
 
 const SECTIONS = {
   layout: { title: "The navigation rail" },
-  visibility: { title: "Visibility and OPSEC" },
+  visibility: { title: "What is public" },
   "reading-an-event": { title: "Reading an event" },
   "working-with-others": { title: "Approvals and co-geolocators" },
 } as const;
