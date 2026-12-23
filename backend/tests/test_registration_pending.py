@@ -99,11 +99,57 @@ def test_register_rejects_unknown_invite(client, sent_emails, db):
     }
     response = client.post("/api/v1/auth/register", json=payload)
     assert response.status_code == 400
+    body = response.json()
+    assert body["detail"]["code"] == "invalid_invite"
+    assert body["detail"]["message"] == "Invalid invite code."
     assert sent_emails == []
     assert (
         db.query(PendingRegistration).filter(PendingRegistration.email == payload["email"]).first()
         is None
     )
+
+
+def test_register_rejects_used_invite_with_sign_in_hint(client, invite_code, sent_emails, db):
+    invite_code.used_at = datetime.now(UTC)
+    db.commit()
+
+    response = client.post("/api/v1/auth/register", json=_unique_payload(invite_code))
+    assert response.status_code == 400
+    body = response.json()
+    assert body["detail"]["code"] == "invalid_invite"
+    assert "already been used" in body["detail"]["message"].lower()
+    assert "sign in" in body["detail"]["message"].lower()
+    assert sent_emails == []
+
+
+def test_register_rejects_expired_invite_with_reason(client, invite_code, sent_emails, db):
+    invite_code.expires_at = datetime.now(UTC) - timedelta(minutes=1)
+    db.commit()
+
+    response = client.post("/api/v1/auth/register", json=_unique_payload(invite_code))
+    assert response.status_code == 400
+    body = response.json()
+    assert body["detail"]["code"] == "invalid_invite"
+    assert "expired" in body["detail"]["message"].lower()
+    assert sent_emails == []
+
+
+def test_register_rejects_revoked_invite_with_reason(client, invite_code, sent_emails, db):
+    invite_code.revoked_at = datetime.now(UTC)
+    db.commit()
+
+    response = client.post("/api/v1/auth/register", json=_unique_payload(invite_code))
+    assert response.status_code == 400
+    body = response.json()
+    assert body["detail"]["code"] == "invalid_invite"
+    assert "revoked" in body["detail"]["message"].lower()
+    assert sent_emails == []
+
+
+def test_register_strips_surrounding_whitespace_from_invite_code(client, invite_code, sent_emails):
+    payload = {**_unique_payload(invite_code), "invite_code": f"  {invite_code.code}  "}
+    response = client.post("/api/v1/auth/register", json=payload)
+    assert response.status_code == 202, response.text
 
 
 def test_register_caps_the_password_at_72_bytes(client, invite_code, sent_emails, db):

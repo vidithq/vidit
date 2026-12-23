@@ -2,7 +2,8 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { apiFetch } from "@/test/apiStub";
-import { refresh } from "@/test/authStub";
+import { userRow } from "@/test/auth";
+import { authState, refresh, resetAuthStub } from "@/test/authStub";
 import { navState, push } from "@/test/navigationStub";
 
 vi.mock("@/lib/api", () => import("@/test/apiStub"));
@@ -14,6 +15,7 @@ import ConfirmRegistrationPage from "./page";
 
 describe("ConfirmRegistrationPage", () => {
   beforeEach(() => {
+    resetAuthStub();
     navState.search = "token=a-valid-looking-token";
   });
 
@@ -73,5 +75,42 @@ describe("ConfirmRegistrationPage", () => {
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     expect(await screen.findByText("Account confirmed")).toBeInTheDocument();
     expect(apiFetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("shows Already signed in when revisiting without a token while authenticated", () => {
+    authState.user = userRow({ username: "ana" });
+    navState.search = "";
+    render(<ConfirmRegistrationPage />);
+
+    expect(screen.getByText("Already signed in")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Open map" })).toHaveAttribute("href", "/map");
+    expect(screen.getByRole("link", { name: "Read Getting started" })).toHaveAttribute(
+      "href",
+      "/guide",
+    );
+    expect(screen.queryByText("Link expired or invalid")).toBeNull();
+    expect(apiFetch).not.toHaveBeenCalled();
+  });
+
+  it("shows Already signed in when a spent token is opened while authenticated", async () => {
+    authState.user = userRow({ username: "ana" });
+    apiFetch.mockRejectedValue(
+      new ApiError("Invalid or expired confirmation link.", 400, "invalid_or_expired_token"),
+    );
+    render(<ConfirmRegistrationPage />);
+
+    expect(await screen.findByText("Already signed in")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Open map" })).toHaveAttribute("href", "/map");
+    expect(screen.queryByText("Link expired or invalid")).toBeNull();
+  });
+
+  it("waits for auth resolution before flagging a missing token as invalid", () => {
+    authState.loading = true;
+    navState.search = "";
+    render(<ConfirmRegistrationPage />);
+
+    expect(screen.getByText("Confirming your account…")).toBeInTheDocument();
+    expect(screen.queryByText("Link expired or invalid")).toBeNull();
+    expect(apiFetch).not.toHaveBeenCalled();
   });
 });

@@ -57,13 +57,6 @@ def invite_code_status(invite: InviteCode) -> InviteCodeStatus:
     return "active"
 
 
-def validate_invite_code(db: Session, code: str) -> InviteCode | None:
-    invite = db.query(InviteCode).filter(InviteCode.code == code).first()
-    if invite is None or invite_code_status(invite) != "active":
-        return None
-    return invite
-
-
 def consume_invite_code(db: Session, invite: InviteCode, user_id: uuid.UUID) -> bool:
     """Stamp the code as redeemed; False when another path redeemed it since validation.
 

@@ -43,7 +43,9 @@ class RegisterRequest(BaseModel):
     username: Username
     email: NormalizedEmail
     password: NewPassword
-    invite_code: str = Field(min_length=1, max_length=64)
+    invite_code: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=64)
+    ]
     # The Terms of Service version the person accepted; required on an instance with terms.
     terms_version: str | None = Field(default=None, max_length=VERSION_MAX_LENGTH)
 
