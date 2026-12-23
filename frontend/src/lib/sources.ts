@@ -10,6 +10,7 @@ import type { VersionedRecord, VersionEntry } from "./versions";
 import type { ArchivedLink, Media } from "@/types";
 import {
   EVIDENCE_ROLES,
+  FACEBOOK_RESERVED_OWNERS,
   IMPORTABLE_LINK_PATTERNS,
   MAX_LINKS_PER_SOURCE,
   MAX_SOURCES_PER_EVENT,
@@ -818,6 +819,37 @@ const TIKTOK_SHORT_HOST_RE = new RegExp(IMPORTABLE_LINK_PATTERNS.tiktok_short_ho
 const TIKTOK_POST_PATH_RE = new RegExp(IMPORTABLE_LINK_PATTERNS.tiktok_post_path);
 const TIKTOK_SHORT_PATH_RE = new RegExp(IMPORTABLE_LINK_PATTERNS.tiktok_short_path);
 const TIKTOK_T_PATH_RE = new RegExp(IMPORTABLE_LINK_PATTERNS.tiktok_t_path);
+const FACEBOOK_HOST_RE = new RegExp(IMPORTABLE_LINK_PATTERNS.facebook_host, "i");
+const FACEBOOK_SHORT_HOST_RE = new RegExp(IMPORTABLE_LINK_PATTERNS.facebook_short_host, "i");
+const FACEBOOK_POST_PATH_RE = new RegExp(IMPORTABLE_LINK_PATTERNS.facebook_post_path);
+const FACEBOOK_SHARE_PATH_RE = new RegExp(IMPORTABLE_LINK_PATTERNS.facebook_share_path);
+const FACEBOOK_SHORT_PATH_RE = new RegExp(IMPORTABLE_LINK_PATTERNS.facebook_short_path);
+const FACEBOOK_NUMERIC_ID_RE = new RegExp(IMPORTABLE_LINK_PATTERNS.facebook_numeric_id);
+const FACEBOOK_STORY_FBID_RE = new RegExp(IMPORTABLE_LINK_PATTERNS.facebook_story_fbid);
+const FACEBOOK_RESERVED = new Set<string>(FACEBOOK_RESERVED_OWNERS);
+
+function isFacebookPostPath(parsed: URL): boolean {
+  const path = parsed.pathname;
+  if (path.includes("..")) return false;
+  const bare = path.replace(/\/+$/, "");
+  if (bare === "/watch") {
+    return FACEBOOK_NUMERIC_ID_RE.test(parsed.searchParams.get("v") ?? "");
+  }
+  if (bare === "/photo" || bare === "/photo.php") {
+    return FACEBOOK_NUMERIC_ID_RE.test(parsed.searchParams.get("fbid") ?? "");
+  }
+  if (bare === "/permalink.php") {
+    return (
+      FACEBOOK_STORY_FBID_RE.test(parsed.searchParams.get("story_fbid") ?? "") &&
+      FACEBOOK_NUMERIC_ID_RE.test(parsed.searchParams.get("id") ?? "")
+    );
+  }
+  if (FACEBOOK_SHARE_PATH_RE.test(path)) return true;
+  const match = FACEBOOK_POST_PATH_RE.exec(path);
+  if (!match) return false;
+  const owner = match[1];
+  return !owner || !FACEBOOK_RESERVED.has(owner.toLowerCase());
+}
 
 /** Matches backend `tweet_ingest/urls.is_importable_link`. */
 export function isImportableLink(url: string): boolean {
@@ -837,6 +869,8 @@ export function isImportableLink(url: string): boolean {
   if (TELEGRAM_HOST_RE.test(host)) return TELEGRAM_POST_PATH_RE.test(path);
   if (TIKTOK_SHORT_HOST_RE.test(host)) return TIKTOK_SHORT_PATH_RE.test(path);
   if (TIKTOK_HOST_RE.test(host)) return TIKTOK_POST_PATH_RE.test(path) || TIKTOK_T_PATH_RE.test(path);
+  if (FACEBOOK_SHORT_HOST_RE.test(host)) return FACEBOOK_SHORT_PATH_RE.test(path);
+  if (FACEBOOK_HOST_RE.test(host)) return isFacebookPostPath(parsed);
   return false;
 }
 
@@ -844,7 +878,14 @@ export function isImportableLink(url: string): boolean {
 export function isAssistLink(url: string): boolean {
   if (!isImportableLink(url)) return false;
   const host = new URL(url.trim()).hostname;
-  return X_HOST_RE.test(host) || TELEGRAM_HOST_RE.test(host);
+  return (
+    X_HOST_RE.test(host) ||
+    TELEGRAM_HOST_RE.test(host) ||
+    TIKTOK_HOST_RE.test(host) ||
+    TIKTOK_SHORT_HOST_RE.test(host) ||
+    FACEBOOK_HOST_RE.test(host) ||
+    FACEBOOK_SHORT_HOST_RE.test(host)
+  );
 }
 
 /** `namedPosts` adds the text of the posts the post quotes and links to `post_text`. */

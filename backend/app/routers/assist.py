@@ -43,7 +43,7 @@ def detect_assist_shots(
     db: DB,
     current_user: CurrentUser,
 ) -> AssistShotsRead:
-    """Detect shots in a video imported from an X or Telegram post link."""
+    """Detect shots in a video imported from an X, Telegram, TikTok or Facebook post link."""
     return assist_service.detect_shots(db, user=current_user, payload=body)
 
 
@@ -55,7 +55,7 @@ def create_assist_run(
     db: DB,
     current_user: CurrentUser,
 ) -> AssistRunRead:
-    """Submit a geolocation assist run on files imported from X or Telegram post links."""
+    """Submit a geolocation assist run on files imported from X, Telegram, TikTok or Facebook post links."""
     return assist_service.create_run(db, user=current_user, payload=body)
 
 

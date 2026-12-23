@@ -11,7 +11,7 @@ import httpx
 from app.services.storage import scrub_log
 
 from ..errors import TweetImportError
-from ..http import USER_AGENT, http_get
+from ..http import BROWSER_HEADERS, BROWSER_TIMEOUT_S, USER_AGENT, http_get
 from ..records import (
     ChaseResult,
     ParsedMedia,
@@ -24,7 +24,7 @@ from ..resolve import sole_candidate, source_candidates
 from ..retry import is_transient, retrying
 from ..urls import is_importable_link, x_status_id
 from ..x_post import fetch_post, source_post
-from . import bluesky, telegram, tiktok
+from . import bluesky, facebook, telegram, tiktok
 
 logger = logging.getLogger(__name__)
 
@@ -36,19 +36,37 @@ POST_TEXT_MAX = 1000
 _NAMED_LINKS_MAX = 2
 
 
-def get_page(url: str, *, client: httpx.Client | None) -> httpx.Response:
+def get_page(
+    url: str,
+    *,
+    client: httpx.Client | None,
+    headers: dict[str, str] | None = None,
+    timeout: float | None = None,
+) -> httpx.Response:
     """One GET of ``url`` under the retry schedule, any status but a transient one.
 
     Redirects are not followed: each chaser's URL gate vets only the first hop,
     so a 3xx comes back for the caller to read or refuse.
     """
-    headers = {"User-Agent": USER_AGENT, "Accept": "text/html"}
-    return retrying(lambda: http_get(url, headers=headers, client=client), what=url)
+    req_headers = (
+        headers if headers is not None else {"User-Agent": USER_AGENT, "Accept": "text/html"}
+    )
+    if timeout is None:
+        return retrying(lambda: http_get(url, headers=req_headers, client=client), what=url)
+    return retrying(
+        lambda: http_get(url, headers=req_headers, client=client, timeout=timeout), what=url
+    )
 
 
-def read_page(url: str, *, client: httpx.Client | None) -> str | None:
+def read_page(
+    url: str,
+    *,
+    client: httpx.Client | None,
+    headers: dict[str, str] | None = None,
+    timeout: float | None = None,
+) -> str | None:
     """The page at ``url``, ``None`` unless it answered 200 (a 3xx reads as unavailable)."""
-    resp = get_page(url, client=client)
+    resp = get_page(url, client=client, headers=headers, timeout=timeout)
     return resp.text if resp.status_code == 200 else None
 
 
@@ -97,8 +115,19 @@ def chase_post(target: str, *, client: httpx.Client | None = None) -> ChaseResul
         ),
         lambda: tiktok.chase(
             target,
-            get_page=lambda url: get_page(url, client=client),
-            read_page=lambda url: read_page(url, client=client),
+            get_page=lambda url: get_page(
+                url, client=client, headers=BROWSER_HEADERS, timeout=BROWSER_TIMEOUT_S
+            ),
+            read_page=lambda url: read_page(
+                url, client=client, headers=BROWSER_HEADERS, timeout=BROWSER_TIMEOUT_S
+            ),
+            embed_result=embed_result,
+        ),
+        lambda: facebook.chase(
+            target,
+            get_page=lambda url: get_page(
+                url, client=client, headers=BROWSER_HEADERS, timeout=BROWSER_TIMEOUT_S
+            ),
             embed_result=embed_result,
         ),
     )

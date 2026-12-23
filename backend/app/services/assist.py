@@ -523,7 +523,7 @@ def _prepare_retry_input(
 def _staged_link_file(
     uploads: Mapping[uuid.UUID, Upload], upload_id: uuid.UUID
 ) -> tuple[Upload, str]:
-    """The caller's staged file and the canonical URL of the X or Telegram post it comes from."""
+    """The caller's staged file and the canonical URL of the post it comes from."""
     upload = uploads.get(upload_id)
     if upload is None:
         raise AssistInvalidInputError("Staged upload not found.")
@@ -531,7 +531,9 @@ def _staged_link_file(
         raise AssistInvalidInputError("Staged upload has expired; import the link again.")
     post_url = assist_post_url(upload.source_url) if upload.source_url else None
     if post_url is None:
-        raise AssistInvalidInputError("Assist takes files imported from X or Telegram post links.")
+        raise AssistInvalidInputError(
+            "Assist takes files imported from X, Telegram, TikTok or Facebook post links."
+        )
     return upload, post_url
 
 

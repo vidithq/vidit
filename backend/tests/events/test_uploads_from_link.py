@@ -43,7 +43,14 @@ _STATUS_URL = "https://x.com/someone/status/1790000000000000000"
 _TELEGRAM_URL = "https://t.me/somechannel/12345"
 _TIKTOK_ID = "7400000000000000001"
 _TIKTOK_URL = f"https://www.tiktok.com/@someone/video/{_TIKTOK_ID}"
-_CDN_HOSTS = ("pbs.twimg.com", "video.twimg.com", "cdn4.cdn-telegram.org", "v16m.tiktokcdn-eu.com")
+_FACEBOOK_URL = "https://www.facebook.com/reel/1152582827384984"
+_CDN_HOSTS = (
+    "pbs.twimg.com",
+    "video.twimg.com",
+    "cdn4.cdn-telegram.org",
+    "v16-webapp-prime.tiktok.com",
+    "video-cdg4-1.xx.fbcdn.net",
+)
 
 _PHOTO = x_photo("https://pbs.twimg.com/media/strike.jpg")
 _VIDEO = x_video("https://video.twimg.com/vid/strike.mp4")
@@ -80,10 +87,65 @@ _TELEGRAM_SENSITIVE = _telegram(
 
 
 def _tiktok() -> Handler:
-    video = {"urls": [f"https://v16m.tiktokcdn-eu.com/v/{_TIKTOK_ID}.mp4"]}
-    data = {"itemInfos": {"createTime": "1772630400", "video": video}}
-    state = {"source": {"data": {f"/embed/v2/{_TIKTOK_ID}": {"videoData": data}}}}
-    return _answer(text=f'<script id="__FRONTITY_CONNECT_STATE__">{json.dumps(state)}</script>')
+    payload = {
+        "__DEFAULT_SCOPE__": {
+            "webapp.video-detail": {
+                "statusCode": 0,
+                "itemInfo": {
+                    "itemStruct": {
+                        "id": _TIKTOK_ID,
+                        "createTime": "1772630400",
+                        "desc": "TikTok caption",
+                        "video": {
+                            "playAddr": f"https://v16-webapp-prime.tiktok.com/v/{_TIKTOK_ID}.mp4"
+                        },
+                    }
+                },
+            }
+        }
+    }
+    return _answer(
+        text=f'<script id="__UNIVERSAL_DATA_FOR_REHYDRATION__">{json.dumps(payload)}</script>'
+    )
+
+
+def _facebook() -> Handler:
+    payload = {
+        "require": [
+            [
+                "RelayPrefetchedStreamCache",
+                "next",
+                [],
+                [
+                    "adp_FBReelsRootWithEntrypointQueryRelayPreloader_test",
+                    {
+                        "__bbox": {
+                            "result": {
+                                "data": {
+                                    "video": {
+                                        "creation_story": {
+                                            "creation_time": 1772630400,
+                                            "message": {"text": "Facebook caption"},
+                                            "short_form_video_context": {
+                                                "playback_video": {
+                                                    "videoDeliveryLegacyFields": {
+                                                        "browser_native_hd_url": (
+                                                            "https://video-cdg4-1.xx.fbcdn.net/v/reel.mp4"
+                                                        )
+                                                    }
+                                                }
+                                            },
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                ],
+            ]
+        ]
+    }
+    return _answer(text=f'<script type="application/json" data-sjs>{json.dumps(payload)}</script>')
 
 
 def _cdn(request: httpx.Request) -> httpx.Response:
@@ -162,6 +224,15 @@ def test_an_x_post_file_is_staged_like_an_upload_and_taken_by_the_event_write(
         ("t.me", _TELEGRAM_VIDEO_UNDATED, _TELEGRAM_URL, 0, "video", ["video"], None),
         ("www.tiktok.com", _tiktok(), _TIKTOK_URL, 0, "video", ["video"], "2026-03-04T13:20:00Z"),
         (
+            "www.facebook.com",
+            _facebook(),
+            _FACEBOOK_URL,
+            0,
+            "video",
+            ["video"],
+            "2026-03-04T13:20:00Z",
+        ),
+        (
             _X_API,
             _x_post(_PHOTO, _VIDEO),
             _STATUS_URL,
@@ -171,7 +242,7 @@ def test_an_x_post_file_is_staged_like_an_upload_and_taken_by_the_event_write(
             "2024-05-13T12:43:51Z",
         ),
     ],
-    ids=["telegram", "telegram-offset", "telegram-undated", "tiktok", "x-index"],
+    ids=["telegram", "telegram-offset", "telegram-undated", "tiktok", "facebook", "x-index"],
 )
 def test_the_file_at_the_index_is_staged(
     db, upstream, author, host, route, url, index, kind, post_media, posted_at

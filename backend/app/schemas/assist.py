@@ -140,7 +140,7 @@ class AssistRunCreate(BaseModel):
     mode: AssistMode
     upload_id: uuid.UUID | None = Field(
         default=None,
-        description="File staged from an X or Telegram post link by `POST /uploads/from-link`.",
+        description="File staged from an X, Telegram, TikTok or Facebook post link by `POST /uploads/from-link`.",
     )
     additional_upload_ids: list[uuid.UUID] = Field(
         default_factory=list,

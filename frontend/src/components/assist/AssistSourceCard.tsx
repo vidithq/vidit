@@ -187,7 +187,7 @@ export function AssistSourceCard({
   async function importPost(raw: string) {
     const url = parseHttp(raw.trim())?.href;
     if (!url || !isAssistLink(url)) {
-      setError("Enter the link of an X post or a public Telegram post.");
+      setError("Enter the link of an X, public Telegram, TikTok or Facebook post.");
       return;
     }
     if (groups.some((group) => group.link === url)) {
@@ -246,7 +246,7 @@ export function AssistSourceCard({
   const query = adding ? draft : value.link;
   const linkField = (
     <div className="space-y-1.5">
-      <FieldLabel label="X or Telegram post link" htmlFor="assist-source-link" />
+      <FieldLabel label="X, Telegram, TikTok or Facebook post link" htmlFor="assist-source-link" />
       <div className="flex items-center gap-2">
         <Input
           id="assist-source-link"

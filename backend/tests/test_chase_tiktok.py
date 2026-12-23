@@ -1,5 +1,5 @@
-"""Unit tests for the TikTok chaser (offline): the URL gates, the short link redirect read and
-the embed parser over a synthetic ``__FRONTITY_CONNECT_STATE__`` page."""
+"""Unit tests for the TikTok chaser (offline): URL gates, short-link redirect read, and
+``__UNIVERSAL_DATA_FOR_REHYDRATION__`` parsing for video and photo posts."""
 
 from __future__ import annotations
 
@@ -13,59 +13,123 @@ import pytest
 from app.services.tweet_ingest import retry
 from app.services.tweet_ingest.chase import chase_post
 from app.services.tweet_ingest.records import ChaseResult
-from app.services.tweet_ingest.urls import is_importable_link, tiktok_post_id, tiktok_short_url
+from app.services.tweet_ingest.urls import (
+    is_importable_link,
+    is_tiktok_media_url,
+    is_trusted_media_url,
+    tiktok_post_id,
+    tiktok_post_url,
+    tiktok_short_url,
+)
 
 _ID = "7400000000000000001"
 _POST = f"https://www.tiktok.com/@someone/video/{_ID}"
-_EMBED = f"https://www.tiktok.com/embed/v2/{_ID}"
 _SHORT = "https://vm.tiktok.com/ZMabc123/"
-_VIDEO = f"https://v19.tiktokcdn-us.com/abc/{_ID}.mp4?x-expires=1"
+_VIDEO_HD = f"https://v16-webapp-prime.tiktok.com/video/tos/hd_{_ID}.mp4"
+_VIDEO_SD = f"https://v19-webapp-prime.tiktok.com/video/tos/sd_{_ID}.mp4"
 _IMAGES = [f"https://p16-sign.tiktokcdn.com/obj/photo{n}.jpeg" for n in (1, 2, 3)]
 _CREATED = 1772630400  # 2026-03-04T13:20:00Z
 
 
 @pytest.mark.parametrize(
-    "url,post_id,short_url",
+    "url,post_id,post_url,short_url",
     [
-        (_POST, _ID, None),
-        (f"https://m.tiktok.com/@some.one_2/video/{_ID}/", _ID, None),
-        (f"https://tiktok.com/@someone/photo/{_ID}?is_from_webapp=1", _ID, None),
-        (f"http://WWW.TIKTOK.COM/@someone/video/{_ID}", _ID, None),
-        (_SHORT, None, _SHORT),
-        ("http://vt.tiktok.com/ZSxyz", None, "https://vt.tiktok.com/ZSxyz/"),
-        ("https://tiktok.com/t/ZTcode9", None, "https://www.tiktok.com/t/ZTcode9/"),
-        ("https://www.tiktok.com/@someone", None, None),  # profile
-        (_EMBED, None, None),  # the embed is fetched, never pasted
-        ("https://www.tiktok.com/@someone/video/notanumber", None, None),
-        (f"https://tiktok.com.evil.example/@someone/video/{_ID}", None, None),
-        (f"https://user:pass@www.tiktok.com/@someone/video/{_ID}", None, None),
-        (f"https://www.tiktok.com:8443/@someone/video/{_ID}", None, None),
-        ("https://vm.tiktok.com/", None, None),
-        ("https://vm.tiktok.com/a/b", None, None),
-        ("https://evil.tiktok.com/ZMabc123/", None, None),
-        ("not a url", None, None),
+        (_POST, _ID, _POST, None),
+        (
+            f"https://m.tiktok.com/@some.one_2/video/{_ID}/",
+            _ID,
+            f"https://www.tiktok.com/@some.one_2/video/{_ID}",
+            None,
+        ),
+        (
+            f"https://tiktok.com/@someone/photo/{_ID}?is_from_webapp=1",
+            _ID,
+            f"https://www.tiktok.com/@someone/photo/{_ID}",
+            None,
+        ),
+        (f"http://WWW.TIKTOK.COM/@someone/video/{_ID}", _ID, _POST, None),
+        (_SHORT, None, None, _SHORT),
+        ("http://vt.tiktok.com/ZSxyz", None, None, "https://vt.tiktok.com/ZSxyz/"),
+        ("https://tiktok.com/t/ZTcode9", None, None, "https://www.tiktok.com/t/ZTcode9/"),
+        ("https://www.tiktok.com/@someone", None, None, None),  # profile
+        (f"https://www.tiktok.com/embed/v2/{_ID}", None, None, None),
+        ("https://www.tiktok.com/@someone/video/notanumber", None, None, None),
+        (f"https://tiktok.com.evil.example/@someone/video/{_ID}", None, None, None),
+        (f"https://user:pass@www.tiktok.com/@someone/video/{_ID}", None, None, None),
+        (f"https://www.tiktok.com:8443/@someone/video/{_ID}", None, None, None),
+        ("https://vm.tiktok.com/", None, None, None),
+        ("https://vm.tiktok.com/a/b", None, None, None),
+        ("https://evil.tiktok.com/ZMabc123/", None, None, None),
+        ("not a url", None, None, None),
     ],
 )
-def test_the_url_gates(url: str, post_id: str | None, short_url: str | None) -> None:
-    assert (tiktok_post_id(url), tiktok_short_url(url)) == (post_id, short_url)
+def test_the_url_gates(
+    url: str, post_id: str | None, post_url: str | None, short_url: str | None
+) -> None:
+    assert (tiktok_post_id(url), tiktok_post_url(url), tiktok_short_url(url)) == (
+        post_id,
+        post_url,
+        short_url,
+    )
     assert is_importable_link(url) is (post_id is not None or short_url is not None)
 
 
-def _page(video_data: Any, *, post_id: str = _ID, **entry: Any) -> str:
-    state = {"source": {"data": {f"/embed/v2/{post_id}": {"videoData": video_data, **entry}}}}
-    return f'<script id="__FRONTITY_CONNECT_STATE__" type="application/json">{json.dumps(state)}</script>'
+@pytest.mark.parametrize(
+    "url,trusted",
+    [
+        (_VIDEO_HD, True),
+        (_VIDEO_SD, True),
+        ("https://p16-sign.tiktokcdn-eu.com/obj/photo.jpeg", True),
+        ("https://v19.tiktokcdn-us.com/abc/video.mp4", True),
+        ("https://www.tiktok.com/aweme/v1/play/", False),
+        ("https://v16-webapp-prime.tiktok.com.evil.example/a.mp4", False),
+        ("http://v16-webapp-prime.tiktok.com/a.mp4", False),
+    ],
+)
+def test_tiktok_media_host_gate(url: str, trusted: bool) -> None:
+    assert is_tiktok_media_url(url) is trusted
+    assert is_trusted_media_url(url) is trusted
 
 
-def _video_post(video: str = _VIDEO) -> dict[str, Any]:
+def _page(item: Any, *, status_code: int = 0) -> str:
+    payload = {
+        "__DEFAULT_SCOPE__": {
+            "webapp.video-detail": {
+                "statusCode": status_code,
+                "itemInfo": {"itemStruct": item},
+            }
+        }
+    }
+    return (
+        '<script id="__UNIVERSAL_DATA_FOR_REHYDRATION__" type="application/json">'
+        f"{json.dumps(payload)}</script>"
+    )
+
+
+def _video_post(
+    video: str = _VIDEO_HD,
+    *,
+    desc: str = "Bridge strike footage",
+    bitrate_info: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
     return {
-        "itemInfos": {"createTime": str(_CREATED), "video": {"urls": [video]}},
-        "musicInfos": {"playUrl": ["https://sf16.tiktokcdn-eu.com/music.mp3"]},
+        "id": _ID,
+        "createTime": str(_CREATED),
+        "desc": desc,
+        "video": {
+            "playAddr": video,
+            **({"bitrateInfo": bitrate_info} if bitrate_info is not None else {}),
+        },
     }
 
 
 _PHOTO_POST = {
-    "itemInfos": {"createTime": _CREATED, "video": {"urls": []}},
-    "imagePostInfo": {"displayImages": [{"urlList": [url, url + "?alt"]} for url in _IMAGES]},
+    "id": _ID,
+    "createTime": _CREATED,
+    "desc": "Three angles",
+    # Photo posts also carry background audio under ``video``; images must win.
+    "video": {"playAddr": _VIDEO_SD},
+    "imagePost": {"images": [{"imageURL": {"urlList": [url, url + "?alt"]}} for url in _IMAGES]},
 }
 
 Answer = Callable[[], httpx.Response]
@@ -88,29 +152,56 @@ def _chase(answers: dict[str, Answer], target: str = _POST) -> tuple[ChaseResult
 
 
 @pytest.mark.parametrize(
-    "data,media",
+    "item,media,text",
     [
-        (_video_post(), [("video", _VIDEO)]),
-        (_PHOTO_POST, [("image", url) for url in _IMAGES]),
-        (_video_post("https://tiktokcdn-eu.com.evil.example/a.mp4"), []),  # untrusted, dropped
+        (_video_post(), [("video", _VIDEO_HD)], "Bridge strike footage"),
+        (
+            _video_post(
+                video=_VIDEO_SD,
+                bitrate_info=[
+                    {
+                        "Bitrate": 400_000,
+                        "CodecType": "h264",
+                        "PlayAddr": {"UrlList": ["https://www.tiktok.com/redirect", _VIDEO_SD]},
+                    },
+                    {
+                        "Bitrate": 1_200_000,
+                        "CodecType": "h264",
+                        "PlayAddr": {"UrlList": [_VIDEO_HD]},
+                    },
+                ],
+            ),
+            [("video", _VIDEO_HD)],
+            "Bridge strike footage",
+        ),
+        (_PHOTO_POST, [("image", url) for url in _IMAGES], "Three angles"),
+        (
+            _video_post("https://tiktokcdn-eu.com.evil.example/a.mp4", desc=""),
+            [],
+            "",
+        ),
     ],
 )
-def test_the_embed_yields_the_date_and_the_served_media(
-    data: dict[str, Any], media: list[tuple[str, str]]
+def test_the_page_yields_date_text_and_served_media(
+    item: dict[str, Any], media: list[tuple[str, str]], text: str
 ) -> None:
-    result, _ = _chase({_EMBED: _ok(_page(data))})
+    result, _ = _chase({_POST: _ok(_page(item))})
     assert result.outcome == "chased" and result.post is not None
-    assert (result.post.url, result.post.posted_at) == (_POST, "2026-03-04T13:20:00+00:00")
+    assert (result.post.url, result.post.posted_at, result.post.text) == (
+        _POST,
+        "2026-03-04T13:20:00+00:00",
+        text,
+    )
     assert [(m.kind, m.remote_url) for m in result.post.media] == media
     assert all(m.origin == "quote" for m in result.post.media)
 
 
 def test_a_short_link_reads_its_redirect_once() -> None:
     redirect = httpx.Response(302, headers={"Location": f"{_POST}?_t=abc&_r=1"})
-    result, seen = _chase({_SHORT: lambda: redirect, _EMBED: _ok(_page(_video_post()))}, _SHORT)
+    result, seen = _chase({_SHORT: lambda: redirect, _POST: _ok(_page(_video_post()))}, _SHORT)
     # The target as written, so the resolution matches it back to the declared link.
     assert result.post is not None and result.post.url == _SHORT
-    assert seen == [_SHORT, _EMBED]
+    assert seen == [_SHORT, _POST]
 
 
 @pytest.mark.parametrize(
@@ -130,8 +221,8 @@ def test_a_short_link_that_names_no_post_is_refused(status: int, location: str |
     assert seen == [_SHORT]
 
 
-def test_a_throttled_embed_is_retried_then_transient(retry_sleeps: list[float]) -> None:
-    result, seen = _chase({_EMBED: lambda: httpx.Response(429)})
+def test_a_throttled_page_is_retried_then_transient(retry_sleeps: list[float]) -> None:
+    result, seen = _chase({_POST: lambda: httpx.Response(429)})
     assert result.outcome == "transient_failure"
     assert len(seen) == retry.ATTEMPTS
     assert retry_sleeps == list(retry.BACKOFF_S)
@@ -141,17 +232,15 @@ def test_a_throttled_embed_is_retried_then_transient(retry_sleeps: list[float]) 
     "status,page",
     [
         (200, "<html><body>no state here</body></html>"),
-        (200, '<script id="__FRONTITY_CONNECT_STATE__">{not json</script>'),
-        (200, _page({})),  # empty videoData
-        (200, _page(_video_post(), post_id="7400000000000000999")),  # another post's state
-        (200, _page(_video_post(), statusCode=10204)),  # private or removed
-        (200, _page({**_video_post(), "statusCode": 10216})),
-        (200, _page({"itemInfos": {"video": {"urls": []}}})),  # no date, no media
+        (200, '<script id="__UNIVERSAL_DATA_FOR_REHYDRATION__">{not json</script>'),
+        (200, _page({})),  # empty itemStruct
+        (200, _page(_video_post(), status_code=10204)),  # deleted or private
+        (200, _page({"video": {}})),  # no date, no media
         (302, ""),  # a redirect to the login page
     ],
 )
-def test_an_unreadable_embed_is_not_accessible(status: int, page: str) -> None:
-    result, _ = _chase({_EMBED: lambda: httpx.Response(status, text=page)})
+def test_an_unreadable_page_is_not_accessible(status: int, page: str) -> None:
+    result, _ = _chase({_POST: lambda: httpx.Response(status, text=page)})
     assert result.outcome == "not_accessible"
 
 

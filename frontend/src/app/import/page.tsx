@@ -135,7 +135,7 @@ export default function ImportGuidePage() {
             Google Maps link never count. With several candidate links, each
 becomes a source of its own, and you move or drop them at review.
             An X post is dated from its link alone. When the X post you name
-            links a single Telegram, TikTok or Bluesky post, that post is the
+            links a single Telegram, TikTok, Facebook or Bluesky post, that post is the
             source and the X post stays as a second source.
           </li>
           <li>

@@ -447,7 +447,7 @@ export interface paths {
         put?: never;
         /**
          * Create Assist Run
-         * @description Submit a geolocation assist run on files imported from X or Telegram post links.
+         * @description Submit a geolocation assist run on files imported from X, Telegram, TikTok or Facebook post links.
          */
         post: operations["create_assist_run_api_v1_assist_runs_post"];
         delete?: never;
@@ -551,7 +551,7 @@ export interface paths {
         put?: never;
         /**
          * Detect Assist Shots
-         * @description Detect shots in a video imported from an X or Telegram post link.
+         * @description Detect shots in a video imported from an X, Telegram, TikTok or Facebook post link.
          */
         post: operations["detect_assist_shots_api_v1_assist_shots_post"];
         delete?: never;
@@ -3553,7 +3553,7 @@ export interface components {
             title: string | null;
             /**
              * Upload Id
-             * @description File staged from an X or Telegram post link by `POST /uploads/from-link`.
+             * @description File staged from an X, Telegram, TikTok or Facebook post link by `POST /uploads/from-link`.
              * @default null
              */
             upload_id: string | null;
