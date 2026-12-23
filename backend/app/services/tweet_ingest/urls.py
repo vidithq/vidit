@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
 from app.core.constants import ImageryKind
 from app.core.urls import host_matches
@@ -30,17 +30,60 @@ T_CO_HOST_RE = re.compile(r"^t\.co$", re.IGNORECASE)
 TELEGRAM_HOST_RE = re.compile(r"^(?:www\.)?t\.me$", re.IGNORECASE)
 TIKTOK_HOST_RE = re.compile(r"^(?:www\.|m\.)?tiktok\.com$", re.IGNORECASE)
 TIKTOK_SHORT_HOST_RE = re.compile(r"^v[mt]\.tiktok\.com$", re.IGNORECASE)
+FACEBOOK_HOST_RE = re.compile(r"^(?:www\.|m\.|mbasic\.|web\.)?facebook\.com$", re.IGNORECASE)
+FACEBOOK_SHORT_HOST_RE = re.compile(r"^(?:www\.)?fb\.watch$", re.IGNORECASE)
 
 # A public t.me post path: ``/<channel>/<id>``. Excludes the private
 # ``/c/<n>/<m>`` and ``/joinchat/...`` forms, which have no public embed.
 TELEGRAM_POST_PATH_RE = re.compile(r"^/([A-Za-z0-9_]{1,64})/(\d{1,19})$")
 
 # A TikTok post path: ``/@<user>/video/<id>`` or ``/@<user>/photo/<id>``.
-TIKTOK_POST_PATH_RE = re.compile(r"^/@[A-Za-z0-9_.]{1,64}/(?:video|photo)/(\d{1,25})/?$")
+TIKTOK_POST_PATH_RE = re.compile(r"^/@([A-Za-z0-9_.]{1,64})/(video|photo)/(\d{1,25})/?$")
 # A TikTok short link: ``vm.tiktok.com/<code>``, ``vt.tiktok.com/<code>`` or
 # ``www.tiktok.com/t/<code>``.
 TIKTOK_SHORT_PATH_RE = re.compile(r"^/([A-Za-z0-9]{1,32})/?$")
 TIKTOK_T_PATH_RE = re.compile(r"^/t/([A-Za-z0-9]{1,32})/?$")
+
+# A public Facebook post, reel, video or photo path. Query-based endpoints
+# (``/watch?v=...``, ``/photo?fbid=...``, ``/permalink.php?story_fbid=...&id=...``)
+# are matched separately in :func:`facebook_post_url`.
+FACEBOOK_POST_PATH_RE = re.compile(
+    r"^/(?:reel/\d{1,25}"
+    r"|([A-Za-z0-9._-]{1,100})/(?:videos/(?:[^/\s]{1,256}/)?\d{1,25}"
+    r"|posts/(?:pfbid[A-Za-z0-9]{10,128}|\d{1,25}|[^/\s]{1,256}/\d{1,25})"
+    r"|photos/[^/\s]{1,128}/\d{1,25})"
+    r"|groups/[A-Za-z0-9._-]{1,100}/(?:posts|permalink)/(?:pfbid[A-Za-z0-9]{10,128}|\d{1,25}))/?$"
+)
+FACEBOOK_SHARE_PATH_RE = re.compile(r"^/share/(?:[vrp]/)?([A-Za-z0-9_-]{1,32})/?$")
+FACEBOOK_SHORT_PATH_RE = re.compile(r"^/([A-Za-z0-9_-]{1,32})/?$")
+FACEBOOK_NUMERIC_ID_RE = re.compile(r"^\d{1,25}$")
+FACEBOOK_STORY_FBID_RE = re.compile(r"^(?:pfbid[A-Za-z0-9]{10,128}|\d{1,25})$")
+FACEBOOK_RESERVED_OWNERS = frozenset(
+    {
+        "dialog",
+        "events",
+        "gaming",
+        "groups",
+        "hashtag",
+        "help",
+        "login",
+        "marketplace",
+        "permalink.php",
+        "photo",
+        "photo.php",
+        "plugins",
+        "policies",
+        "privacy",
+        "recover",
+        "reel",
+        "search",
+        "settings",
+        "share",
+        "sharer",
+        "stories",
+        "watch",
+    }
+)
 
 
 def hostname(url: str) -> str:
@@ -162,18 +205,30 @@ def telegram_post_url(url: str) -> str | None:
     return f"https://t.me/{channel}/{post_id}"
 
 
-def tiktok_post_id(url: str) -> str | None:
-    """The id of the TikTok video or photo post ``url`` names, or ``None``."""
-    parts = _plain_web_url(url)
+def tiktok_post_url(url: str) -> str | None:
+    """The canonical ``https://www.tiktok.com/@<user>/(video|photo)/<id>`` URL, or ``None``."""
+    parts = _plain_web_url(url.strip())
     if parts is None or TIKTOK_HOST_RE.match(parts[0]) is None:
         return None
     match = TIKTOK_POST_PATH_RE.match(parts[1])
-    return match.group(1) if match is not None else None
+    if match is None:
+        return None
+    user, kind, post_id = match.group(1), match.group(2), match.group(3)
+    return f"https://www.tiktok.com/@{user}/{kind}/{post_id}"
+
+
+def tiktok_post_id(url: str) -> str | None:
+    """The id of the TikTok video or photo post ``url`` names, or ``None``."""
+    parts = _plain_web_url(url.strip())
+    if parts is None or TIKTOK_HOST_RE.match(parts[0]) is None:
+        return None
+    match = TIKTOK_POST_PATH_RE.match(parts[1])
+    return match.group(3) if match is not None else None
 
 
 def tiktok_short_url(url: str) -> str | None:
     """The canonical ``https`` form of a TikTok short link, or ``None``."""
-    parts = _plain_web_url(url)
+    parts = _plain_web_url(url.strip())
     if parts is None:
         return None
     host, path = parts
@@ -183,6 +238,75 @@ def tiktok_short_url(url: str) -> str | None:
     if TIKTOK_HOST_RE.match(host) is not None:
         match = TIKTOK_T_PATH_RE.match(path)
         return f"https://www.tiktok.com/t/{match.group(1)}/" if match is not None else None
+    return None
+
+
+def _first_query(query: str, key: str) -> str | None:
+    values = parse_qs(query).get(key)
+    return values[0] if values else None
+
+
+def facebook_post_url(url: str) -> str | None:
+    """The canonical ``https://www.facebook.com/...`` post, reel, video or photo URL, or ``None``.
+
+    The SSRF gate of the Facebook chase: only public content paths and query endpoints pass.
+    Profiles, login pages, credentials, ports and non-Facebook hosts yield ``None``.
+    """
+    try:
+        parsed = urlparse(url.strip())
+        port = parsed.port
+    except ValueError:
+        return None
+    if parsed.scheme not in ("http", "https") or parsed.username or parsed.password or port:
+        return None
+    host = (parsed.hostname or "").lower()
+    if FACEBOOK_HOST_RE.match(host) is None:
+        return None
+    path = parsed.path
+    if ".." in path:
+        return None
+    bare = path.rstrip("/")
+    if bare == "/watch":
+        video_id = _first_query(parsed.query, "v")
+        if video_id and FACEBOOK_NUMERIC_ID_RE.match(video_id):
+            return f"https://www.facebook.com/watch/?v={video_id}"
+        return None
+    if bare in ("/photo", "/photo.php"):
+        fbid = _first_query(parsed.query, "fbid")
+        if fbid and FACEBOOK_NUMERIC_ID_RE.match(fbid):
+            return f"https://www.facebook.com/photo?fbid={fbid}"
+        return None
+    if bare == "/permalink.php":
+        story_fbid = _first_query(parsed.query, "story_fbid")
+        owner_id = _first_query(parsed.query, "id")
+        if (
+            story_fbid
+            and FACEBOOK_STORY_FBID_RE.match(story_fbid)
+            and owner_id
+            and FACEBOOK_NUMERIC_ID_RE.match(owner_id)
+        ):
+            return f"https://www.facebook.com/permalink.php?story_fbid={story_fbid}&id={owner_id}"
+        return None
+    match = FACEBOOK_POST_PATH_RE.match(path)
+    if match is None:
+        return None
+    owner = match.group(1)
+    if owner is not None and owner.lower() in FACEBOOK_RESERVED_OWNERS:
+        return None
+    return f"https://www.facebook.com{bare}"
+
+
+def facebook_short_url(url: str) -> str | None:
+    """The canonical ``https`` form of a Facebook share or ``fb.watch`` short link, or ``None``."""
+    parts = _plain_web_url(url.strip())
+    if parts is None:
+        return None
+    host, path = parts
+    if FACEBOOK_SHORT_HOST_RE.match(host) is not None:
+        match = FACEBOOK_SHORT_PATH_RE.match(path)
+        return f"https://fb.watch/{match.group(1)}/" if match is not None else None
+    if FACEBOOK_HOST_RE.match(host) is not None and FACEBOOK_SHARE_PATH_RE.match(path) is not None:
+        return f"https://www.facebook.com{path.rstrip('/')}"
     return None
 
 
@@ -236,11 +360,13 @@ def is_importable_link(url: str) -> bool:
         or telegram_post_url(url) is not None
         or tiktok_post_id(url) is not None
         or tiktok_short_url(url) is not None
+        or facebook_post_url(url) is not None
+        or facebook_short_url(url) is not None
     )
 
 
 def assist_post_url(url: str) -> str | None:
-    """The canonical URL of the X or Telegram post ``url`` names, or ``None``.
+    """The canonical URL of the X, Telegram, TikTok or Facebook post ``url`` names, or ``None``.
 
     Assist runs take their footage from these posts only.
     """
@@ -248,7 +374,13 @@ def assist_post_url(url: str) -> str | None:
     if status is not None:
         handle, tweet_id = status
         return canonical_tweet_url(tweet_id, handle if handle is not None else NO_HANDLE)
-    return telegram_post_url(url)
+    return (
+        telegram_post_url(url)
+        or tiktok_post_url(url)
+        or tiktok_short_url(url)
+        or facebook_post_url(url)
+        or facebook_short_url(url)
+    )
 
 
 # ── Reading a post URL ────────────────────────────────────────────────────
@@ -340,15 +472,34 @@ BLUESKY_PDS_BASE_HOSTS = frozenset({"bsky.network", "bsky.social"})
 # dot-boundary suffix (:func:`host_matches`) so ``evil-cdn-telegram.org`` fails.
 TELEGRAM_MEDIA_BASE_HOSTS = frozenset({"cdn-telegram.org", "telesco.pe"})
 
-# TikTok's global, EU and US CDNs, matched by dot-boundary suffix like Telegram's.
+# TikTok's global, EU and US CDNs, matched by dot-boundary suffix like Telegram's, plus the
+# webapp-prime video shards served under ``v<N>-*.tiktok.com``.
 TIKTOK_MEDIA_BASE_HOSTS = frozenset({"tiktokcdn.com", "tiktokcdn-eu.com", "tiktokcdn-us.com"})
+_TIKTOK_VIDEO_HOST_RE = re.compile(r"^v\d+[a-z0-9-]*\.tiktok\.com$")
+
+# Facebook's image and video CDN (``scontent-*.fbcdn.net``, ``video-*.fbcdn.net``).
+FACEBOOK_MEDIA_BASE_HOSTS = frozenset({"fbcdn.net"})
+
+
+def is_tiktok_media_url(url: str) -> bool:
+    """Whether ``url`` points to a trusted TikTok image or video CDN over ``https``."""
+    try:
+        parsed = urlparse(url)
+    except ValueError:
+        return False
+    if parsed.scheme != "https":
+        return False
+    host = (parsed.hostname or "").lower()
+    return _TIKTOK_VIDEO_HOST_RE.match(host) is not None or any(
+        host_matches(host, base) for base in TIKTOK_MEDIA_BASE_HOSTS
+    )
 
 
 def is_trusted_media_url(url: str) -> bool:
     """The allowlist gate every remote media fetch passes first (SSRF guard).
 
     Admits the X CDN (exact hosts), Bluesky CDN and Bluesky PDS blob reads, and
-    the Telegram and TikTok CDNs (dot-boundary suffix), ``https`` only.
+    the Telegram, TikTok and Facebook CDNs, ``https`` only.
     """
     try:
         parsed = urlparse(url)
@@ -363,6 +514,8 @@ def is_trusted_media_url(url: str) -> bool:
         host_matches(host, base) for base in BLUESKY_PDS_BASE_HOSTS
     ):
         return True
+    if is_tiktok_media_url(url):
+        return True
     return any(
-        host_matches(host, base) for base in TELEGRAM_MEDIA_BASE_HOSTS | TIKTOK_MEDIA_BASE_HOSTS
+        host_matches(host, base) for base in TELEGRAM_MEDIA_BASE_HOSTS | FACEBOOK_MEDIA_BASE_HOSTS
     )

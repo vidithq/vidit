@@ -544,9 +544,13 @@ def test_create_geolocate_circle_from_link_upload(client, regular_user, monkeypa
 
 @pytest.mark.parametrize(
     "url",
-    [None, "https://www.tiktok.com/@a/video/1", "https://bsky.app/profile/a.bsky.social/post/b"],
+    [
+        None,
+        "https://bsky.app/profile/a.bsky.social/post/b",
+        "https://www.facebook.com/UkrainianSOF",
+    ],
 )
-def test_run_and_shots_refuse_a_file_no_x_or_telegram_post_gave(
+def test_run_and_shots_refuse_a_file_from_an_unsupported_source(
     client, regular_user, db, monkeypatch, url
 ):
     _enable_assist(monkeypatch)
@@ -563,8 +567,54 @@ def test_run_and_shots_refuse_a_file_no_x_or_telegram_post_gave(
     ):
         resp = client.post(f"/api/v1/assist/{path}", json=body, headers=headers)
         assert resp.status_code == 422, resp.text
-        assert "X or Telegram post links" in resp.json()["detail"]["message"]
+        assert "X, Telegram, TikTok or Facebook post links" in resp.json()["detail"]["message"]
     assert db.query(AssistRun).count() == 0
+
+
+@pytest.mark.parametrize(
+    ("raw_url", "expected_url"),
+    [
+        (
+            "https://m.tiktok.com/@user/video/7400000000000000001?is_from_webapp=1",
+            "https://www.tiktok.com/@user/video/7400000000000000001",
+        ),
+        (
+            "https://www.facebook.com/reel/1152582827384984/?rdid=abc",
+            "https://www.facebook.com/reel/1152582827384984",
+        ),
+        (
+            "https://www.facebook.com/UkrainianSOF/posts/pfbid01Bhuj4gMeUMkfJstRsFE65Bj376",
+            "https://www.facebook.com/UkrainianSOF/posts/pfbid01Bhuj4gMeUMkfJstRsFE65Bj376",
+        ),
+    ],
+)
+def test_create_run_accepts_tiktok_and_facebook_post_links(
+    client, regular_user, db, monkeypatch, raw_url, expected_url
+):
+    _enable_assist(monkeypatch)
+    submitted: list[tuple[dict, bytes]] = []
+
+    def _submit(request_payload, osa_zip_bytes, **_kw):
+        submitted.append((request_payload, osa_zip_bytes))
+        return assist_client.ProviderSubmitResponse(
+            job_id="job-social-1",
+            mode="geolocate",
+            status="queued",
+            created_at=datetime.now(UTC),
+        )
+
+    monkeypatch.setattr("app.services.assist_client.submit_job", _submit)
+    headers = login_as(client, regular_user)
+    upload_id = _stage_image_upload(client, regular_user, url=raw_url)
+    resp = client.post(
+        "/api/v1/assist/runs",
+        json={"mode": "geolocate", "upload_id": upload_id},
+        headers=headers,
+    )
+    assert resp.status_code == 201, resp.text
+    assert resp.json()["source_url"] == expected_url
+    parsed = read_osa_zip_bytes(submitted[0][1])
+    assert parsed.document["sources"][0]["links"] == [{"url": expected_url}]
 
 
 @pytest.mark.parametrize(

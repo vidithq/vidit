@@ -39,7 +39,7 @@ flowchart LR
   hop["`**acquire_thread**
   one hop or bare-tag climb`"]:::shared
   chase["`**chase_thread**
-  X, Telegram, TikTok, retries`"]:::shared
+  X, Telegram, TikTok, Facebook, retries`"]:::shared
   resolve["`**resolve_threads**
   Detection or refusal`"]:::core
   persist["`**persist_detections**
@@ -125,7 +125,8 @@ Live entries share [`acquire.py`](../backend/app/services/tweet_ingest/acquire.p
 | X status | [`x_post.py`](../backend/app/services/tweet_ingest/x_post.py) | Author, post date, media |
 | Bluesky post (`bsky.app/profile/<actor>/post/<rkey>`) | [`chase/bluesky.py`](../backend/app/services/tweet_ingest/chase/bluesky.py) | Author, post date, images (`cdn.bsky.app`) and allowlisted PDS video blobs |
 | Public `t.me/<channel>/<id>` | [`chase/telegram.py`](../backend/app/services/tweet_ingest/chase/telegram.py) | Post date, text and media (see [Withheld Telegram media](#withheld-telegram-media)) |
-| TikTok post (`/video/<id>`, `/photo/<id>`) or short link (`vm.tiktok.com`, `vt.tiktok.com`, `tiktok.com/t/`) | [`chase/tiktok.py`](../backend/app/services/tweet_ingest/chase/tiktok.py) (reads redirect without following non-post targets) | Post date plus video or photo images (never audio) |
+| TikTok post (`/video/<id>`, `/photo/<id>`) or short link (`vm.tiktok.com`, `vt.tiktok.com`, `tiktok.com/t/`) | [`chase/tiktok.py`](../backend/app/services/tweet_ingest/chase/tiktok.py) (reads redirect without following non-post targets) | Post date, text and video or photo images (never audio) |
+| Public Facebook post, video, reel, photo or share/short link (`facebook.com/...`, `fb.watch/...`) | [`chase/facebook.py`](../backend/app/services/tweet_ingest/chase/facebook.py) (reads SSR Relay payloads, up to 3 allowlisted redirect hops) | Post date, text and progressive MP4 video or photos (`fbcdn.net`) |
 | Other hosts | None | `source_url` (link-only) |
 
 `POST /uploads/from-link` ([OpenAPI contract](api.md#openapi-contract)) shares this dispatcher. Chases are fail-soft (`chased`, `not_accessible`, `transient_failure`, `no_target`); only `transient_failure` yields `source_fetch_failed`. [`retry.py`](../backend/app/services/tweet_ingest/retry.py) retries throttled/unreachable fetches up to 3 attempts (1 s then 3 s backoff, 6 s total cap, honoring `Retry-After` within budget).
@@ -207,7 +208,7 @@ Pinned across all three entries with chasing enabled (fixtures in [`backend/test
 | Quote + 1 other link | 1 detection, quote as source, 1 mirror |
 | Two quotes in one thread (`two_quotes`) | 1 detection, source empty, 2 mirrors, no source media |
 | Sole X status link (`x_status_link`) | 1 detection, chased status with date + video |
-| Quoted or linked X post that links one Telegram, TikTok or Bluesky post | 1 detection, linked post as source with its date and media, X post as mirror |
+| Quoted or linked X post that links one Telegram, TikTok, Facebook or Bluesky post | 1 detection, linked post as source with its date and media, X post as mirror |
 | Sole Telegram link (`telegram_link`) | 1 detection, chased link with date + media |
 | Sole YouTube link (`youtube_link`) | 1 detection, source is link |
 | Own-status + profile + 1 3rd-party status (`self_reference_link`) | 1 detection, 3rd-party status as source |

@@ -21,7 +21,7 @@ from app.services.storage import safe_local_path
 from . import telegram_api
 from .errors import MediaTooLarge, TweetImportError, TweetNotAccessible
 from .extract import is_retweet
-from .http import raise_if_busy, upstream_unreachable
+from .http import BROWSER_USER_AGENT, raise_if_busy, upstream_unreachable
 from .records import (
     MediaKind,
     ParsedMedia,
@@ -31,7 +31,7 @@ from .records import (
     extract_source_links,
 )
 from .retry import retrying
-from .urls import is_trusted_media_url, telegram_post_url
+from .urls import is_tiktok_media_url, is_trusted_media_url, telegram_post_url
 
 # Byte cap on one remote-media fetch, streamed into memory: the upload ceilings
 # (10 MB image / 95 MiB video) plus framing overhead. Larger is hostile or
@@ -228,17 +228,24 @@ def _stream_cdn_response(resp: httpx.Response) -> bytes:
     return bytes(buffer)
 
 
+def _cdn_headers(url: str) -> dict[str, str] | None:
+    if is_tiktok_media_url(url):
+        return {"User-Agent": BROWSER_USER_AGENT, "Referer": "https://www.tiktok.com/"}
+    return None
+
+
 def _read_cdn_media(url: str, *, client: httpx.Client | None = None) -> bytes:
     """One streamed GET. Only throttling or an unreachable CDN raises an error that earns
     the retry."""
+    headers = _cdn_headers(url)
     with upstream_unreachable():
         if client is None:
             with (
                 httpx.Client(timeout=20.0) as own_client,
-                own_client.stream("GET", url) as resp,
+                own_client.stream("GET", url, headers=headers) as resp,
             ):
                 return _stream_cdn_response(resp)
-        with client.stream("GET", url, timeout=20.0) as resp:
+        with client.stream("GET", url, headers=headers, timeout=20.0) as resp:
             return _stream_cdn_response(resp)
 
 

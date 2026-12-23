@@ -29,7 +29,7 @@ vi.mock("@/lib/assist", async (importOriginal) => {
   };
 });
 
-const LINK_LABEL = "X or Telegram post link";
+const LINK_LABEL = "X, Telegram, TikTok or Facebook post link";
 const POST = "https://x.com/user/status/1";
 
 function initialSourceValue(overrides?: Partial<AssistSourceValue>): AssistSourceValue {
@@ -401,16 +401,18 @@ describe("Post links", () => {
 
   it.each([
     "https://example.org/clip.mp4",
-    "https://www.tiktok.com/@user/video/7400000000000000001",
     "https://bsky.app/profile/a.bsky.social/post/3k",
     "https://vidit.example/sources/550e8400-e29b-41d4-a716-446655440000",
     "https://t.me/c/123/4",
+    "https://www.facebook.com/UkrainianSOF",
   ])("refuses %s", (link) => {
     renderCard();
     expect(screen.queryByLabelText("Media files")).toBeNull();
     typeLink(link);
     click("Import");
-    expect(screen.getByRole("alert")).toHaveTextContent("X post or a public Telegram post");
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "X, public Telegram, TikTok or Facebook post",
+    );
     expect(apiMocks.importSourceFile).not.toHaveBeenCalled();
   });
 

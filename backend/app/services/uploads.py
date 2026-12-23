@@ -81,7 +81,7 @@ class TooManyUploadsError(EvidenceIntakeError):
 _LINK_REFUSALS: dict[str, tuple[int, str]] = {
     "unsupported_link": (
         400,
-        "Import works with an X post, a public Telegram post or a TikTok post link.",
+        "Import works with an X, public Telegram, TikTok, Facebook or Bluesky post link.",
     ),
     "link_not_accessible": (
         404,

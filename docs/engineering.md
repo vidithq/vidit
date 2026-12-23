@@ -128,7 +128,7 @@ Every remaining frontend mirror of backend behavior is listed below. Update both
 | `lib/mediaUrls.ts::displayUrlsFor` | `storage.derivative_key` (`_hero`, `_thumb`) | source image requests a nonexistent derivative (403) |
 | `lib/viewport.ts` | `event_filters.parse_bbox` field order and bounds | map bbox is refused or filters the wrong area |
 | `lib/pagination.ts` | `routers/_pagination.py::next_link` `Link` header shape | paging stops after page one |
-| `lib/sources.ts::isImportableLink` URL scheme and plain-URL dispatch (`IMPORTABLE_LINK_PATTERNS` from `api-constants.ts`) | `tweet_ingest/urls.is_importable_link` (`x_status_id`, `telegram_post_url`, `tiktok_post_id`, `tiktok_short_url`) | form offers an import the server refuses (`unsupported_link`), or hides one it accepts |
+| `lib/sources.ts::isImportableLink` URL scheme and plain-URL dispatch (`IMPORTABLE_LINK_PATTERNS` from `api-constants.ts`) | `tweet_ingest/urls.is_importable_link` (`x_status_id`, `telegram_post_url`, `tiktok_post_id`, `tiktok_short_url`, `facebook_post_url`, `facebook_short_url`) | form offers an import the server refuses (`unsupported_link`), or hides one it accepts |
 | `lib/sources.ts::isAssistLink` | `tweet_ingest/urls.assist_post_url` | assist form offers a post that the server refuses, or hides one it accepts |
 | `lib/sources.ts::SOURCE_ERROR_MESSAGES` sentences (keys are `ErrorCode` members) | source refusals of `events/errors` and `sources` (`source_in_use`), upload refusals of `uploads`, `conflict_required`, `invalid_coordinates` | refused write states another cause or cap than the server's |
 | `lib/events.ts::batchCompletionBlockers` | `events/readiness.py::detection_ready_predicate` | queue labels a row ready that the server refuses |

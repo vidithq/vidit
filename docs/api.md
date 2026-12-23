@@ -226,7 +226,7 @@ An event write posts up to 10 sources, and each source holds up to 10 links. The
 
 ### Assist media
 
-An assist run takes its files from X and public Telegram posts. Stage each file with `POST /uploads/from-link`, then pass the upload IDs in `upload_id` and `additional_upload_ids`. The upload row records the post link and date, so the request carries neither. The server refuses an upload that has no X or Telegram link (`urls.assist_post_url`).
+An assist run takes its files from X, public Telegram, TikTok and Facebook posts. Stage each file with `POST /uploads/from-link`, then pass the upload IDs in `upload_id` and `additional_upload_ids`. The upload row records the post link and date, so the request carries neither. The server refuses an upload that has no supported post link (`urls.assist_post_url`).
 
 An image captured from an imported video goes through `POST /uploads` with `frame_of` set to the upload ID of the video. It inherits the post of that video. The server trusts the caller that the image is a frame of the video.
 

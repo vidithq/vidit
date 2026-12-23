@@ -632,10 +632,24 @@ def test_cache_ttl_evicts_expired_on_get(monkeypatch):
     [
         ("https://twitter.com/user/status/123?s=20", "https://x.com/user/status/123"),
         ("https://www.t.me/channel/42?single", "https://t.me/channel/42"),
-        ("https://www.tiktok.com/@user/video/7400000000000000001", None),
+        (
+            "https://m.tiktok.com/@user/video/7400000000000000001?is_from_webapp=1",
+            "https://www.tiktok.com/@user/video/7400000000000000001",
+        ),
+        ("https://vm.tiktok.com/ZMabc123/", "https://vm.tiktok.com/ZMabc123/"),
+        (
+            "https://m.facebook.com/watch/?v=1720193052961298&locale=en",
+            "https://www.facebook.com/watch/?v=1720193052961298",
+        ),
+        (
+            "https://www.facebook.com/reel/1152582827384984/",
+            "https://www.facebook.com/reel/1152582827384984",
+        ),
+        ("https://fb.watch/FyzbuXC3fe", "https://fb.watch/FyzbuXC3fe/"),
+        ("https://www.facebook.com/UkrainianSOF", None),
         ("https://bsky.app/profile/vidit.example/post/3kxyz", None),
         ("https://example.com/clip.mp4", None),
     ],
 )
-def test_assist_post_url_names_x_and_telegram_posts_only(url: str, expected: str | None) -> None:
+def test_assist_post_url_names_supported_posts_only(url: str, expected: str | None) -> None:
     assert assist_post_url(url) == expected
