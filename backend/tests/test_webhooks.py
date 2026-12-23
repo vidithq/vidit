@@ -322,6 +322,21 @@ def test_non_mention_event_is_skipped(db):
     assert resp.json() == {"queued": 0}
 
 
+def test_retweet_events_are_skipped_before_queue(db):
+    rt_with_field = _tweet_create_event(
+        COORD_ID,
+        text="RT @analyst: @viditbot 48.0, 37.0",
+        retweeted_status={"id_str": SOURCE_ID},
+    )
+    rt_by_text = _tweet_create_event(BARE_ID, text="RT @analyst: @viditbot check this")
+    resp = _post_payload(
+        {"for_user_id": BOT_USER_ID, "tweet_create_events": [rt_with_field, rt_by_text]}
+    )
+    assert resp.status_code == 200
+    assert resp.json() == {"queued": 0}
+    assert _queued_mentions(db) == []
+
+
 def test_reply_carries_both_reply_edges(db):
     # The queued payload names the parent post and author (loop guard, tag rule).
     event = _tweet_create_event(

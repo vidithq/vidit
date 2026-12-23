@@ -27,6 +27,7 @@ from app.config import settings
 from app.dependencies import DB
 from app.errors import CodedError
 from app.services.bot import enqueue_mentions
+from app.services.tweet_ingest.extract import is_retweet
 from app.services.x_api import Mention
 
 logger = logging.getLogger(__name__)
@@ -97,6 +98,8 @@ def _event_to_mention(event: object) -> Mention | None:
     """
     if not isinstance(event, dict):
         return None
+    if event.get("retweeted_status") is not None:
+        return None
     tweet_id = event.get("id_str")
     user = event.get("user")
     if (
@@ -123,15 +126,26 @@ def _event_to_mention(event: object) -> Mention | None:
         return None
     full_text = extended.get("full_text") if extended is not None else None
     text = full_text if isinstance(full_text, str) else event.get("text")
+    resolved_text = text if isinstance(text, str) else ""
+    if is_retweet(resolved_text):
+        return None
     reply_to = event.get("in_reply_to_user_id_str")
     reply_to_status = event.get("in_reply_to_status_id_str")
+    conversation_id = event.get("conversation_id_str")
     return Mention(
         tweet_id=tweet_id,
         author_id=author_id,
         author_handle=author_handle.lower(),
-        text=text if isinstance(text, str) else "",
+        text=resolved_text,
         in_reply_to_user_id=reply_to if isinstance(reply_to, str) else None,
         in_reply_to_status_id=reply_to_status if isinstance(reply_to_status, str) else None,
+        conversation_id=(
+            conversation_id
+            if isinstance(conversation_id, str)
+            and conversation_id.isascii()
+            and conversation_id.isdigit()
+            else None
+        ),
     )
 
 

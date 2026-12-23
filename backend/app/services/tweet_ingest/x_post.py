@@ -56,6 +56,20 @@ def _cache_clear() -> None:
     _cache.invalidate()
 
 
+def cache_raw_post(post: dict[str, Any], includes: dict[str, Any] | None = None) -> XPost | None:
+    """Store an X API v2 post object (for example from a filtered stream event) in the read cache.
+
+    Avoids a redundant billed ``GET /2/tweets`` lookup when the worker drains the mention moments
+    later in the same process.
+    """
+    tweet_id = post.get("id")
+    if not isinstance(tweet_id, str) or not tweet_id.isascii() or not tweet_id.isdigit():
+        return None
+    mapped = _map_post(tweet_id, post, includes if isinstance(includes, dict) else {})
+    _cache.set(tweet_id, mapped)
+    return mapped
+
+
 @dataclass(frozen=True)
 class XPost:
     """One post as the X API serves it, reduced to what the ingestion reads."""

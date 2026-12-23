@@ -9,9 +9,10 @@ from datetime import UTC, datetime, timedelta
 
 from sqlalchemy.orm import Session
 
+from app.config import settings
 from app.database import SessionLocal
 from app.services import assist as assist_service
-from app.services import bluesky_bot, bot
+from app.services import bluesky_bot, bot, x_stream
 from app.services.archive_jobs import run_once as run_archive_jobs
 from app.services.maintenance import reap_password_reset_tokens
 from app.services.notification_delivery import drain as drain_notification_emails
@@ -192,6 +193,15 @@ def run_worker(*, once: bool = False, stop: threading.Event | None = None) -> in
         name="archive-import-worker",
     )
     archive_thread.start()
+    stream_thread: threading.Thread | None = None
+    if settings.x_stream_enabled and bot.is_configured():
+        stream_thread = threading.Thread(
+            target=x_stream.run_stream_loop,
+            args=(stop_event,),
+            daemon=True,
+            name="x-stream-worker",
+        )
+        stream_thread.start()
     cadence = _Cadence(datetime.now(UTC))
     try:
         while not stop_event.is_set():
@@ -215,4 +225,6 @@ def run_worker(*, once: bool = False, stop: threading.Event | None = None) -> in
     finally:
         stop_event.set()
         archive_thread.join(timeout=5)
+        if stream_thread is not None:
+            stream_thread.join(timeout=5)
     return 0

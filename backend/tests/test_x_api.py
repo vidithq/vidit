@@ -15,10 +15,15 @@ import pytest
 from app.services.x_api import (
     Mention,
     OAuth1Credentials,
+    StreamRule,
     XApiError,
     fetch_mentions,
+    list_stream_rules,
     oauth1_signature,
+    parse_stream_event,
     post_reply,
+    search_recent_mentions,
+    update_stream_rules,
     webhook_bearer_request,
     webhook_user_request,
 )
@@ -208,3 +213,96 @@ def test_webhook_bearer_and_user_requests():
         )
         assert status2 == 200
         assert seen[1][2].startswith("OAuth ")
+
+
+def test_stream_rules_list_and_update_delete_before_add():
+    seen: list[tuple[str, str, dict | None]] = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        body = json.loads(req.content) if req.content else None
+        seen.append((req.method, str(req.url), body))
+        if req.method == "GET":
+            return httpx.Response(
+                200,
+                json={"data": [{"id": "1", "value": "@bot -is:retweet", "tag": "vidit:public"}]},
+            )
+        if body and "delete" in body:
+            return httpx.Response(200, json={"meta": {"summary": {"deleted": 1}}})
+        return httpx.Response(
+            201,
+            json={"data": [{"id": "2", "value": "@bot (from:a)", "tag": "vidit:linked"}]},
+        )
+
+    with _client(handler) as client:
+        rules = list_stream_rules(bearer_token="tok", client=client)
+        assert rules == [StreamRule(id="1", value="@bot -is:retweet", tag="vidit:public")]
+
+        created = update_stream_rules(
+            bearer_token="tok",
+            delete_ids=["1"],
+            add=[("@bot (from:a)", "vidit:linked")],
+            dry_run=True,
+            client=client,
+        )
+        assert created == [StreamRule(id="2", value="@bot (from:a)", tag="vidit:linked")]
+
+    assert seen[1][2] == {"delete": {"ids": ["1"]}}
+    assert "dry_run=true" in seen[1][1]
+    assert seen[2][2] == {"add": [{"value": "@bot (from:a)", "tag": "vidit:linked"}]}
+
+
+def test_update_stream_rules_raises_on_inline_errors():
+    def handler(_req: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"errors": [{"title": "UnprocessableEntity"}]})
+
+    with _client(handler) as client, pytest.raises(XApiError):
+        update_stream_rules(bearer_token="tok", add=[("bad", "t")], client=client)
+
+
+def test_search_recent_mentions_drops_stale_snowflake_since_id():
+    seen_params: list[dict[str, str]] = []
+    # Snowflake from 2024 (well past X's 7-day recent search window).
+    stale_snowflake = str((1_700_000_000_000 - 1_288_834_974_657) << 22)
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        seen_params.append(dict(req.url.params))
+        return httpx.Response(200, json={"meta": {}})
+
+    with _client(handler) as client:
+        assert (
+            search_recent_mentions(
+                query="@bot (from:a)",
+                bearer_token="tok",
+                since_id=stale_snowflake,
+                client=client,
+            )
+            == []
+        )
+    assert "since_id" not in seen_params[0]
+
+
+def test_parse_stream_event_prefers_note_tweet_and_extracts_tags():
+    payload = {
+        "data": {
+            "id": "500",
+            "author_id": "u1",
+            "text": "truncated...",
+            "note_tweet": {"text": "@bot full long post"},
+            "conversation_id": "499",
+            "in_reply_to_user_id": "u2",
+            "referenced_tweets": [{"type": "replied_to", "id": "499"}],
+        },
+        "includes": {"users": [{"id": "u1", "username": "Alice"}]},
+        "matching_rules": [{"id": "r1", "tag": "vidit:linked"}],
+    }
+    mention, tags = parse_stream_event(payload)
+    assert mention == Mention(
+        tweet_id="500",
+        author_id="u1",
+        author_handle="alice",
+        text="@bot full long post",
+        in_reply_to_user_id="u2",
+        in_reply_to_status_id="499",
+        conversation_id="499",
+    )
+    assert tags == ("vidit:linked",)

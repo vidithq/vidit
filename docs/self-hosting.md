@@ -222,8 +222,10 @@ In addition to the shared startup variables, `api` uses the variables below. Obj
 | `X_BOT_ACCESS_TOKEN` | Optional | Empty | OAuth 1.0a bot access token. |
 | `X_BOT_ACCESS_TOKEN_SECRET` | Optional | Empty | OAuth 1.0a bot access token secret. |
 | `X_WEBHOOK_ENABLED` | No | `false` | Set to `true` after registering the X Account Activity webhook (`backend/scripts/manage_x_webhook.py`) so missed mentions log a warning. |
-| `BOT_MAX_REPLIES_PER_HOUR` | No | `40` | Trailing-hour cap on outbound X bot replies across all authors. |
-| `BOT_MAX_REPLIES_PER_AUTHOR_PER_HOUR` | No | `10` | Trailing-hour cap on outbound X bot replies per author. |
+| `X_STREAM_ENABLED` | No | `false` | Set to `true` to receive real-time mentions over the X API v2 filtered stream (`x-stream-worker`) with viral conversation mutes and linked-only recent-search catch-up. Run one `worker` replica while enabled. |
+| `BOT_MAX_REPLIES_PER_HOUR` | No | `40` | Trailing-hour cap on outbound X bot replies to linked accounts across all authors. |
+| `BOT_MAX_REPLIES_PER_AUTHOR_PER_HOUR` | No | `10` | Trailing-hour cap on outbound X bot replies per linked author. |
+| `BOT_MAX_NO_ACCOUNT_REPLIES_PER_HOUR` | No | `10` | Separate trailing-hour cap on one-time `no_account` replies to unlinked handles. |
 
 ### `migrate` and `sync-conflicts` roles
 
