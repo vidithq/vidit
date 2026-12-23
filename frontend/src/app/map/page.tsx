@@ -1,7 +1,8 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useEffect, useState, useCallback, useRef, useMemo } from "react";
+import { Suspense, useEffect, useState, useCallback, useRef, useMemo } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
   POINT_ADDED_DATE,
   POINT_DRAFT_FLAG,
@@ -21,9 +22,11 @@ import { MapFilters } from "@/components/map/MapFilters";
 import { MapSidePanel } from "@/components/map/MapSidePanel";
 import { inWindow, showScope, splitShow, type FilterState } from "@/lib/filters";
 import { ErrorNotice } from "@/components/ui/ErrorNotice";
+import { WalkthroughCard, type WalkthroughStep } from "@/components/ui/Walkthrough";
 import { SitePanel, SitePreview } from "@/components/map/SitePanel";
 import { useMapState } from "@/contexts/MapStateContext";
 import { useDebouncedEffect } from "@/hooks/useDebouncedEffect";
+import { useWalkthrough } from "@/hooks/useWalkthrough";
 import {
   sitePath,
   sitesAsOf,
@@ -43,6 +46,62 @@ const SiteLayers = dynamic(
 // window settles into one request.
 const SITES_DEBOUNCE_MS = 300;
 const WORLD_BBOX = toBboxParam(WORLD_BOUNDS);
+
+type MapTourTarget = "filters" | "basemap" | "inspect";
+
+const MAP_TOUR_STEPS: readonly WalkthroughStep<MapTourTarget>[] = [
+  {
+    target: "filters",
+    title: "Filter events and sites",
+    body: "Open the Filters panel at the top left to narrow the map by conflict, date range, source kind, analyst, status, or current-version approvals.",
+  },
+  {
+    target: "basemap",
+    title: "Switch basemaps, layers, and satellite overlays",
+    body: "Click the Basemap button at the bottom left to switch styles, toggle roads, buildings, military areas and airports, or turn on NASA VIIRS daily imagery and FIRMS fire detections.",
+  },
+  {
+    target: "inspect",
+    title: "Jump to coordinates or inspect any pin",
+    body: "Use Go to coordinates beside the zoom buttons to jump to any latitude and longitude or Google Maps URL. Click any pin or site polygon to read its proof and sources in the side panel.",
+  },
+];
+
+const MAP_TOUR_TARGETS = MAP_TOUR_STEPS.map((s) => s.target);
+
+function MapWalkthroughOverlay() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const tourRequested = searchParams.get("tour") === "1";
+
+  const tour = useWalkthrough({
+    tourId: "map",
+    userId: null,
+    targets: MAP_TOUR_TARGETS,
+    autoOpen: false,
+    requested: tourRequested,
+    onClearRequest: () => router.replace("/map", { scroll: false }),
+  });
+
+  if (tour.activeStep === null) return null;
+
+  return (
+    <div className="pointer-events-auto absolute bottom-6 right-4 z-1000 w-[min(25rem,calc(100vw-2rem))] sm:right-6">
+      <WalkthroughCard
+        steps={MAP_TOUR_STEPS}
+        step={tour.activeStep}
+        label="Map walkthrough"
+        guideHref="/guide/tour#map-and-search"
+        guideLabel="Read the map guide"
+        pointer="none"
+        className="mt-0"
+        onPrev={tour.prev}
+        onNext={tour.next}
+        onDismiss={tour.dismiss}
+      />
+    </div>
+  );
+}
 
 /** The points filters of a filter state: every filter but the Show pick and the date windows,
  *  which apply in memory. */
@@ -301,6 +360,10 @@ export default function HomePage() {
       ) : sitesShown && selectedSiteId ? (
         <SitePanel resource={siteDetail} onClose={() => setSelectedSiteId(null)} />
       ) : null}
+
+      <Suspense fallback={null}>
+        <MapWalkthroughOverlay />
+      </Suspense>
     </div>
   );
 }

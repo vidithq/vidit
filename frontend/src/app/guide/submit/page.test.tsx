@@ -23,6 +23,7 @@ describe("/guide/submit", () => {
 
     for (const href of [
       "/submit?mode=single",
+      "/submit?mode=single&tour=1",
       "/methodology",
       "/import",
       "/guide/records",

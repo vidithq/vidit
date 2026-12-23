@@ -2,7 +2,7 @@ import { act, renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { resetClientStores } from "./clientStorage";
-import { markAssistTourSeen, useAssistTourSeen } from "./tutorialPreference";
+import { markTourSeen, useTourSeen, type TourId } from "./tutorialPreference";
 
 describe("tutorialPreference", () => {
   beforeEach(() => {
@@ -10,23 +10,27 @@ describe("tutorialPreference", () => {
     resetClientStores();
   });
 
-  it("tracks seen state per user id", () => {
+  it("tracks seen state per tour id and per user id", () => {
     const { result, rerender } = renderHook(
-      ({ userId }: { userId: string | null }) => useAssistTourSeen(userId),
-      { initialProps: { userId: "user-1" as string | null } },
+      ({ tourId, userId }: { tourId: TourId; userId: string | null }) =>
+        useTourSeen(tourId, userId),
+      { initialProps: { tourId: "assist" as TourId, userId: "user-1" as string | null } },
     );
 
     expect(result.current).toBe(false);
 
     act(() => {
-      markAssistTourSeen("user-1");
+      markTourSeen("assist", "user-1");
     });
     expect(result.current).toBe(true);
 
-    rerender({ userId: "user-2" });
+    rerender({ tourId: "submit", userId: "user-1" });
     expect(result.current).toBe(false);
 
-    rerender({ userId: null });
+    rerender({ tourId: "assist", userId: "user-2" });
+    expect(result.current).toBe(false);
+
+    rerender({ tourId: "assist", userId: null });
     expect(result.current).toBe(false);
   });
 });

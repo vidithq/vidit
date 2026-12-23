@@ -16,6 +16,7 @@ import {
   Users,
   type LucideIcon,
 } from "lucide-react";
+import { ActionIcon, buttonClasses } from "@/components/ui/Button";
 import { PageShell } from "@/components/ui/PageShell";
 import { Card } from "@/components/ui/Card";
 import { IconTile } from "@/components/ui/IconTile";
@@ -122,7 +123,17 @@ const SETTINGS = [
 
 export default function GuideTourPage() {
   return (
-    <PageShell title={TITLE} back backFallback="/guide">
+    <PageShell
+      title={TITLE}
+      back
+      backFallback="/guide"
+      actions={
+        <Link href="/map?tour=1" className={buttonClasses("secondary")}>
+          <ActionIcon action="play" />
+          Interactive map tutorial
+        </Link>
+      }
+    >
       <Section id="layout" lead="The rail on the left edge of every page holds the places you go.">
         <Shot page="guide" id="layout" />
         <h3 className={SUBHEADING}>On a phone</h3>

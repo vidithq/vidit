@@ -25,6 +25,7 @@ describe("/guide/records", () => {
       "/submit?mode=single",
       "/sources/new",
       "/sites/new",
+      "/sites/new?tour=1",
       "/cases/new",
       "/search",
     ]) {

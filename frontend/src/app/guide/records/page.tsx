@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { FolderOpen, Link2, MapPin, MapPinPlus, type LucideIcon } from "lucide-react";
+import { ActionIcon, buttonClasses } from "@/components/ui/Button";
 import { PageShell } from "@/components/ui/PageShell";
 import { Card } from "@/components/ui/Card";
 import { IconTile } from "@/components/ui/IconTile";
@@ -83,7 +84,17 @@ const CASE_STEPS: NumberedStep[] = [
 
 export default function RecordsGuidePage() {
   return (
-    <PageShell title={TITLE} back backFallback="/guide">
+    <PageShell
+      title={TITLE}
+      back
+      backFallback="/guide"
+      actions={
+        <Link href={`${NEW_SITE_HREF}?tour=1`} className={buttonClasses("secondary")}>
+          <ActionIcon action="play" />
+          Interactive site tutorial
+        </Link>
+      }
+    >
       <Card as="section">
         <h2 id="overview" className={SECTION}>
           How the four records connect

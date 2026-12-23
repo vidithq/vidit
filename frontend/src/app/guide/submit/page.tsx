@@ -9,6 +9,7 @@ import {
   Users,
   type LucideIcon,
 } from "lucide-react";
+import { ActionIcon, buttonClasses } from "@/components/ui/Button";
 import { PageShell } from "@/components/ui/PageShell";
 import { Card } from "@/components/ui/Card";
 import { IconTile } from "@/components/ui/IconTile";
@@ -148,7 +149,17 @@ const AFTER_PUBLISH = [
 
 export default function SubmitGuidePage() {
   return (
-    <PageShell title={TITLE} back backFallback="/guide">
+    <PageShell
+      title={TITLE}
+      back
+      backFallback="/guide"
+      actions={
+        <Link href={`${submitHref("single")}&tour=1`} className={buttonClasses("secondary")}>
+          <ActionIcon action="play" />
+          Interactive tutorial
+        </Link>
+      }
+    >
       <Card as="section">
         <h2 id="prepare" className={SECTION}>
           What you need before publishing

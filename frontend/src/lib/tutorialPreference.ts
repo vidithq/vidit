@@ -2,16 +2,18 @@
 
 import { createClientStore } from "./clientStorage";
 
+export type TourId = "assist" | "submit" | "site" | "map";
+
 /**
- * Browser-local record of accounts that have finished or skipped the first-run Assist walkthrough.
- * Stored as an array of user ids so multiple accounts on one browser each see the tour once.
+ * Browser-local record of interactive walkthroughs each account has finished or skipped.
+ * Entries store `<tourId>:<userId>` so multiple accounts on one browser each see first-run tours once.
  */
-const ASSIST_TOUR_EVENT = "vidit:assist-tour-seen-changed";
-const MAX_STORED_USERS = 20;
+const TOURS_SEEN_EVENT = "vidit:tours-seen-changed";
+const MAX_STORED_ENTRIES = 60;
 
 const store = createClientStore<string[]>({
-  key: "vidit:assist-tour-seen",
-  event: ASSIST_TOUR_EVENT,
+  key: "vidit:tours-seen",
+  event: TOURS_SEEN_EVENT,
   format: "json",
   fallback: [],
   parse: (value) =>
@@ -20,13 +22,18 @@ const store = createClientStore<string[]>({
       : null,
 });
 
-export function markAssistTourSeen(userId: string): void {
-  const current = store.get();
-  if (current.includes(userId)) return;
-  store.set([...current.slice(-(MAX_STORED_USERS - 1)), userId]);
+function entryKey(tourId: TourId, userId: string): string {
+  return `${tourId}:${userId}`;
 }
 
-export function useAssistTourSeen(userId: string | null): boolean {
+export function markTourSeen(tourId: TourId, userId: string): void {
+  const key = entryKey(tourId, userId);
+  const current = store.get();
+  if (current.includes(key)) return;
+  store.set([...current.slice(-(MAX_STORED_ENTRIES - 1)), key]);
+}
+
+export function useTourSeen(tourId: TourId, userId: string | null): boolean {
   const seen = store.useValue();
-  return userId !== null && seen.includes(userId);
+  return userId !== null && seen.includes(entryKey(tourId, userId));
 }

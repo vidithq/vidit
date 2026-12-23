@@ -4,6 +4,7 @@ import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useRequireAuth } from "@/hooks/useRequireAuth";
 import { useStoredDraft } from "@/hooks/useStoredDraft";
+import { useWalkthrough } from "@/hooks/useWalkthrough";
 import { cn } from "@/lib/cn";
 import { createEvent } from "@/lib/events";
 import { countLabel } from "@/lib/format";
@@ -20,6 +21,8 @@ import { Callout } from "@/components/ui/Callout";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { PageLoading, PageShell } from "@/components/ui/PageShell";
 import { RemoveButton } from "@/components/ui/RemoveButton";
+import { WalkthroughCard, type WalkthroughStep } from "@/components/ui/Walkthrough";
+import type { EventTourTarget } from "@/components/event/EventLayout";
 import { FORM_SUCCESS_BANNER } from "@/components/ui/form-styles";
 import { ImportArchivePanel } from "@/components/event-form/ImportArchivePanel";
 import { ImportPostPanel } from "@/components/event-form/ImportPostPanel";
@@ -60,6 +63,31 @@ import { eventHref, submitHref, type SubmitMode } from "@/lib/routes";
 // archive, `osa` uploads an OSA JSON or ZIP file.
 const MODES: readonly SubmitMode[] = ["single", "xpost", "bulk", "osa"];
 
+const SUBMIT_TOUR_STEPS: readonly WalkthroughStep<EventTourTarget>[] = [
+  {
+    target: "sources",
+    title: "Add and archive your source",
+    body: "Upload the raw footage or attach an existing source, paste every public URL where it appeared (never your own geolocation post), and click Archive to store a Wayback, archive.today, or Ghostarchive copy.",
+  },
+  {
+    target: "location",
+    title: "Place the subject coordinates",
+    body: "Enter decimal degrees (latitude then longitude) or click the map on the ground location the footage shows, not where the camera stood.",
+  },
+  {
+    target: "details",
+    title: "Set date, conflict, and tags",
+    body: "Record the event date (UTC) only when established by the footage, pick the armed conflict, add searchable tags, and optionally link a Site with the observed effect.",
+  },
+  {
+    target: "proof",
+    title: "Attach your proof and publish",
+    body: "Add an annotated comparison image and a short matching explanation showing fixed landmarks, then click Publish geolocation twice at the top right to confirm version 1.",
+  },
+];
+
+const SUBMIT_TOUR_TARGETS = SUBMIT_TOUR_STEPS.map((s) => s.target);
+
 /** The path the `mode` query names; `null` is the chooser. */
 function modeFrom(params: URLSearchParams): SubmitMode | null {
   return MODES.find((m) => m === params.get("mode")) ?? null;
@@ -80,6 +108,7 @@ function SubmitForm() {
   const searchParams = useSearchParams();
 
   const mode = modeFrom(searchParams);
+  const tourRequested = searchParams.get("tour") === "1";
   // Whether the entry under this one in the history is the chooser: the path was opened from it
   // on this page. Back then walks back to it, and otherwise opens it.
   const fromChooser = useRef(false);
@@ -230,6 +259,15 @@ function SubmitForm() {
     },
   });
 
+  const submitTour = useWalkthrough({
+    tourId: "submit",
+    userId: user?.id ?? null,
+    targets: SUBMIT_TOUR_TARGETS,
+    autoOpen: mode === "single" && stored.ready && !handoffNotice && !form.fields.title,
+    requested: mode === "single" && tourRequested,
+    onClearRequest: () => router.replace(submitHref("single"), { scroll: false }),
+  });
+
   if (authLoading || !user || !stored.ready) {
     return <PageLoading />;
   }
@@ -293,6 +331,25 @@ function SubmitForm() {
       </div>
     ) : null;
 
+    const submitSpotlight =
+      submitTour.activeStep !== null && submitTour.activeTarget !== null
+        ? {
+            activeTarget: submitTour.activeTarget,
+            card: (
+              <WalkthroughCard
+                steps={SUBMIT_TOUR_STEPS}
+                step={submitTour.activeStep}
+                label="Submit walkthrough"
+                guideHref="/guide/submit"
+                guideLabel="Read the full submit guide"
+                onPrev={submitTour.prev}
+                onNext={submitTour.next}
+                onDismiss={submitTour.dismiss}
+              />
+            ),
+          }
+        : undefined;
+
     // No `onSubmit`: the publishes are explicit buttons, and one clicked while its floor is short
     // flags the missing fields red.
     return (
@@ -300,10 +357,13 @@ function SubmitForm() {
         <EventFormShell
           form={form}
           title="Submit"
+          guideHref="/guide/submit"
+          guideLabel="Submit guide"
           byline={geolocators.byline}
           onBack={backToChooser}
           actions={actions}
           panels={handoffPanels}
+          spotlight={submitSpotlight}
         />
         {confirmingWarnings && hasSourceMatches && (
           <EventSourceMatchesDialog

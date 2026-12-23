@@ -28,6 +28,7 @@ describe("/guide/tour", () => {
     const { container } = render(<GuideTourPage />);
 
     for (const href of [
+      "/map?tour=1",
       "/import#detection",
       "/import#archive",
       "/import#paste",

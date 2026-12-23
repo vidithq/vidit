@@ -180,4 +180,22 @@ describe("NewSitePage", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Publish anyway" }));
     await waitFor(() => expect(createSite).toHaveBeenCalledTimes(1));
   });
+
+  it("opens the interactive site walkthrough on first visit and steps through all four sections", () => {
+    window.localStorage.clear();
+    render(<NewSitePage />);
+
+    expect(screen.getByRole("region", { name: "New site walkthrough" })).toBeInTheDocument();
+    expect(screen.getByText("Step 1 of 4")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(screen.getByText("Step 2 of 4")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(screen.getByText("Step 3 of 4")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(screen.getByText("Step 4 of 4")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    expect(screen.queryByRole("region", { name: "New site walkthrough" })).toBeNull();
+  });
 });
