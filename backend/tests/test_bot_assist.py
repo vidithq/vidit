@@ -2,18 +2,21 @@
 
 from __future__ import annotations
 
+import io
+import zipfile
 from datetime import UTC, datetime
 from typing import Any
 
 import httpx
 import pytest
+from PIL import Image
 
 from app.config import settings
 from app.errors import AssistProviderError
 from app.models.assist_run import AssistRun
 from app.models.source import Source
 from app.models.upload import Upload
-from app.schemas.assist import ASSIST_CONTEXT_MAX_LENGTH, AssistClipRange
+from app.schemas.assist import ASSIST_CONTEXT_MAX_LENGTH, ASSIST_MAX_MEDIA, AssistClipRange
 from app.services import assist_client, bot, bot_assist
 from app.services.tweet_ingest.records import ParsedMedia, TweetRecord
 from app.services.x_api import Mention
@@ -878,3 +881,173 @@ def test_compose_context_preserves_long_analyst_note():
     assert context is not None
     assert len(context) <= ASSIST_CONTEXT_MAX_LENGTH
     assert f"Analyst note: {long_note}" in context
+
+
+def _jpeg_bytes(color: tuple[int, int, int]) -> bytes:
+    buf = io.BytesIO()
+    Image.new("RGB", (8, 8), color=color).save(buf, format="JPEG")
+    return buf.getvalue()
+
+
+def test_select_source_media_caps_count_and_keeps_one_video_in_order():
+    items = (
+        ParsedMedia(kind="image", remote_url="https://pbs.twimg.com/media/1.jpg", origin="op"),
+        ParsedMedia(kind="video", remote_url="https://video.twimg.com/v1.mp4", origin="op"),
+        ParsedMedia(kind="video", remote_url="https://video.twimg.com/v2.mp4", origin="op"),
+        *(
+            ParsedMedia(
+                kind="image",
+                remote_url=f"https://pbs.twimg.com/media/{i}.jpg",
+                origin="op",
+            )
+            for i in range(2, ASSIST_MAX_MEDIA + 4)
+        ),
+    )
+
+    selected = bot_assist._select_source_media(items)
+    assert len(selected) == ASSIST_MAX_MEDIA
+    assert [m.kind for m in selected].count("video") == 1
+    assert selected[0].remote_url == "https://pbs.twimg.com/media/1.jpg"
+    assert selected[1].remote_url == "https://video.twimg.com/v1.mp4"
+    assert selected[2].remote_url == "https://pbs.twimg.com/media/2.jpg"
+
+
+def test_x_bot_geolocate_attaches_all_photos_from_multi_photo_post(db, regular_user, monkeypatch):
+    _enable_assist(monkeypatch)
+    regular_user.x_handle = "analyst_eu"
+    db.commit()
+
+    parent_id = "1867867890123456789"
+    mention_id = "1867867999123456789"
+    url_1 = "https://pbs.twimg.com/media/closeup.jpg"
+    url_2 = "https://pbs.twimg.com/media/wide.jpg"
+    parent_record = TweetRecord(
+        tweet_id=parent_id,
+        handle="osint_feed",
+        text="Fire in the forest, close-up and wide view.",
+        created_at="2024-12-14T09:42:11Z",
+        media=[
+            ParsedMedia(kind="image", remote_url=url_1, origin="op"),
+            ParsedMedia(kind="image", remote_url=url_2, origin="op"),
+        ],
+    )
+    mention_record = TweetRecord(
+        tweet_id=mention_id,
+        handle="analyst_eu",
+        text="@osint_feed @ViditBot geolocate",
+        created_at="2024-12-14T09:50:00Z",
+        in_reply_to_status_id=parent_id,
+    )
+
+    records = {parent_id: parent_record, mention_id: mention_record}
+    media_bytes = {
+        url_1: (_jpeg_bytes((200, 40, 40)), "image/jpeg"),
+        url_2: (_jpeg_bytes((40, 120, 220)), "image/jpeg"),
+    }
+    submitted: list[bytes] = []
+
+    monkeypatch.setattr(bot_assist, "record_by_id", lambda tid, **_kw: records[tid])
+    monkeypatch.setattr(bot, "record_by_id", lambda tid, **_kw: records[tid])
+    monkeypatch.setattr(
+        bot_assist, "fetch_cdn_media", lambda m, client=None: media_bytes[m.remote_url]
+    )
+    monkeypatch.setattr(
+        assist_client,
+        "submit_job",
+        lambda req, osa_zip, **_kw: (
+            submitted.append(osa_zip)
+            or assist_client.ProviderSubmitResponse(
+                job_id="prov-bot-multi",
+                mode=req["mode"],
+                status="queued",
+                created_at=datetime.now(UTC),
+            )
+        ),
+    )
+    monkeypatch.setattr(
+        bot,
+        "post_reply",
+        lambda **_kw: "1867868000000000011",
+    )
+
+    bot.enqueue_mentions(
+        db,
+        [
+            Mention(
+                tweet_id=mention_id,
+                author_id="42",
+                author_handle="analyst_eu",
+                text=mention_record.text,
+                in_reply_to_status_id=parent_id,
+                in_reply_to_user_id="777",
+            )
+        ],
+    )
+    assert bot.drain_mentions(db).mentions_processed == 1
+    assert len(submitted) == 1
+
+    run = db.query(AssistRun).filter(AssistRun.user_id == regular_user.id).one()
+    assert len(run.source_media or []) == 2
+    with zipfile.ZipFile(io.BytesIO(submitted[0])) as archive:
+        file_names = [name for name in archive.namelist() if name.startswith("files/")]
+    assert len(file_names) == 2
+
+
+def test_mixed_photo_and_multi_shot_video_defers_without_staging_uploads(
+    db, regular_user, monkeypatch
+):
+    _enable_assist(monkeypatch)
+    regular_user.x_handle = "analyst_eu"
+    db.commit()
+
+    parent_id = "1867868440123456789"
+    mention_id = "1867868444123456789"
+    photo_url = "https://pbs.twimg.com/media/scene.jpg"
+    video_url = "https://video.twimg.com/ext_tw_video/1/vid/720x1280/a.mp4"
+    records = {
+        parent_id: TweetRecord(
+            tweet_id=parent_id,
+            handle="osint_feed",
+            text="Photo and compilation clip.",
+            created_at="2024-12-14T09:42:11Z",
+            media=[
+                ParsedMedia(kind="image", remote_url=photo_url, origin="op"),
+                ParsedMedia(kind="video", remote_url=video_url, origin="op"),
+            ],
+        ),
+        mention_id: TweetRecord(
+            tweet_id=mention_id,
+            handle="analyst_eu",
+            text="@osint_feed @ViditBot geolocate",
+            created_at="2024-12-14T09:50:00Z",
+            in_reply_to_status_id=parent_id,
+        ),
+    }
+
+    monkeypatch.setattr(bot_assist, "record_by_id", lambda tid, **_kw: records[tid])
+    monkeypatch.setattr(
+        bot_assist,
+        "fetch_cdn_media",
+        lambda m, client=None: (
+            (TINY_JPEG, "image/jpeg") if m.kind == "image" else (TINY_MP4, "video/mp4")
+        ),
+    )
+    monkeypatch.setattr(assist_client, "detect_shots", lambda _data, **_kw: _shots(3))
+
+    result = bot_assist.handle_assist_mention(
+        db,
+        mention=Mention(
+            tweet_id=mention_id,
+            author_id="42",
+            author_handle="analyst_eu",
+            text="@osint_feed @ViditBot geolocate",
+            in_reply_to_status_id=parent_id,
+            in_reply_to_user_id="777",
+        ),
+        command=bot_assist.AssistBotCommand(mode="geolocate", note=""),
+        owner=regular_user,
+        ingest_client=None,
+    )
+    assert result.run_id is None
+    assert result.shots_source_url == f"https://x.com/osint_feed/status/{parent_id}"
+    assert db.query(Upload).filter(Upload.uploader_id == regular_user.id).count() == 0
