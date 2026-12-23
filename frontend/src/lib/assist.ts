@@ -288,13 +288,20 @@ export function detectAssistShots(
   });
 }
 
-export function createAssistRun(
+export interface AssistRunCreateResult {
+  run: AssistRunRead;
+  reused: boolean;
+}
+
+export async function createAssistRun(
   payload: AssistRunCreate,
-): Promise<AssistRunRead> {
-  return apiFetch<AssistRunRead>(assistRunsPath(), {
+): Promise<AssistRunCreateResult> {
+  const res = await apiSend(assistRunsPath(), {
     method: "POST",
     body: JSON.stringify(payload),
   });
+  const run = (await res.json()) as AssistRunRead;
+  return { run, reused: res.status === 200 };
 }
 
 export function cancelAssistRun(id: string): Promise<AssistRunRead> {

@@ -1388,7 +1388,9 @@ def test_reset_user_assist_quota_clears_daily_usage_and_keeps_runs(
 
     # Before reset, the analyst is blocked at 2/2 geolocate.
     with pytest.raises(AssistQuotaExceededError):
-        assist_service.check_can_start_run(db, user=regular_user, mode="geolocate")
+        assist_service._enforce_quotas(
+            db, user=regular_user, mode="geolocate", now=datetime.now(UTC)
+        )
 
     admin_headers = login_as(client, admin_user)
     search_before = client.get(
@@ -1434,7 +1436,7 @@ def test_reset_user_assist_quota_clears_daily_usage_and_keeps_runs(
     }
 
     db.refresh(regular_user)
-    assist_service.check_can_start_run(db, user=regular_user, mode="geolocate")
+    assist_service._enforce_quotas(db, user=regular_user, mode="geolocate", now=datetime.now(UTC))
     client.cookies.clear()
     config_after = client.get("/api/v1/assist/config", headers=login_as(client, regular_user))
     assert config_after.status_code == 200
@@ -1459,7 +1461,9 @@ def test_reset_user_assist_quota_clears_daily_usage_and_keeps_runs(
     # Instance-wide global daily cap still applies after a per-user reset.
     monkeypatch.setattr(settings, "geolocation_assist_global_daily_cap", 4)
     with pytest.raises(AssistQuotaExceededError):
-        assist_service.check_can_start_run(db, user=regular_user, mode="geolocate")
+        assist_service._enforce_quotas(
+            db, user=regular_user, mode="geolocate", now=datetime.now(UTC)
+        )
 
 
 def test_reset_user_assist_quota_ignores_prior_day_reset_and_404s_soft_deleted(

@@ -66,8 +66,19 @@ export function assistHref(params?: AssistPrefillParams): string {
 }
 
 /** Public detail page for one geolocation assist run. */
-export function assistRunHref(id: string): string {
-  return `/assist/${encodeURIComponent(id)}`;
+export function assistRunHref(
+  id: string,
+  options?: { reused?: boolean; relatedRunId?: string | null; relatedDiffs?: readonly string[] },
+): string {
+  const base = `/assist/${encodeURIComponent(id)}`;
+  const qs = new URLSearchParams();
+  if (options?.reused) qs.set("reused", "1");
+  if (options?.relatedRunId) {
+    qs.set("related", options.relatedRunId);
+    if (options.relatedDiffs?.length) qs.set("diff", options.relatedDiffs.join(","));
+  }
+  const query = qs.toString();
+  return query ? `${base}?${query}` : base;
 }
 
 /** Canonical paths for signed-in guides (`/guide/*`) and public reference guides. */

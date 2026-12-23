@@ -24,10 +24,11 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.config import settings
+from app.models.assist_run import AssistStatus
 from app.models.bot_mention import BotCatchUpCursor, BotMention, BotMentionOutcome
 from app.models.event import ORIGIN_X_BOT
 from app.models.user import User
-from app.schemas.assist import AssistClipRange
+from app.schemas.assist import AssistClipRange, AssistRelatedRunRead
 from app.services.bot_assist import (
     AssistBotCommand,
     AssistCommandMode,
@@ -320,17 +321,99 @@ def compose_reply(
 _SHOTS_LINK_NOTE_MAX = 400
 
 
+def _related_assist_warning(related: AssistRelatedRunRead, *, own_run: bool) -> str:
+    url = app_url(f"/assist/{related.id}")
+    reason = (
+        f"different {', '.join(related.differences)}" if related.differences else "different input"
+    )
+    if own_run:
+        if related.status == "succeeded":
+            existing = (
+                "You already geolocated this source"
+                if related.mode == "geolocate"
+                else "You already verified a proof on this source"
+            )
+        else:
+            existing = "Your earlier run on this source is still in progress"
+    elif related.status == "succeeded":
+        existing = (
+            f"Already geolocated by {related.author_username}"
+            if related.mode == "geolocate"
+            else f"Proof already verified by {related.author_username}"
+        )
+    else:
+        existing = f"{related.author_username} already has a run in progress on this source"
+    return f"⚠ {existing} ({reason}): {url}"
+
+
 def compose_assist_reply(
     run_id: str,
     *,
     mode: AssistCommandMode,
     clip_ranges: Sequence[AssistClipRange] = (),
+    related: AssistRelatedRunRead | None = None,
+    related_own_run: bool = False,
 ) -> str:
     """Single in-thread reply when an assist run starts from an X mention."""
     label = "Public geolocation run started" if mode == "geolocate" else "Public proof run started"
     summary = format_clip_ranges_summary(clip_ranges)
     head = f"✅ {label} ({summary})" if summary else f"✅ {label}"
-    return _within_reply_cap(f"{head}\n{app_url(f'/assist/{run_id}')}")
+    run_url = app_url(f"/assist/{run_id}")
+    if related is None:
+        return _within_reply_cap(f"{head}\n{run_url}")
+    return _within_reply_cap(
+        "\n".join(
+            [
+                head,
+                _related_assist_warning(related, own_run=related_own_run),
+                f"Your run: {run_url}",
+            ]
+        )
+    )
+
+
+def compose_assist_reused_reply(
+    run_id: str,
+    *,
+    mode: AssistCommandMode,
+    status: AssistStatus | None,
+    mention_id: str,
+    own_run: bool = False,
+    author_username: str | None = None,
+    clip_ranges: Sequence[AssistClipRange] = (),
+) -> str:
+    """Single in-thread reply when an X mention reuses an active or verified assist run."""
+    if own_run:
+        if status == "succeeded":
+            label = (
+                "You already geolocated this source"
+                if mode == "geolocate"
+                else "You already verified this proof"
+            )
+        else:
+            label = (
+                "You already have a geolocation run in progress"
+                if mode == "geolocate"
+                else "You already have a proof run in progress"
+            )
+    else:
+        by_clause = f" by {author_username}" if author_username else ""
+        if status == "succeeded":
+            label = (
+                f"Already geolocated{by_clause}"
+                if mode == "geolocate"
+                else f"Proof already verified{by_clause}"
+            )
+        else:
+            label = (
+                f"Geolocation run already in progress{by_clause}"
+                if mode == "geolocate"
+                else f"Proof run already in progress{by_clause}"
+            )
+    summary = format_clip_ranges_summary(clip_ranges)
+    head = f"⚠ {label} ({summary})" if summary else f"⚠ {label}"
+    # Multiple mentions can point to the same run, so the mention tail avoids X duplicate-content 403s.
+    return _within_reply_cap(f"{head}\n{app_url(f'/assist/{run_id}')} (m{mention_id[-5:]})")
 
 
 def compose_assist_shots_reply(source_url: str, *, command: AssistBotCommand) -> str:
@@ -459,16 +542,33 @@ def _process_mention(
             ingest_client=ingest_client,
         )
         if result.run_id is not None:
+            reply_text = (
+                compose_assist_reused_reply(
+                    result.run_id,
+                    mode=assist_cmd.mode,
+                    status=result.reused_status,
+                    mention_id=mention.tweet_id,
+                    own_run=result.reused_own_run,
+                    author_username=result.reused_author,
+                    clip_ranges=result.clip_ranges,
+                )
+                if result.reused
+                else compose_assist_reply(
+                    result.run_id,
+                    mode=assist_cmd.mode,
+                    clip_ranges=result.clip_ranges,
+                    related=result.related_run,
+                    related_own_run=result.related_own_run,
+                )
+            )
             reply_id = _reply_within_budget(
                 mention,
-                compose_assist_reply(
-                    result.run_id, mode=assist_cmd.mode, clip_ranges=result.clip_ranges
-                ),
+                reply_text,
                 allowed=reply_allowed,
-                written="assist run started",
+                written="assist run reused" if result.reused else "assist run started",
                 client=x_write_client,
             )
-            return "created", 0, reply_id, None
+            return ("skipped" if result.reused else "created"), 0, reply_id, None
         if result.shots_source_url is not None:
             reply_id = _reply_within_budget(
                 mention,

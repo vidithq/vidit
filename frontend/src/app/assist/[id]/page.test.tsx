@@ -95,6 +95,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   resetAuthStub();
   navState.params = { id: "run-1" };
+  navState.search = "";
 });
 
 describe("AssistRunPage actions", () => {
@@ -241,5 +242,77 @@ describe("AssistRunPage report and takedown", () => {
     ).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Restore the assist run" }));
     await waitFor(() => expect(setTakedown).toHaveBeenCalledWith("assist_run", "run-1", false));
+  });
+});
+
+describe("AssistRunPage reused and same-source notices", () => {
+  it("distinguishes own vs another analyst's active reused run", () => {
+    navState.search = "reused=1";
+    useAuth.mockReturnValue(signedInAs("reader"));
+    renderRun({ status: "running", outcome: null, has_osa_archive: false });
+
+    expect(
+      screen.getByText(
+        `An identical run by @${AUTHOR} is already in progress. Your daily quota was not used.`,
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("tells the author when redirected to their own verified run", () => {
+    navState.search = "reused=1";
+    useAuth.mockReturnValue(signedInAs(AUTHOR));
+    renderRun({ status: "succeeded", outcome: "place" });
+
+    expect(
+      screen.getByText(
+        "You already have a verified run for this input. Your daily quota was not used.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("shows a same-source warning naming what differs and linking the existing run", () => {
+    navState.search = "related=run-0&diff=clips,context";
+    useAuth.mockReturnValue(signedInAs("reader"));
+    const current = run({
+      id: "run-1",
+      status: "running",
+      outcome: null,
+      has_osa_archive: false,
+      author: { username: "reader", avatar_url: null },
+    });
+    const existing = run({
+      id: "run-0",
+      status: "running",
+      outcome: null,
+      has_osa_archive: false,
+      author: { username: AUTHOR, avatar_url: null },
+    });
+    useApiResource.mockImplementation((path) => ({
+      data: path === "/assist/runs/run-0" ? existing : current,
+      error: null,
+      refetch: vi.fn(),
+    }));
+    render(<AssistRunPage />);
+
+    expect(
+      screen.getByText(
+        new RegExp(
+          `This run uses different clips and context from @${AUTHOR}'s run already in progress on this source\\.`,
+        ),
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "View existing run" })).toHaveAttribute(
+      "href",
+      "/assist/run-0",
+    );
+  });
+
+  it("omits the reused notice when not redirected or when the run failed", () => {
+    renderRun({ status: "running", outcome: null, has_osa_archive: false });
+    expect(screen.queryByText(/Your daily quota was not used/)).toBeNull();
+
+    navState.search = "reused=1";
+    renderRun({ status: "failed", outcome: null, has_osa_archive: false });
+    expect(screen.queryByText(/Your daily quota was not used/)).toBeNull();
   });
 });

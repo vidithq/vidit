@@ -188,6 +188,15 @@ class AssistRunAuthorRead(BaseModel):
     avatar_url: str | None = None
 
 
+class AssistRelatedRunRead(BaseModel):
+    id: uuid.UUID
+    mode: AssistMode
+    status: AssistStatus
+    outcome: AssistOutcome | None = None
+    author_username: str
+    differences: list[str] = Field(default_factory=list)
+
+
 class AssistPointRead(BaseModel):
     lat: float
     lng: float
@@ -309,3 +318,5 @@ class AssistRunRead(AssistRunListItem):
     started_at: datetime | None = None
     # Set while an admin withholds the run; only an admin reads a withheld run.
     hidden_at: datetime | None = None
+    # Populated on creation when an active or verified run already exists on the same source.
+    related_run: AssistRelatedRunRead | None = None

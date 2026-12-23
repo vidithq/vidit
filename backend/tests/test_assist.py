@@ -383,14 +383,14 @@ def test_allowlist_restricts_config_creation_and_reads(
 
     # Listed users (matched case-insensitively) see enabled=True and can create runs.
     created_run_ids: list[str] = [adm_create.json()["id"]]
-    for allowed_user in (alice, bob):
+    for idx, allowed_user in enumerate((alice, bob), start=1):
         headers = login_as(client, allowed_user)
         cfg = client.get("/api/v1/assist/config")
         assert cfg.status_code == 200
         assert cfg.json()["enabled"] is True
         assert cfg.json()["modes"] == ["geolocate", "prove"]
         assert cfg.json()["quota"] is not None
-        upload_id = _stage_image_upload(client, allowed_user)
+        upload_id = _stage_image_upload(client, allowed_user, content=_jpeg((idx * 40, 80, 120)))
         resp = client.post(
             "/api/v1/assist/runs",
             json={"mode": "geolocate", "upload_id": upload_id},
@@ -709,9 +709,10 @@ def test_quotas_active_run_and_global_cap(
     client, regular_user, second_user, admin_user, db, monkeypatch
 ):
     _enable_assist(monkeypatch, geolocate_limit=1, prove_limit=1, global_cap=3)
-    upload_u1 = _stage_image_upload(client, regular_user)
-    upload_u2 = _stage_image_upload(client, second_user)
-    upload_adm = _stage_image_upload(client, admin_user)
+    upload_u1 = _stage_image_upload(client, regular_user, content=_jpeg((10, 20, 30)))
+    upload_u1_second = _stage_image_upload(client, regular_user, content=_jpeg((40, 50, 60)))
+    upload_u2 = _stage_image_upload(client, second_user, content=_jpeg((70, 80, 90)))
+    upload_adm = _stage_image_upload(client, admin_user, content=_jpeg((100, 110, 120)))
 
     counter = 0
 
@@ -747,10 +748,10 @@ def test_quotas_active_run_and_global_cap(
     )
     assert concurrent.status_code == 201, concurrent.text
 
-    # Daily geolocate limit (1) blocks a second geolocate run even while the first is still active.
+    # Daily geolocate limit (1) blocks a second distinct geolocate run while the first is active.
     quota_block = client.post(
         "/api/v1/assist/runs",
-        json={"mode": "geolocate", "upload_id": upload_u1},
+        json={"mode": "geolocate", "upload_id": upload_u1_second},
         headers=h1,
     )
     assert quota_block.status_code == 429
@@ -2544,3 +2545,273 @@ def test_retry_proof_reuses_owned_input_before_deadline(
         submitted[0],
         ({"mode": "geolocate", "proof_retry_of": "job-1"}, submitted[0][1]),
     ]
+
+
+def test_identical_run_reuses_active_or_verified_run_without_spending_quota(
+    client, regular_user, second_user, db, monkeypatch
+):
+    _enable_assist(monkeypatch, geolocate_limit=1)
+    submitted: list[dict[str, Any]] = []
+
+    def submit(req, _zip, **_kw):
+        submitted.append(req)
+        return assist_client.ProviderSubmitResponse(
+            job_id=f"prov-dedup-{len(submitted)}",
+            mode=req["mode"],
+            status="queued",
+            created_at=datetime.now(UTC),
+        )
+
+    monkeypatch.setattr(assist_client, "submit_job", submit)
+
+    u1 = _stage_image_upload(client, regular_user, url=POST_URL)
+    r1 = client.post(
+        "/api/v1/assist/runs",
+        json={"mode": "geolocate", "upload_id": u1, "context": "Smoke rising near the bridge."},
+        headers=login_as(client, regular_user),
+    )
+    assert r1.status_code == 201, r1.text
+    run1_id = r1.json()["id"]
+    assert len(submitted) == 1
+
+    # Second analyst submits the same post (different X handle path and bot prefix, same meaning).
+    u2 = _stage_image_upload(
+        client,
+        second_user,
+        url="https://x.com/i/status/1998700000000000000",
+    )
+    r2 = client.post(
+        "/api/v1/assist/runs",
+        json={
+            "mode": "geolocate",
+            "upload_id": u2,
+            "context": "Source post (@analyst): Smoke rising near the bridge.",
+        },
+        headers=login_as(client, second_user),
+    )
+    assert r2.status_code == 200, r2.text
+    assert r2.json()["id"] == run1_id
+    assert len(submitted) == 1
+
+    # Second analyst's quota was not spent.
+    cfg2 = client.get("/api/v1/assist/config", headers=login_as(client, second_user)).json()
+    assert cfg2["quota"]["geolocate_used"] == 0
+
+    # Even with zero daily quota left, an identical submission still reuses the existing run.
+    u_other = _stage_image_upload(client, second_user, content=_jpeg((10, 200, 10)), url=POST_URL)
+    r_other = client.post(
+        "/api/v1/assist/runs",
+        json={"mode": "geolocate", "upload_id": u_other},
+        headers=login_as(client, second_user),
+    )
+    assert r_other.status_code == 201, r_other.text
+    assert len(submitted) == 2
+
+    r2_zero_quota = client.post(
+        "/api/v1/assist/runs",
+        json={"mode": "geolocate", "upload_id": u2, "context": "Smoke rising near the bridge."},
+        headers=login_as(client, second_user),
+    )
+    assert r2_zero_quota.status_code == 200, r2_zero_quota.text
+    assert r2_zero_quota.json()["id"] == run1_id
+    assert len(submitted) == 2
+
+    # Succeeded place run is also reused.
+    run1 = db.get(AssistRun, uuid.UUID(run1_id))
+    assert run1 is not None
+    run1.status = "succeeded"
+    run1.outcome = "place"
+    db.commit()
+
+    r_place = client.post(
+        "/api/v1/assist/runs",
+        json={"mode": "geolocate", "upload_id": u2, "context": "Smoke rising near the bridge."},
+        headers=login_as(client, second_user),
+    )
+    assert r_place.status_code == 200, r_place.text
+    assert r_place.json()["id"] == run1_id
+    assert len(submitted) == 2
+
+
+def test_non_iso_or_unreusable_runs_start_a_new_run(
+    client, regular_user, second_user, db, monkeypatch
+):
+    _enable_assist(monkeypatch, geolocate_limit=10, prove_limit=10)
+    submitted: list[dict[str, Any]] = []
+
+    def submit(req, _zip, **_kw):
+        submitted.append(req)
+        return assist_client.ProviderSubmitResponse(
+            job_id=f"prov-noniso-{len(submitted)}",
+            mode=req["mode"],
+            status="queued",
+            created_at=datetime.now(UTC),
+        )
+
+    monkeypatch.setattr(assist_client, "submit_job", submit)
+
+    u1 = _stage_image_upload(client, regular_user, url=POST_URL)
+    base = client.post(
+        "/api/v1/assist/runs",
+        json={"mode": "geolocate", "upload_id": u1, "context": "Bridge smoke"},
+        headers=login_as(client, regular_user),
+    )
+    assert base.status_code == 201
+    base_id = base.json()["id"]
+
+    u2 = _stage_image_upload(client, second_user, url=POST_URL)
+    headers2 = login_as(client, second_user)
+
+    # Extra analyst context starts a new run and flags the existing run on the same source.
+    diff_ctx = client.post(
+        "/api/v1/assist/runs",
+        json={"mode": "geolocate", "upload_id": u2, "context": "Bridge smoke. Facing north."},
+        headers=headers2,
+    )
+    assert diff_ctx.status_code == 201
+    assert diff_ctx.json()["id"] != base_id
+    assert diff_ctx.json()["related_run"] == {
+        "id": base_id,
+        "mode": "geolocate",
+        "status": "queued",
+        "outcome": None,
+        "author_username": regular_user.username,
+        "differences": ["context"],
+    }
+
+    # Added search area starts a new run.
+    with_area = client.post(
+        "/api/v1/assist/runs",
+        json={
+            "mode": "geolocate",
+            "upload_id": u2,
+            "context": "Bridge smoke",
+            "search_area": {"kind": "circle", "lat": 48.2, "lng": 37.2, "radius_m": 2500},
+        },
+        headers=headers2,
+    )
+    assert with_area.status_code == 201
+    assert with_area.json()["id"] != base_id
+    assert "search area" in with_area.json()["related_run"]["differences"]
+
+    # Different mode (prove) starts a new run, and an identical prove reuses it.
+    prove1 = client.post(
+        "/api/v1/assist/runs",
+        json={
+            "mode": "prove",
+            "upload_id": u2,
+            "context": "Bridge smoke",
+            "target": {"lat": 48.2791, "lng": 37.188},
+        },
+        headers=headers2,
+    )
+    assert prove1.status_code == 201
+    prove_dup = client.post(
+        "/api/v1/assist/runs",
+        json={
+            "mode": "prove",
+            "upload_id": u1,
+            "context": "Bridge smoke",
+            "target": {"lat": 48.2791, "lng": 37.188},
+        },
+        headers=login_as(client, regular_user),
+    )
+    assert prove_dup.status_code == 200
+    assert prove_dup.json()["id"] == prove1.json()["id"]
+
+    # Withheld, failed, cancelled, area, none, and stale active runs are never reused.
+    headers2 = login_as(client, second_user)
+    run_row = db.get(AssistRun, uuid.UUID(base_id))
+    assert run_row is not None
+    for status_val, outcome_val, extra in (
+        ("succeeded", "place", {"hidden_at": datetime.now(UTC)}),
+        ("succeeded", "area", {"hidden_at": None}),
+        ("succeeded", "none", {"hidden_at": None}),
+        ("failed", None, {"hidden_at": None}),
+        ("cancelled", None, {"hidden_at": None}),
+        (
+            "running",
+            None,
+            {"hidden_at": None, "created_at": datetime.now(UTC) - timedelta(minutes=50)},
+        ),
+    ):
+        run_row.status = status_val
+        run_row.outcome = outcome_val
+        for k, v in extra.items():
+            setattr(run_row, k, v)
+        db.commit()
+
+        fresh = client.post(
+            "/api/v1/assist/runs",
+            json={"mode": "geolocate", "upload_id": u2, "context": "Bridge smoke"},
+            headers=headers2,
+        )
+        assert fresh.status_code == 201, f"expected 201 for {status_val}/{outcome_val}/{extra}"
+        assert fresh.json()["id"] != base_id
+        # Cancel the fresh run so the next iteration tests only run_row.
+        fresh_row = db.get(AssistRun, uuid.UUID(fresh.json()["id"]))
+        assert fresh_row is not None
+        fresh_row.status = "cancelled"
+        db.commit()
+
+
+def test_video_clip_ranges_dedup_only_when_clips_match(
+    client, regular_user, second_user, monkeypatch
+):
+    _enable_assist(monkeypatch, geolocate_limit=5)
+    submitted: list[dict[str, Any]] = []
+    monkeypatch.setattr(
+        assist_client,
+        "submit_job",
+        lambda req, _zip, **_kw: (
+            submitted.append(req)
+            or assist_client.ProviderSubmitResponse(
+                job_id=f"prov-clip-{len(submitted)}",
+                mode=req["mode"],
+                status="queued",
+                created_at=datetime.now(UTC),
+            )
+        ),
+    )
+
+    v1 = _stage_video_upload(client, regular_user, url=POST_URL)
+    v2 = _stage_video_upload(client, second_user, url=POST_URL)
+
+    r1 = client.post(
+        "/api/v1/assist/runs",
+        json={
+            "mode": "geolocate",
+            "upload_id": v1,
+            "clip_ranges": [{"start_s": 1.0, "end_s": 5.0}],
+        },
+        headers=login_as(client, regular_user),
+    )
+    assert r1.status_code == 201
+
+    r_same = client.post(
+        "/api/v1/assist/runs",
+        json={
+            "mode": "geolocate",
+            "upload_id": v2,
+            "clip_ranges": [{"start_s": 1.0, "end_s": 5.0}],
+        },
+        headers=login_as(client, second_user),
+    )
+    assert r_same.status_code == 200
+    assert r_same.json()["id"] == r1.json()["id"]
+
+    r_diff = client.post(
+        "/api/v1/assist/runs",
+        json={
+            "mode": "geolocate",
+            "upload_id": v2,
+            "clip_ranges": [{"start_s": 5.0, "end_s": 9.0}],
+        },
+        headers=login_as(client, second_user),
+    )
+    assert r_diff.status_code == 201
+    assert r_diff.json()["id"] != r1.json()["id"]
+    assert r_diff.json()["related_run"]["id"] == r1.json()["id"]
+    assert r_diff.json()["related_run"]["author_username"] == regular_user.username
+    assert r_diff.json()["related_run"]["differences"] == ["clips"]
+    assert len(submitted) == 2
