@@ -1,10 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useRef, useState } from "react";
 import { apiFetch } from "@/lib/api";
 import { readError, type ReadableError } from "@/lib/errors";
+import { skipBackRecord } from "@/lib/navigation";
 import { useAuth } from "@/contexts/AuthContext";
 import { AuthCard } from "@/components/auth/AuthCard";
 import { ActionIcon, buttonClasses } from "@/components/ui/Button";
@@ -13,7 +14,7 @@ import { TEXT_LINK } from "@/components/ui/styles";
 import { PageLoading } from "@/components/ui/PageShell";
 import { CONFIRMATION_TOKEN_MINUTES } from "@/lib/api-constants";
 import { formatMinutes } from "@/lib/format";
-import { GUIDE_ROUTES, submitHref } from "@/lib/routes";
+import { GUIDE_ROUTES } from "@/lib/routes";
 
 type State = "confirming" | "success" | "invalid" | "unanswered";
 type DisplayState = State | "signed_in";
@@ -22,9 +23,10 @@ type DisplayState = State | "signed_in";
 const MIN_TOKEN_LENGTH = 10;
 
 /** Consumes the single-use token on mount; the backend sets session and CSRF cookies in the same
- * response. A refused token reads as expired or invalid, whatever the refusal; no answer offers
- * Retry, since the token is still unspent. */
+ * response, then redirects straight to `/guide`. A refused token reads as expired or invalid,
+ * whatever the refusal; no answer offers Retry, since the token is still unspent. */
 function ConfirmInner() {
+  const router = useRouter();
   const params = useSearchParams();
   const token = params.get("token") ?? "";
   const tooShort = token.length < MIN_TOKEN_LENGTH;
@@ -51,13 +53,15 @@ function ConfirmInner() {
           /* non-fatal: the next page load catches up */
         }
         setState("success");
+        skipBackRecord();
+        router.replace(GUIDE_ROUTES.hub);
       })
       .catch((err: unknown) => {
         const readable = readError(err);
         setFault(readable);
         setState(readable.title ? "unanswered" : "invalid");
       });
-  }, [token, tooShort, refresh, attempt]);
+  }, [token, tooShort, refresh, attempt, router]);
 
   const displayState: DisplayState =
     state === "invalid" && authLoading
@@ -83,23 +87,12 @@ function ConfirmInner() {
       {displayState === "success" && (
         <>
           <p className="text-xs text-neutral-400">
-            Welcome to Vidit. Explore the map, submit your first geolocation, or
-            start with the Guides.
+            Welcome to Vidit. Redirecting to Guides…
           </p>
-          <div className="flex flex-col gap-2">
-            <Link href="/map" className={buttonClasses("primary", { fullWidth: true })}>
-              <ActionIcon action="map" />
-              Explore the map
-            </Link>
-            <Link href={submitHref()} className={buttonClasses("secondary", { fullWidth: true })}>
-              <ActionIcon action="publish" />
-              Publish a geolocation
-            </Link>
-            <Link href={GUIDE_ROUTES.hub} className={buttonClasses("secondary", { fullWidth: true })}>
-              <ActionIcon action="guide" />
-              Open Guides
-            </Link>
-          </div>
+          <Link href={GUIDE_ROUTES.hub} className={buttonClasses("primary", { fullWidth: true })}>
+            <ActionIcon action="guide" />
+            Open Guides
+          </Link>
         </>
       )}
 
