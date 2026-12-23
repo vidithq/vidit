@@ -19,7 +19,7 @@ import { Pill } from "@/components/ui/Pill";
 import { SectionEyebrow } from "@/components/ui/SectionEyebrow";
 import { LABEL_TEXT, LIST_TILE } from "@/components/ui/form-styles";
 import { ACCENT_RAMP, CHART_NEUTRAL, TEXT_LINK } from "@/components/ui/styles";
-import type { AdminWindowDays, AssistStats } from "@/lib/admin";
+import { adminWindowLabel, type AdminWindowDays, type AssistStats } from "@/lib/admin";
 import { ASSIST_SOURCE_KIND_LABELS, formatAssistDuration, type AssistSourceKind } from "@/lib/assist";
 import type { ReadableError } from "@/lib/errors";
 import { formatInstant, formatUsd, pluralNoun } from "@/lib/format";
@@ -32,6 +32,8 @@ const OUTCOME_SERIES = [
   { key: "failed", label: "Failed", paint: "bg-red-500/80" },
   { key: "cancelled", label: "Cancelled", paint: CHART_NEUTRAL },
 ];
+
+const MIN_PREV_BASELINE_RUNS = 5;
 
 function formatDurationTick(seconds: number): string {
   return formatAssistDuration(seconds) ?? `${Math.round(seconds)}s`;
@@ -62,6 +64,9 @@ export function AdminAssistTab({
     );
   }
 
+  const win = adminWindowLabel(windowDays);
+  const isHourly = windowDays === 1;
+  const hasPrevBaseline = stats.prev_period_total_runs >= MIN_PREV_BASELINE_RUNS;
   const todayTotal = stats.today_geolocate_runs + stats.today_prove_runs;
   const placeRatePct =
     stats.period_place_rate !== null && stats.period_place_rate !== undefined
@@ -160,6 +165,7 @@ export function AdminAssistTab({
             <Pill tone={stats.enabled ? "accent" : "neutral"}>
               {stats.enabled ? "Enabled" : "Disabled"}
             </Pill>
+            {stats.active_runs > 0 && <Pill tone="accent">{stats.active_runs} active</Pill>}
             {stats.allowed_usernames.length > 0 && (
               <Pill tone="secondary">Allowlist ({stats.allowed_usernames.length})</Pill>
             )}
@@ -174,14 +180,18 @@ export function AdminAssistTab({
           formatMoney={formatUsd}
         />
 
-        {/* Primary KPI strip with period-over-period trends */}
+        {/* Primary KPI strip: spend, unit economics, and place rate */}
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
           <AdminKpiTile
             value={formatUsd(stats.period_spend_usd)}
-            label={`Spend (${windowDays}d)`}
-            delta={percentDelta(stats.period_spend_usd, stats.prev_period_spend_usd, {
-              lowerIsBetter: true,
-            })}
+            label={`Spend (${win})`}
+            delta={
+              hasPrevBaseline
+                ? percentDelta(stats.period_spend_usd, stats.prev_period_spend_usd, {
+                    lowerIsBetter: true,
+                  })
+                : null
+            }
             hint={`Today: ${formatUsd(stats.today_spend_usd)} (${todayTotal} ${pluralNoun(todayTotal, "run")})`}
           />
           <AdminKpiTile
@@ -190,10 +200,14 @@ export function AdminAssistTab({
                 ? formatUsd(stats.period_avg_cost_usd)
                 : "N/A"
             }
-            label={`Avg cost / run (${windowDays}d)`}
-            delta={percentDelta(stats.period_avg_cost_usd, stats.prev_period_avg_cost_usd, {
-              lowerIsBetter: true,
-            })}
+            label={`Avg cost / run (${win})`}
+            delta={
+              hasPrevBaseline
+                ? percentDelta(stats.period_avg_cost_usd, stats.prev_period_avg_cost_usd, {
+                    lowerIsBetter: true,
+                  })
+                : null
+            }
             hint={
               stats.month_avg_cost_usd !== null && stats.month_avg_cost_usd !== undefined
                 ? `Month avg: ${formatUsd(stats.month_avg_cost_usd)}`
@@ -201,19 +215,37 @@ export function AdminAssistTab({
             }
           />
           <AdminKpiTile
-            value={medianDur}
-            label={`Median duration (${windowDays}d)`}
-            delta={percentDelta(
-              stats.period_median_duration_s,
-              stats.prev_period_median_duration_s,
-              { lowerIsBetter: true },
-            )}
-            hint={`Avg ${avgDur} · p90 ${p90Dur}`}
+            value={
+              stats.period_cost_per_place_usd !== null &&
+              stats.period_cost_per_place_usd !== undefined
+                ? formatUsd(stats.period_cost_per_place_usd)
+                : "N/A"
+            }
+            label={`Avg cost / located (${win})`}
+            delta={
+              hasPrevBaseline
+                ? percentDelta(
+                    stats.period_cost_per_place_usd,
+                    stats.prev_period_cost_per_place_usd,
+                    { lowerIsBetter: true },
+                  )
+                : null
+            }
+            hint={
+              stats.period_place_avg_cost_usd !== null &&
+              stats.period_place_avg_cost_usd !== undefined
+                ? `Place run avg: ${formatUsd(stats.period_place_avg_cost_usd)}`
+                : "No located runs yet"
+            }
           />
           <AdminKpiTile
             value={placeRatePct}
-            label={`Place rate (${windowDays}d)`}
-            delta={ratePointDelta(stats.period_place_rate, stats.prev_period_place_rate)}
+            label={`Place rate (${win})`}
+            delta={
+              hasPrevBaseline
+                ? ratePointDelta(stats.period_place_rate, stats.prev_period_place_rate)
+                : null
+            }
             hint={`${stats.period_place_runs} place · ${publishConversion} published`}
           />
         </div>
@@ -222,26 +254,45 @@ export function AdminAssistTab({
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
           <AdminKpiTile
             value={String(stats.period_total_runs)}
-            label={`Runs (${windowDays}d)`}
-            delta={percentDelta(stats.period_total_runs, stats.prev_period_total_runs)}
-            hint={`${stats.period_geolocate_runs} geo · ${stats.period_prove_runs} prove`}
+            label={`Runs (${win})`}
+            delta={
+              hasPrevBaseline
+                ? percentDelta(stats.period_total_runs, stats.prev_period_total_runs)
+                : null
+            }
+            hint={`${stats.period_geolocate_runs} geo · ${stats.period_prove_runs} prove${
+              stats.active_runs > 0 ? ` · ${stats.active_runs} active` : ""
+            }`}
           />
           <AdminKpiTile
-            value={String(stats.active_runs)}
-            label="Active now"
-            hint="Queued or running"
+            value={medianDur}
+            label={`Median duration (${win})`}
+            delta={
+              hasPrevBaseline
+                ? percentDelta(
+                    stats.period_median_duration_s,
+                    stats.prev_period_median_duration_s,
+                    { lowerIsBetter: true },
+                  )
+                : null
+            }
+            hint={`Avg ${avgDur} · p90 ${p90Dur}`}
           />
           <AdminKpiTile
             value={failRatePct}
-            label={`Failure rate (${windowDays}d)`}
-            delta={ratePointDelta(stats.period_failure_rate, stats.prev_period_failure_rate, {
-              lowerIsBetter: true,
-            })}
+            label={`Failure rate (${win})`}
+            delta={
+              hasPrevBaseline
+                ? ratePointDelta(stats.period_failure_rate, stats.prev_period_failure_rate, {
+                    lowerIsBetter: true,
+                  })
+                : null
+            }
             hint={`${stats.period_failed_runs} failed · ${stats.period_cancelled_runs} cancelled`}
           />
           <AdminKpiTile
             value={String(stats.period_published_runs)}
-            label={`Published events (${windowDays}d)`}
+            label={`Published events (${win})`}
             hint={
               stats.period_place_runs > 0
                 ? `${publishConversion} of place runs published`
@@ -251,10 +302,10 @@ export function AdminAssistTab({
         </div>
       </Card>
 
-      {/* Daily volume & cumulative spend */}
+      {/* Volume & cumulative spend */}
       <div className="grid gap-6 lg:grid-cols-2">
         <Card as="section" className="min-w-0">
-          <SectionEyebrow title={`Runs by outcome (${windowDays}d)`} margin="none" />
+          <SectionEyebrow title={`Runs by outcome (${win})`} margin="none" />
           <StackedBarChart
             data={runsByDay}
             series={OUTCOME_SERIES}
@@ -264,13 +315,13 @@ export function AdminAssistTab({
         </Card>
 
         <Card as="section" className="min-w-0">
-          <SectionEyebrow title={`Spend trajectory (${windowDays}d)`} margin="none" />
+          <SectionEyebrow title={`Spend trajectory (${win})`} margin="none" />
           <TrendLineChart
             data={cumulativeSpendSeries}
             formatValue={formatUsd}
             formatBarValue={formatUsd}
             lineLabel="Cumulative"
-            barLabel="Daily"
+            barLabel={isHourly ? "Hourly" : "Daily"}
             referenceLine={windowDays === 30 && stats.monthly_budget_usd > 0 ? stats.monthly_budget_usd : null}
             referenceLabel="Monthly cap"
             emptyText="No costed assist runs in this window."
@@ -281,11 +332,11 @@ export function AdminAssistTab({
       {/* Price & performance trends */}
       <div className="grid gap-6 lg:grid-cols-2">
         <Card as="section" className="min-w-0">
-          <SectionEyebrow title={`Avg cost per run trend (${windowDays}d)`} margin="none" />
+          <SectionEyebrow title={`Avg cost per run trend (${win})`} margin="none" />
           <TrendLineChart
             data={avgCostTrend}
             formatValue={formatUsd}
-            lineLabel="Daily avg cost"
+            lineLabel={isHourly ? "Hourly avg cost" : "Daily avg cost"}
             referenceLine={stats.period_avg_cost_usd}
             referenceLabel="Window avg"
             tightDomain
@@ -294,11 +345,11 @@ export function AdminAssistTab({
         </Card>
 
         <Card as="section" className="min-w-0">
-          <SectionEyebrow title={`Avg duration trend (${windowDays}d)`} margin="none" />
+          <SectionEyebrow title={`Avg duration trend (${win})`} margin="none" />
           <TrendLineChart
             data={avgDurationTrend}
             formatValue={formatDurationTick}
-            lineLabel="Daily avg time"
+            lineLabel={isHourly ? "Hourly avg time" : "Daily avg time"}
             referenceLine={stats.period_avg_duration_s}
             referenceLabel="Window avg"
             tightDomain
@@ -311,7 +362,7 @@ export function AdminAssistTab({
       <Card as="section">
         <div className="grid gap-6 lg:grid-cols-2">
           <div>
-            <SectionEyebrow title={`Final outcomes (${windowDays}d)`} as="h3" margin="sm" />
+            <SectionEyebrow title={`Final outcomes (${win})`} as="h3" margin="sm" />
             <BreakdownBar
               segments={outcomeSegments}
               emptyText="No completed runs in this window."
@@ -333,7 +384,7 @@ export function AdminAssistTab({
       {/* Top analysts & Error breakdown */}
       <div className="grid gap-6 lg:grid-cols-2">
         <Card as="section" className="min-w-0">
-          <SectionEyebrow title={`Top analysts (${windowDays}d)`} margin="none" />
+          <SectionEyebrow title={`Top analysts (${win})`} margin="none" />
           {stats.top_analysts.length === 0 ? (
             <p className="text-xs text-neutral-500">No analyst activity in this window.</p>
           ) : (
@@ -389,7 +440,7 @@ export function AdminAssistTab({
 
         <Card as="section" className="min-w-0">
           <div className="flex items-center justify-between gap-2">
-            <SectionEyebrow title={`Errors (${windowDays}d)`} margin="none" />
+            <SectionEyebrow title={`Errors (${win})`} margin="none" />
             {stats.period_failed_runs > 0 && (
               <Pill tone="danger">
                 {stats.period_failed_runs} {pluralNoun(stats.period_failed_runs, "failure")}

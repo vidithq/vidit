@@ -22,6 +22,7 @@ import { useRequireAuth } from "@/hooks/useRequireAuth";
 import {
   adminAssistStatsPath,
   adminOverviewPath,
+  adminWindowLabel,
   type AdminOverview,
   type AdminWindowDays,
   type AssistStats,
@@ -106,7 +107,7 @@ function AdminConsole() {
   if (failedJobs > 0) {
     alerts.push({
       key: "pipelines",
-      text: `${failedJobs} failed ingestion ${pluralNoun(failedJobs, "job")} in the last ${windowDays}d`,
+      text: `${failedJobs} failed ingestion ${pluralNoun(failedJobs, "job")} in the last ${adminWindowLabel(windowDays)}`,
       target: "overview",
     });
   }
@@ -124,6 +125,7 @@ function AdminConsole() {
             value={`${windowDays}`}
             onChange={(v) => setWindowDays(Number(v) as AdminWindowDays)}
             options={[
+              { value: "1", label: "24h" },
               { value: "7", label: "7d" },
               { value: "30", label: "30d" },
               { value: "90", label: "90d" },

@@ -650,8 +650,18 @@ def overview_stats(db: Session, *, days: int = 30) -> AdminOverviewRead:
     """Aggregate platform KPIs, daily activity series, origin mix, and ingestion pipeline health."""
     now = datetime.now(UTC)
     today_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
-    window_start = today_start - timedelta(days=days - 1)
-    prev_window_start = window_start - timedelta(days=days)
+    hourly = days == 1
+    if hourly:
+        current_hour = now.replace(minute=0, second=0, microsecond=0)
+        window_start = current_hour - timedelta(hours=23)
+        prev_window_start = window_start - timedelta(hours=24)
+    else:
+        window_start = today_start - timedelta(days=days - 1)
+        prev_window_start = window_start - timedelta(days=days)
+
+    def _bucket_key(stamp: datetime) -> str:
+        utc_dt = stamp.astimezone(UTC)
+        return utc_dt.strftime("%Y-%m-%dT%H:00:00Z") if hourly else utc_dt.date().isoformat()
 
     total_users, active_users, new_users, prev_new_users = (
         db.query(
@@ -759,10 +769,12 @@ def overview_stats(db: Session, *, days: int = 30) -> AdminOverviewRead:
         or 0
     )
 
-    # Zero-filled daily activity buckets over the selected window.
+    # Zero-filled activity buckets (hourly for 24h, daily otherwise) over the selected window.
     activity_map: dict[str, dict[str, int]] = {}
-    for offset in range(days):
-        day_key = (window_start + timedelta(days=offset)).date().isoformat()
+    bucket_count = 24 if hourly else days
+    for offset in range(bucket_count):
+        step = timedelta(hours=offset) if hourly else timedelta(days=offset)
+        day_key = _bucket_key(window_start + step)
         activity_map[day_key] = {
             "geolocated_events": 0,
             "draft_events": 0,
@@ -789,17 +801,17 @@ def overview_stats(db: Session, *, days: int = 30) -> AdminOverviewRead:
         if status_val == STATUS_GEOLOCATED:
             stamp = geolocated_at or created_at
             if stamp >= window_start:
-                day_key = stamp.astimezone(UTC).date().isoformat()
+                day_key = _bucket_key(stamp)
                 if day_key in activity_map:
                     activity_map[day_key]["geolocated_events"] += 1
         elif status_val == STATUS_DRAFT and created_at >= window_start:
-            day_key = created_at.astimezone(UTC).date().isoformat()
+            day_key = _bucket_key(created_at)
             if day_key in activity_map:
                 activity_map[day_key]["draft_events"] += 1
 
     assist_dates = db.query(AssistRun.created_at).filter(AssistRun.created_at >= window_start).all()
     for (created_at,) in assist_dates:
-        day_key = created_at.astimezone(UTC).date().isoformat()
+        day_key = _bucket_key(created_at)
         if day_key in activity_map:
             activity_map[day_key]["assist_runs"] += 1
 
@@ -809,7 +821,7 @@ def overview_stats(db: Session, *, days: int = 30) -> AdminOverviewRead:
         .all()
     )
     for (created_at,) in user_dates:
-        day_key = created_at.astimezone(UTC).date().isoformat()
+        day_key = _bucket_key(created_at)
         if day_key in activity_map:
             activity_map[day_key]["new_users"] += 1
 
@@ -825,7 +837,7 @@ def overview_stats(db: Session, *, days: int = 30) -> AdminOverviewRead:
     device_counts: dict[str, int] = defaultdict(int)
     for capture_device, created_at in source_rows:
         device_counts[capture_device or "unspecified"] += 1
-        day_key = created_at.astimezone(UTC).date().isoformat()
+        day_key = _bucket_key(created_at)
         if day_key in activity_map:
             activity_map[day_key]["new_sources"] += 1
 
@@ -869,7 +881,7 @@ def overview_stats(db: Session, *, days: int = 30) -> AdminOverviewRead:
             period_bot_mentions += 1
             ev_count = int(created_ev_count or 0)
             period_bot_events_created += ev_count
-            day_key = created_at.astimezone(UTC).date().isoformat()
+            day_key = _bucket_key(created_at)
             if day_key in activity_map:
                 activity_map[day_key]["bot_mentions"] += 1
                 if platform == "x":

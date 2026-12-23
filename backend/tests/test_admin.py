@@ -1212,8 +1212,18 @@ def test_admin_assist_stats_trends_top_analysts_errors_and_runs_filter(
     from app.models.assist_run import AssistRun
 
     now = datetime.now(UTC)
-    ev = make_event(db, author=regular_user, status=STATUS_GEOLOCATED, title="Assist published")
-    # Current window runs
+    ev_published = make_event(
+        db, author=regular_user, status=STATUS_GEOLOCATED, title="Assist published"
+    )
+    ev_draft = make_event(db, author=regular_user, status=STATUS_DRAFT, title="Assist draft")
+    ev_closed = make_event(db, author=regular_user, status=STATUS_CLOSED, title="Assist closed")
+    ev_deleted = make_event(
+        db, author=regular_user, status=STATUS_GEOLOCATED, title="Assist deleted"
+    )
+    ev_deleted.deleted_at = now
+    db.flush()
+
+    # Current window runs: only ev_published counts as published; drafts/closed/deleted do not.
     db.add_all(
         [
             AssistRun(
@@ -1225,8 +1235,44 @@ def test_admin_assist_stats_trends_top_analysts_errors_and_runs_filter(
                 title="Run A",
                 cost_usd=1.0,
                 duration_s=40.0,
-                published_event_id=ev.id,
+                published_event_id=ev_published.id,
                 created_at=now - timedelta(days=1),
+            ),
+            AssistRun(
+                user_id=regular_user.id,
+                mode="geolocate",
+                status="succeeded",
+                outcome="place",
+                source_kind="link",
+                title="Run Draft",
+                cost_usd=2.0,
+                duration_s=60.0,
+                published_event_id=ev_draft.id,
+                created_at=now - timedelta(hours=2),
+            ),
+            AssistRun(
+                user_id=regular_user.id,
+                mode="geolocate",
+                status="succeeded",
+                outcome="place",
+                source_kind="link",
+                title="Run Closed",
+                cost_usd=0.6,
+                duration_s=50.0,
+                published_event_id=ev_closed.id,
+                created_at=now - timedelta(hours=3),
+            ),
+            AssistRun(
+                user_id=regular_user.id,
+                mode="geolocate",
+                status="succeeded",
+                outcome="place",
+                source_kind="link",
+                title="Run Deleted",
+                cost_usd=0.4,
+                duration_s=70.0,
+                published_event_id=ev_deleted.id,
+                created_at=now - timedelta(hours=4),
             ),
             AssistRun(
                 user_id=regular_user.id,
@@ -1261,19 +1307,50 @@ def test_admin_assist_stats_trends_top_analysts_errors_and_runs_filter(
     stats = stats_resp.json()
     assert stats["window_days"] == 7
     assert len(stats["daily_series"]) == 7
-    assert stats["period_total_runs"] == 2
-    assert stats["period_place_runs"] == 1
+    assert stats["period_total_runs"] == 5
+    assert stats["period_place_runs"] == 4
     assert stats["period_failed_runs"] == 1
     assert stats["period_published_runs"] == 1
-    assert stats["period_avg_cost_usd"] == 0.75
+    assert stats["period_avg_cost_usd"] == 0.9
+    assert stats["period_cost_per_place_usd"] == 1.125
+    assert stats["period_place_avg_cost_usd"] == 1.0
     assert stats["period_median_duration_s"] == 60.0
     assert stats["prev_period_total_runs"] == 1
     assert stats["prev_period_avg_cost_usd"] == 2.0
+    assert stats["prev_period_cost_per_place_usd"] == 2.0
     assert stats["prev_period_median_duration_s"] == 100.0
     assert stats["top_analysts"][0]["username"] == regular_user.username
-    assert stats["top_analysts"][0]["run_count"] == 2
+    assert stats["top_analysts"][0]["run_count"] == 5
+    assert stats["top_analysts"][0]["place_runs"] == 4
+    assert stats["top_analysts"][0]["published_runs"] == 1
     assert stats["top_errors"][0]["message"] == "Run timed out before completing."
     assert stats["top_errors"][0]["count"] == 1
+
+    # 24h rolling window (days=1) returns 24 hourly buckets on both assist and overview endpoints.
+    hourly_assist = client.get("/api/v1/admin/assist-stats?days=1", headers=headers)
+    assert hourly_assist.status_code == 200, hourly_assist.text
+    hourly_body = hourly_assist.json()
+    assert hourly_body["window_days"] == 1
+    assert len(hourly_body["daily_series"]) == 24
+    assert hourly_body["daily_series"][0]["date"].endswith(":00:00Z")
+    assert hourly_body["period_total_runs"] == 4
+    assert hourly_body["period_place_runs"] == 3
+    assert hourly_body["period_published_runs"] == 0
+
+    hourly_overview = client.get("/api/v1/admin/overview?days=1", headers=headers)
+    assert hourly_overview.status_code == 200, hourly_overview.text
+    assert len(hourly_overview.json()["daily_activity"]) == 24
+    assert hourly_overview.json()["daily_activity"][0]["date"].endswith(":00:00Z")
+
+    # Runs endpoint exposes linked event status and hides soft-deleted events.
+    all_runs = client.get("/api/v1/admin/assist-runs", headers=headers)
+    assert all_runs.status_code == 200
+    by_title = {row["title"]: row for row in all_runs.json()}
+    assert by_title["Run A"]["published_event_status"] == "geolocated"
+    assert by_title["Run Draft"]["published_event_status"] == "draft"
+    assert by_title["Run Closed"]["published_event_status"] == "closed"
+    assert by_title["Run Deleted"]["published_event_status"] is None
+    assert by_title["Run Deleted"]["published_event_id"] is None
 
     # Filtered runs endpoint + cursor paging
     failed_resp = client.get("/api/v1/admin/assist-runs?status=failed&mode=prove", headers=headers)

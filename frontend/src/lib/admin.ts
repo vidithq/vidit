@@ -218,7 +218,11 @@ export type AssistStats = components["schemas"]["AdminAssistStatsRead"];
 export type AssistRunSummary = components["schemas"]["AdminAssistRunSummaryRead"];
 export type AdminOverview = components["schemas"]["AdminOverviewRead"];
 export type AdminAuditLogEntry = components["schemas"]["AdminAuditLogRead"];
-export type AdminWindowDays = 7 | 30 | 90;
+export type AdminWindowDays = 1 | 7 | 30 | 90;
+
+export function adminWindowLabel(days: AdminWindowDays): string {
+  return days === 1 ? "24h" : `${days}d`;
+}
 
 export function adminOverviewPath(days: AdminWindowDays): string {
   return `/admin/overview?days=${days}`;

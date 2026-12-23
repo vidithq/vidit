@@ -102,7 +102,7 @@ def list_assist_runs(
         author=author,
     )
     rows = paged(request, response, window, size, lambda r: encode_cursor(r.created_at, r.id))
-    return assist_service.serialize_admin_assist_runs(rows)
+    return assist_service.serialize_admin_assist_runs(db, rows)
 
 
 @router.get("/audit-log", response_model=list[AdminAuditLogRead])

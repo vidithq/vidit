@@ -17,7 +17,7 @@ import { SectionEyebrow } from "@/components/ui/SectionEyebrow";
 import { SegmentedControl } from "@/components/ui/SegmentedControl";
 import { LABEL_TEXT, LIST_TILE } from "@/components/ui/form-styles";
 import { ACCENT_RAMP, CHART_NEUTRAL } from "@/components/ui/styles";
-import type { AdminOverview, AdminWindowDays, AssistStats } from "@/lib/admin";
+import { adminWindowLabel, type AdminOverview, type AdminWindowDays, type AssistStats } from "@/lib/admin";
 import type { ReadableError } from "@/lib/errors";
 import { formatInstant, formatNumber, formatUsd, pluralNoun } from "@/lib/format";
 import { CAPTURE_DEVICE_LABELS, type CaptureDevice } from "@/lib/sources";
@@ -101,6 +101,8 @@ export function AdminOverviewTab({
     );
   }
 
+  const win = adminWindowLabel(windowDays);
+  const isHourly = windowDays === 1;
   const det = overview.detection_stats;
   const rejectRate =
     det.machine_total > 0 ? `${(det.reject_rate * 100).toFixed(1)}%` : "N/A";
@@ -170,14 +172,13 @@ export function AdminOverviewTab({
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <AdminKpiTile
           value={formatNumber(overview.active_users)}
-          label={`Active analysts (${windowDays}d)`}
-          delta={percentDelta(overview.new_users, overview.prev_new_users)}
+          label={`Active analysts (${win})`}
           hint={`${formatNumber(overview.total_users)} total · +${overview.new_users} new`}
           onClick={() => onSelectTab("analysts")}
         />
         <AdminKpiTile
           value={`+${formatNumber(overview.period_geolocated_events)}`}
-          label={`Geolocated (${windowDays}d)`}
+          label={`Geolocated (${win})`}
           delta={percentDelta(
             overview.period_geolocated_events,
             overview.prev_period_geolocated_events,
@@ -208,35 +209,38 @@ export function AdminOverviewTab({
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <AdminKpiTile
           value={`+${formatNumber(overview.period_sources)}`}
-          label={`Sources (${windowDays}d)`}
+          label={`Sources (${win})`}
           delta={percentDelta(overview.period_sources, overview.prev_period_sources)}
           hint={`${formatNumber(overview.total_sources)} total · ${formatNumber(overview.draft_sources)} draft v0`}
         />
         <AdminKpiTile
           value={`+${formatNumber(overview.period_draft_events)}`}
-          label={`New drafts (${windowDays}d)`}
+          label={`New drafts (${win})`}
           delta={percentDelta(overview.period_draft_events, overview.prev_period_draft_events)}
           hint={`${formatNumber(overview.total_draft_events)} live · ${formatNumber(overview.period_closed_drafts)} dismissed`}
         />
         <AdminKpiTile
           value={formatNumber(overview.period_bot_mentions)}
-          label={`Bot mentions (${windowDays}d)`}
+          label={`Bot mentions (${win})`}
           delta={percentDelta(overview.period_bot_mentions, overview.prev_period_bot_mentions)}
           hint={`${formatNumber(overview.period_bot_events_created)} ${pluralNoun(overview.period_bot_events_created, "draft")} · ${overview.period_bot_unique_analysts} ${pluralNoun(overview.period_bot_unique_analysts, "handle")}`}
         />
         <AdminKpiTile
           value={`+${formatNumber(overview.period_approvals)}`}
-          label={`Peer approvals (${windowDays}d)`}
+          label={`Peer approvals (${win})`}
           delta={percentDelta(overview.period_approvals, overview.prev_period_approvals)}
           hint={`${formatNumber(overview.total_cases)} ${pluralNoun(overview.total_cases, "case")} (+${overview.period_cases}) · ${formatNumber(overview.total_sites)} ${pluralNoun(overview.total_sites, "site")} (+${overview.period_sites})`}
         />
       </div>
 
-      {/* Daily charts: publishing/intake + bot usage */}
+      {/* Activity charts: publishing/intake + bot usage */}
       <div className="grid gap-6 lg:grid-cols-2">
         <Card as="section" className="min-w-0">
           <header className="flex flex-wrap items-center justify-between gap-2">
-            <SectionEyebrow title={`Daily publishing & intake (${windowDays}d)`} margin="none" />
+            <SectionEyebrow
+              title={`${isHourly ? "Hourly" : "Daily"} publishing & intake (${win})`}
+              margin="none"
+            />
             <SegmentedControl<ActivityScope>
               aria-label="Activity series"
               value={activityScope}
@@ -259,7 +263,10 @@ export function AdminOverviewTab({
 
         <Card as="section" className="min-w-0">
           <header className="flex flex-wrap items-center justify-between gap-2">
-            <SectionEyebrow title={`Daily bot mentions (${windowDays}d)`} margin="none" />
+            <SectionEyebrow
+              title={`${isHourly ? "Hourly" : "Daily"} bot mentions (${win})`}
+              margin="none"
+            />
             <span className="text-xs text-neutral-500 tabular-nums">
               {formatNumber(overview.period_bot_events_created)}{" "}
               {pluralNoun(overview.period_bot_events_created, "draft")} created
@@ -279,7 +286,7 @@ export function AdminOverviewTab({
         <Card as="section" className="min-w-0">
           <div className="space-y-5">
             <div>
-              <SectionEyebrow title={`Events by origin (${windowDays}d)`} as="h3" margin="sm" />
+              <SectionEyebrow title={`Events by origin (${win})`} as="h3" margin="sm" />
               <BreakdownBar
                 segments={originSegments}
                 emptyText="No events created in this window."
@@ -288,7 +295,7 @@ export function AdminOverviewTab({
 
             <div className="border-t border-neutral-800 pt-4">
               <SectionEyebrow
-                title={`Sources by capture device (${windowDays}d)`}
+                title={`Sources by capture device (${win})`}
                 as="h3"
                 margin="sm"
               />
@@ -303,7 +310,7 @@ export function AdminOverviewTab({
         <Card as="section" className="min-w-0">
           <div className="space-y-5">
             <div>
-              <SectionEyebrow title={`Bot outcomes (${windowDays}d)`} as="h3" margin="sm" />
+              <SectionEyebrow title={`Bot outcomes (${win})`} as="h3" margin="sm" />
               <BreakdownBar
                 segments={botOutcomeSegments}
                 emptyText="No bot mentions processed in this window."
@@ -311,7 +318,7 @@ export function AdminOverviewTab({
             </div>
 
             <div className="border-t border-neutral-800 pt-4">
-              <SectionEyebrow title={`Top bot users (${windowDays}d)`} as="h3" margin="sm" />
+              <SectionEyebrow title={`Top bot users (${win})`} as="h3" margin="sm" />
               {overview.top_bot_analysts.length === 0 ? (
                 <p className="text-xs text-neutral-500">No bot activity in this window.</p>
               ) : (
@@ -394,7 +401,7 @@ export function AdminOverviewTab({
         </Card>
 
         <Card as="section" className="min-w-0">
-          <SectionEyebrow title={`Ingestion pipelines (${windowDays}d)`} margin="none" />
+          <SectionEyebrow title={`Ingestion pipelines (${win})`} margin="none" />
           <div className="space-y-2">
             <div className={`${LIST_TILE} flex flex-wrap items-center justify-between gap-2`}>
               <div className="flex items-center gap-2">
