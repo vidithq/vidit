@@ -382,6 +382,7 @@ class AdminAssistRunSummaryRead(BaseModel):
     cost_usd: float | None = None
     duration_s: float | None = None
     published_event_id: uuid.UUID | None = None
+    published_event_status: Literal["draft", "geolocated", "closed"] | None = None
     error_message: str | None = None
     created_at: datetime
 
@@ -459,6 +460,8 @@ class AdminAssistStatsRead(BaseModel):
     period_published_runs: int = 0
     period_spend_usd: float = 0.0
     period_avg_cost_usd: float | None = None
+    period_cost_per_place_usd: float | None = None
+    period_place_avg_cost_usd: float | None = None
     period_avg_duration_s: float | None = None
     period_median_duration_s: float | None = None
     period_p90_duration_s: float | None = None
@@ -467,6 +470,7 @@ class AdminAssistStatsRead(BaseModel):
     prev_period_total_runs: int = 0
     prev_period_spend_usd: float = 0.0
     prev_period_avg_cost_usd: float | None = None
+    prev_period_cost_per_place_usd: float | None = None
     prev_period_median_duration_s: float | None = None
     prev_period_place_rate: float | None = None
     prev_period_failure_rate: float | None = None

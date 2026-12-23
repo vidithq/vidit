@@ -43,7 +43,15 @@ from app.models.assist_run import (
     AssistSourceMediaKind,
     AssistStatus,
 )
-from app.models.event import LAT_MAX, LAT_MIN, LNG_MAX, LNG_MIN, ORIGIN_ASSIST, Event
+from app.models.event import (
+    LAT_MAX,
+    LAT_MIN,
+    LNG_MAX,
+    LNG_MIN,
+    ORIGIN_ASSIST,
+    STATUS_GEOLOCATED,
+    Event,
+)
 from app.models.source import Source
 from app.models.upload import Upload
 from app.models.user import User
@@ -2214,7 +2222,16 @@ def _normalize_error_message(raw: str | None) -> str:
     return collapsed[:160]
 
 
-def _serialize_admin_assist_run(row: AssistRun) -> AdminAssistRunSummaryRead:
+def _serialize_admin_assist_run(
+    row: AssistRun,
+    *,
+    published_event_status: str | None = None,
+) -> AdminAssistRunSummaryRead:
+    status_lit = (
+        published_event_status
+        if published_event_status in ("draft", "geolocated", "closed")
+        else None
+    )
     return AdminAssistRunSummaryRead(
         id=row.id,
         mode=row.mode,
@@ -2225,7 +2242,8 @@ def _serialize_admin_assist_run(row: AssistRun) -> AdminAssistRunSummaryRead:
         author_username=row.user.username if row.user is not None else "unknown",
         cost_usd=round(float(row.cost_usd), 4) if row.cost_usd is not None else None,
         duration_s=row.duration_s,
-        published_event_id=row.published_event_id,
+        published_event_id=row.published_event_id if status_lit is not None else None,
+        published_event_status=status_lit,  # type: ignore[arg-type]
         error_message=row.error_message,
         created_at=row.created_at,
     )
@@ -2273,8 +2291,29 @@ def list_admin_assist_runs(
     return query.order_by(AssistRun.created_at.desc(), AssistRun.id.desc()).limit(limit + 1).all()
 
 
-def serialize_admin_assist_runs(rows: list[AssistRun]) -> list[AdminAssistRunSummaryRead]:
-    return [_serialize_admin_assist_run(row) for row in rows]
+def serialize_admin_assist_runs(
+    db: Session, rows: list[AssistRun]
+) -> list[AdminAssistRunSummaryRead]:
+    event_ids = {row.published_event_id for row in rows if row.published_event_id is not None}
+    event_statuses: dict[uuid.UUID, str] = {}
+    if event_ids:
+        event_statuses = {
+            ev_id: ev_status
+            for ev_id, ev_status in db.query(Event.id, Event.status)
+            .filter(Event.id.in_(event_ids), Event.deleted_at.is_(None))
+            .all()
+        }
+    return [
+        _serialize_admin_assist_run(
+            row,
+            published_event_status=(
+                event_statuses.get(row.published_event_id)
+                if row.published_event_id is not None
+                else None
+            ),
+        )
+        for row in rows
+    ]
 
 
 def admin_assist_stats(db: Session, *, days: int = 30) -> AdminAssistStatsRead:
@@ -2282,8 +2321,18 @@ def admin_assist_stats(db: Session, *, days: int = 30) -> AdminAssistStatsRead:
     now = datetime.now(UTC)
     day_start, _resets_at = utc_day_window(now)
     month_start = _utc_month_start(now)
-    window_start = day_start - timedelta(days=days - 1)
-    prev_window_start = window_start - timedelta(days=days)
+    hourly = days == 1
+    if hourly:
+        current_hour = now.replace(minute=0, second=0, microsecond=0)
+        window_start = current_hour - timedelta(hours=23)
+        prev_window_start = window_start - timedelta(hours=24)
+    else:
+        window_start = day_start - timedelta(days=days - 1)
+        prev_window_start = window_start - timedelta(days=days)
+
+    def _bucket_key(stamp: datetime) -> str:
+        utc_dt = stamp.astimezone(UTC)
+        return utc_dt.strftime("%Y-%m-%dT%H:00:00Z") if hourly else utc_dt.date().isoformat()
 
     active_runs = (
         db.query(func.count(AssistRun.id)).filter(AssistRun.status.in_(_ACTIVE_STATUSES)).scalar()
@@ -2322,6 +2371,11 @@ def admin_assist_stats(db: Session, *, days: int = 30) -> AdminAssistStatsRead:
         .filter(AssistRun.created_at >= month_start)
         .group_by(AssistRun.mode, AssistRun.status, AssistRun.outcome)
         .all()
+    )
+    first_costed_at = (
+        db.query(func.min(AssistRun.created_at))
+        .filter(AssistRun.created_at >= month_start, AssistRun.cost_usd.isnot(None))
+        .scalar()
     )
     month_total = 0
     month_geolocate = 0
@@ -2364,18 +2418,23 @@ def admin_assist_stats(db: Session, *, days: int = 30) -> AdminAssistStatsRead:
             AssistRun.cost_usd,
             AssistRun.duration_s,
             AssistRun.published_event_id,
+            Event.status,
+            Event.deleted_at,
             AssistRun.error_message,
             AssistRun.created_at,
             User.username,
         )
         .outerjoin(User, AssistRun.user_id == User.id)
+        .outerjoin(Event, AssistRun.published_event_id == Event.id)
         .filter(AssistRun.created_at >= prev_window_start)
         .all()
     )
 
     daily_raw: dict[str, dict[str, Any]] = {}
-    for offset in range(days):
-        day_key = (window_start + timedelta(days=offset)).date().isoformat()
+    bucket_count = 24 if hourly else days
+    for offset in range(bucket_count):
+        step = timedelta(hours=offset) if hourly else timedelta(days=offset)
+        day_key = _bucket_key(window_start + step)
         daily_raw[day_key] = {
             "total": 0,
             "place": 0,
@@ -2400,6 +2459,8 @@ def admin_assist_stats(db: Session, *, days: int = 30) -> AdminAssistStatsRead:
     period_published = 0
     period_spend = 0.0
     period_costed = 0
+    period_place_spend = 0.0
+    period_place_costed = 0
     period_durations: list[float] = []
 
     prev_total = 0
@@ -2435,6 +2496,8 @@ def admin_assist_stats(db: Session, *, days: int = 30) -> AdminAssistStatsRead:
         cost_usd,
         duration_s,
         published_event_id,
+        event_status,
+        event_deleted_at,
         error_message,
         created_at,
         username,
@@ -2458,16 +2521,21 @@ def admin_assist_stats(db: Session, *, days: int = 30) -> AdminAssistStatsRead:
                 prev_durations.append(float(duration_s))
             continue
 
+        is_published = (
+            published_event_id is not None
+            and event_status == STATUS_GEOLOCATED
+            and event_deleted_at is None
+        )
         period_total += 1
         if mode == "geolocate":
             period_geolocate += 1
         elif mode == "prove":
             period_prove += 1
-        if published_event_id is not None:
+        if is_published:
             period_published += 1
         source_kind_counts[source_kind] += 1
 
-        day_key = created_at.astimezone(UTC).date().isoformat()
+        day_key = _bucket_key(created_at)
         bucket = daily_raw.get(day_key)
         if bucket is not None:
             bucket["total"] += 1
@@ -2479,7 +2547,7 @@ def admin_assist_stats(db: Session, *, days: int = 30) -> AdminAssistStatsRead:
             astat["geolocate_runs"] += 1
         elif mode == "prove":
             astat["prove_runs"] += 1
-        if published_event_id is not None:
+        if is_published:
             astat["published_runs"] += 1
 
         if status_val == "succeeded":
@@ -2488,6 +2556,9 @@ def admin_assist_stats(db: Session, *, days: int = 30) -> AdminAssistStatsRead:
                 astat["place_runs"] += 1
                 if bucket is not None:
                     bucket["place"] += 1
+                if cost_usd is not None:
+                    period_place_spend += float(cost_usd)
+                    period_place_costed += 1
             elif norm_outcome == "area":
                 period_area += 1
                 if bucket is not None:
@@ -2595,13 +2666,22 @@ def admin_assist_stats(db: Session, *, days: int = 30) -> AdminAssistStatsRead:
         .limit(20)
         .all()
     )
-    recent = serialize_admin_assist_runs(recent_rows)
+    recent = serialize_admin_assist_runs(db, recent_rows)
 
     days_in_month = calendar.monthrange(now.year, now.month)[1]
-    elapsed_days = max((now - month_start).total_seconds() / 86400.0, 1.0)
-    projected_spend = (
-        round(month_spend * (days_in_month / elapsed_days), 2) if month_spend > 0 else 0.0
-    )
+    month_end = month_start + timedelta(days=days_in_month)
+    remaining_days = max((month_end - now).total_seconds() / 86400.0, 0.0)
+    if month_spend > 0:
+        first_day_start = (
+            first_costed_at.astimezone(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
+            if first_costed_at is not None
+            else month_start
+        )
+        active_start = max(month_start, first_day_start)
+        active_days = max((now - active_start).total_seconds() / 86400.0, 1.0)
+        projected_spend = round(month_spend + (month_spend / active_days) * remaining_days, 2)
+    else:
+        projected_spend = 0.0
 
     budget = float(settings.geolocation_assist_monthly_budget_usd)
     return AdminAssistStatsRead(
@@ -2610,7 +2690,7 @@ def admin_assist_stats(db: Session, *, days: int = 30) -> AdminAssistStatsRead:
         daily_geolocate_limit=settings.geolocation_assist_daily_geolocate_limit,
         daily_prove_limit=settings.geolocation_assist_daily_prove_limit,
         monthly_budget_usd=budget,
-        budget_exhausted=budget > 0 and month_spend >= budget,
+        budget_exhausted=_monthly_budget_exhausted(db, now),
         active_runs=int(active_runs),
         today_geolocate_runs=today_geolocate,
         today_prove_runs=today_prove,
@@ -2638,6 +2718,14 @@ def admin_assist_stats(db: Session, *, days: int = 30) -> AdminAssistStatsRead:
         period_published_runs=period_published,
         period_spend_usd=round(period_spend, 4),
         period_avg_cost_usd=round(period_spend / period_costed, 4) if period_costed > 0 else None,
+        period_cost_per_place_usd=(
+            round(period_spend / period_place, 4)
+            if period_place > 0 and period_costed > 0
+            else None
+        ),
+        period_place_avg_cost_usd=(
+            round(period_place_spend / period_place_costed, 4) if period_place_costed > 0 else None
+        ),
         period_avg_duration_s=(
             round(sum(period_durations) / len(period_durations), 1) if period_durations else None
         ),
@@ -2650,6 +2738,9 @@ def admin_assist_stats(db: Session, *, days: int = 30) -> AdminAssistStatsRead:
         prev_period_total_runs=prev_total,
         prev_period_spend_usd=round(prev_spend, 4),
         prev_period_avg_cost_usd=round(prev_spend / prev_costed, 4) if prev_costed > 0 else None,
+        prev_period_cost_per_place_usd=(
+            round(prev_spend / prev_place, 4) if prev_place > 0 and prev_costed > 0 else None
+        ),
         prev_period_median_duration_s=_percentile(prev_durations, 0.5),
         prev_period_place_rate=round(prev_place / prev_finished, 4) if prev_finished > 0 else None,
         prev_period_failure_rate=(

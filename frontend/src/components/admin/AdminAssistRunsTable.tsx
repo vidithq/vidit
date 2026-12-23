@@ -176,9 +176,23 @@ export function AdminAssistRunsTable() {
                       <Pill tone={badge.tone}>{badge.label}</Pill>
                     </td>
                     <td className="py-2 pr-3 text-xs whitespace-nowrap">
-                      {run.published_event_id ? (
+                      {run.published_event_id && run.published_event_status === "geolocated" ? (
                         <Link href={eventHref(run.published_event_id)} className={TEXT_LINK}>
                           Published
+                        </Link>
+                      ) : run.published_event_id && run.published_event_status === "draft" ? (
+                        <Link
+                          href={eventHref(run.published_event_id)}
+                          className="text-neutral-300 hover:text-neutral-100 hover:underline"
+                        >
+                          Draft
+                        </Link>
+                      ) : run.published_event_id && run.published_event_status === "closed" ? (
+                        <Link
+                          href={eventHref(run.published_event_id)}
+                          className="text-neutral-500 hover:text-neutral-300 hover:underline"
+                        >
+                          Closed
                         </Link>
                       ) : (
                         <span className="text-neutral-600">None</span>

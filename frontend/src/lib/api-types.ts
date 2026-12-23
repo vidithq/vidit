@@ -2865,6 +2865,8 @@ export interface components {
             outcome?: ("place" | "area" | "none") | null;
             /** Published Event Id */
             published_event_id?: string | null;
+            /** Published Event Status */
+            published_event_status?: ("draft" | "geolocated" | "closed") | null;
             /**
              * Source Kind
              * @default link
@@ -2947,6 +2949,8 @@ export interface components {
              * @default 0
              */
             period_cancelled_runs: number;
+            /** Period Cost Per Place Usd */
+            period_cost_per_place_usd?: number | null;
             /**
              * Period Failed Runs
              * @default 0
@@ -2968,6 +2972,8 @@ export interface components {
             period_none_runs: number;
             /** Period P90 Duration S */
             period_p90_duration_s?: number | null;
+            /** Period Place Avg Cost Usd */
+            period_place_avg_cost_usd?: number | null;
             /** Period Place Rate */
             period_place_rate?: number | null;
             /**
@@ -2997,6 +3003,8 @@ export interface components {
             period_total_runs: number;
             /** Prev Period Avg Cost Usd */
             prev_period_avg_cost_usd?: number | null;
+            /** Prev Period Cost Per Place Usd */
+            prev_period_cost_per_place_usd?: number | null;
             /** Prev Period Failure Rate */
             prev_period_failure_rate?: number | null;
             /** Prev Period Median Duration S */

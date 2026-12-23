@@ -7,6 +7,24 @@ import { LIST_TILE } from "@/components/ui/form-styles";
 import { ACCENT_RAMP, CHART_NEUTRAL, TAPPABLE_HOVER } from "@/components/ui/styles";
 import { formatDate } from "@/lib/format";
 
+function isHourlyBucket(raw: string | undefined): boolean {
+  return Boolean(raw && raw.includes("T"));
+}
+
+function formatBucketAxis(raw: string): string {
+  if (!raw.includes("T")) return formatDate(raw);
+  const d = new Date(raw);
+  if (isNaN(d.getTime())) return raw;
+  return `${String(d.getUTCHours()).padStart(2, "0")}:00 UTC`;
+}
+
+function formatBucketDetail(raw: string): string {
+  if (!raw.includes("T")) return formatDate(raw);
+  const d = new Date(raw);
+  if (isNaN(d.getTime())) return raw;
+  return `${formatDate(raw)}, ${String(d.getUTCHours()).padStart(2, "0")}:00 UTC`;
+}
+
 export type TrendSentiment = "good" | "bad" | "neutral";
 
 export interface KpiDelta {
@@ -203,17 +221,20 @@ export function StackedBarChart({
     return <p className="text-xs text-neutral-500 py-4">{emptyText}</p>;
   }
 
+  const hourly = isHourlyBucket(data[0]?.date);
   const midTick = Math.max(1, Math.round(maxTotal / 2));
   const active = activeIndex !== null ? data[activeIndex] : null;
   const activeTotal = activeIndex !== null ? totals[activeIndex] : 0;
-  const firstDate = formatDate(data[0].date);
-  const midDate = formatDate(data[Math.floor(data.length / 2)].date);
-  const lastDate = formatDate(data[data.length - 1].date);
+  const firstDate = formatBucketAxis(data[0].date);
+  const midDate = formatBucketAxis(data[Math.floor(data.length / 2)].date);
+  const lastDate = formatBucketAxis(data[data.length - 1].date);
 
   return (
     <div className="space-y-2">
       <div className="flex items-center justify-between text-[11px] text-neutral-500 tabular-nums">
-        <span>Peak: {maxTotal}/day</span>
+        <span>
+          Peak: {maxTotal}/{hourly ? "hr" : "day"}
+        </span>
         <span>
           Total: {sumAll} {unitLabel}
         </span>
@@ -255,7 +276,7 @@ export function StackedBarChart({
                   onMouseEnter={() => setActiveIndex(idx)}
                   onFocus={() => setActiveIndex(idx)}
                   onClick={() => setActiveIndex(idx)}
-                  aria-label={`${formatDate(point.date)}: ${total} ${unitLabel}`}
+                  aria-label={`${formatBucketDetail(point.date)}: ${total} ${unitLabel}`}
                   className={`group relative flex h-full flex-1 flex-col justify-end rounded-t-[2px] transition-colors ${
                     isActive ? "bg-neutral-800/70" : "hover:bg-neutral-800/35"
                   }`}
@@ -297,7 +318,7 @@ export function StackedBarChart({
         <span aria-live="polite" className="tabular-nums">
           {active ? (
             <>
-              <span className="text-neutral-200 font-medium">{formatDate(active.date)}</span>
+              <span className="text-neutral-200 font-medium">{formatBucketDetail(active.date)}</span>
               {" · "}
               {activeTotal} {unitLabel}
               {series
@@ -306,7 +327,9 @@ export function StackedBarChart({
                 .join("")}
             </>
           ) : (
-            <span className="text-neutral-500">Hover or tap a day for details</span>
+            <span className="text-neutral-500">
+              Hover or tap {hourly ? "an hour" : "a day"} for details
+            </span>
           )}
         </span>
       </div>
@@ -411,10 +434,11 @@ export function TrendLineChart({
       ? `${xFor(validPoints[0].idx).toFixed(1)},${(height - padY).toFixed(1)} ${polylinePoints} ${xFor(validPoints[validPoints.length - 1].idx).toFixed(1)},${(height - padY).toFixed(1)}`
       : "";
 
+  const hourly = isHourlyBucket(data[0]?.date);
   const active = activeIndex !== null ? data[activeIndex] : null;
-  const firstDate = formatDate(data[0].date);
-  const midDate = formatDate(data[Math.floor(data.length / 2)].date);
-  const lastDate = formatDate(data[data.length - 1].date);
+  const firstDate = formatBucketAxis(data[0].date);
+  const midDate = formatBucketAxis(data[Math.floor(data.length / 2)].date);
+  const lastDate = formatBucketAxis(data[data.length - 1].date);
 
   return (
     <div className="space-y-2">
@@ -546,6 +570,18 @@ export function TrendLineChart({
               )}
             </svg>
 
+            {/* Single observed point marker when there is no polyline yet */}
+            {validPoints.length === 1 && activeIndex !== validPoints[0].idx && (
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute size-2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-orange-400"
+                style={{
+                  left: `${(xFor(validPoints[0].idx) / width) * 100}%`,
+                  top: `${(yFor(validPoints[0].value) / height) * 100}%`,
+                }}
+              />
+            )}
+
             {/* Non-stretched active point marker */}
             {activeIndex !== null && active && active.value !== null && (
               <span
@@ -567,7 +603,7 @@ export function TrendLineChart({
                   onMouseEnter={() => setActiveIndex(idx)}
                   onFocus={() => setActiveIndex(idx)}
                   onClick={() => setActiveIndex(idx)}
-                  aria-label={`${formatDate(d.date)}: ${d.value !== null ? formatValue(d.value) : "no data"}`}
+                  aria-label={`${formatBucketDetail(d.date)}: ${d.value !== null ? formatValue(d.value) : "no data"}`}
                   className="flex-1 h-full cursor-pointer bg-transparent"
                 />
               ))}
@@ -585,7 +621,7 @@ export function TrendLineChart({
       <div className="text-xs text-neutral-400 min-h-[1.25rem] tabular-nums" aria-live="polite">
         {active ? (
           <>
-            <span className="text-neutral-200 font-medium">{formatDate(active.date)}</span>
+            <span className="text-neutral-200 font-medium">{formatBucketDetail(active.date)}</span>
             {active.value !== null && ` · ${lineLabel}: ${formatValue(active.value)}`}
             {formatBarValue && active.barValue !== undefined && barLabel && (
               <>
@@ -596,7 +632,9 @@ export function TrendLineChart({
             {active.value === null && (!active.barValue || active.barValue === 0) && " · No runs"}
           </>
         ) : (
-          <span className="text-neutral-500">Hover or tap a day for details</span>
+          <span className="text-neutral-500">
+            Hover or tap {hourly ? "an hour" : "a day"} for details
+          </span>
         )}
       </div>
     </div>

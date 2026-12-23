@@ -41,6 +41,8 @@ const SAMPLE_STATS: AssistStats = {
   period_published_runs: 4,
   period_spend_usd: 11.4,
   period_avg_cost_usd: 0.95,
+  period_cost_per_place_usd: 1.9,
+  period_place_avg_cost_usd: 0.85,
   period_avg_duration_s: 64.0,
   period_median_duration_s: 58.0,
   period_p90_duration_s: 112.0,
@@ -49,6 +51,7 @@ const SAMPLE_STATS: AssistStats = {
   prev_period_total_runs: 10,
   prev_period_spend_usd: 12.0,
   prev_period_avg_cost_usd: 1.2,
+  prev_period_cost_per_place_usd: 2.4,
   prev_period_median_duration_s: 72.0,
   prev_period_place_rate: 0.4,
   prev_period_failure_rate: 0.2,
@@ -119,8 +122,24 @@ beforeEach(() => {
         cost_usd: 1.14,
         duration_s: 59,
         published_event_id: "evt-1",
+        published_event_status: "geolocated",
         error_message: null,
         created_at: "2026-12-17T09:00:00Z",
+      },
+      {
+        id: "run-2",
+        mode: "geolocate",
+        status: "succeeded",
+        outcome: "place",
+        source_kind: "link",
+        title: "Avdiivka depot",
+        author_username: "analyst",
+        cost_usd: 0.85,
+        duration_s: 45,
+        published_event_id: "evt-2",
+        published_event_status: "draft",
+        error_message: null,
+        created_at: "2026-12-17T08:00:00Z",
       },
     ],
     nextCursor: null,
@@ -135,7 +154,9 @@ describe("<AdminAssistTab>", () => {
     expect(screen.getAllByText("$11.40").length).toBeGreaterThanOrEqual(2);
     expect(screen.getByText("Projected month-end: $42.50")).toBeInTheDocument();
     expect(screen.getAllByText("$0.95").length).toBeGreaterThanOrEqual(1);
-    expect(screen.getByText("-21% vs prev")).toBeInTheDocument();
+    expect(screen.getByText("$1.90")).toBeInTheDocument();
+    expect(screen.getByText("Place run avg: $0.85")).toBeInTheDocument();
+    expect(screen.getAllByText("-21% vs prev").length).toBeGreaterThanOrEqual(2);
     expect(screen.getAllByText("58s").length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText("-19% vs prev")).toBeInTheDocument();
     expect(screen.getByText("50%")).toBeInTheDocument();
@@ -151,5 +172,51 @@ describe("<AdminAssistTab>", () => {
       "href",
       "/events/evt-1",
     );
+    expect(screen.getByRole("link", { name: "Draft" })).toHaveAttribute("href", "/events/evt-2");
+  });
+
+  it("hides period deltas on tiny baselines and formats 24h hourly buckets", () => {
+    render(
+      <AdminAssistTab
+        stats={{
+          ...SAMPLE_STATS,
+          window_days: 1,
+          prev_period_total_runs: 1,
+          daily_series: [
+            {
+              date: "2026-12-17T08:00:00Z",
+              total_runs: 2,
+              place_runs: 1,
+              area_runs: 1,
+              none_runs: 0,
+              failed_runs: 0,
+              cancelled_runs: 0,
+              spend_usd: 1.8,
+              avg_cost_usd: 0.9,
+              avg_duration_s: 55.0,
+            },
+            {
+              date: "2026-12-17T09:00:00Z",
+              total_runs: 1,
+              place_runs: 1,
+              area_runs: 0,
+              none_runs: 0,
+              failed_runs: 0,
+              cancelled_runs: 0,
+              spend_usd: 0.9,
+              avg_cost_usd: 0.9,
+              avg_duration_s: 50.0,
+            },
+          ],
+        }}
+        error={null}
+        windowDays={1}
+      />,
+    );
+
+    expect(screen.getByText("Spend (24h)")).toBeInTheDocument();
+    expect(screen.getByText("Avg cost / located (24h)")).toBeInTheDocument();
+    expect(screen.getByText("Peak: 2/hr")).toBeInTheDocument();
+    expect(screen.queryByText(/vs prev/)).not.toBeInTheDocument();
   });
 });
