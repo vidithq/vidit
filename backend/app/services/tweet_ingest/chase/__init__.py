@@ -20,7 +20,7 @@ from ..records import (
     TweetRecord,
     expand_shortlinks,
 )
-from ..resolve import sole_candidate, source_candidates
+from ..resolve import link_identity, sole_candidate, source_candidates, thread_candidates
 from ..retry import is_transient, retrying
 from ..urls import is_importable_link, x_status_id
 from ..x_post import fetch_post, source_post
@@ -198,57 +198,148 @@ def _declares(record: TweetRecord, target: str) -> bool:
     )
 
 
+def _is_own_chased_post(chased: SourcePost, *, own_handle: str, own_did: str | None) -> bool:
+    """Whether ``chased`` belongs to the thread's own author (cross-reference, not footage)."""
+    return (chased.author or "").lower() == own_handle or (
+        own_did is not None and chased.author_did == own_did
+    )
+
+
+def _attach_linked(
+    records: list[TweetRecord], target: str, chased: SourcePost
+) -> list[TweetRecord]:
+    """Append ``chased`` to the first record declaring ``target``."""
+    attached = False
+    out: list[TweetRecord] = []
+    for record in records:
+        if not attached and _declares(record, target):
+            out.append(dataclasses.replace(record, linked=[*record.linked, chased]))
+            attached = True
+        else:
+            out.append(record)
+    return out
+
+
+def _chase_extra_candidates(
+    records: list[TweetRecord],
+    *,
+    attempted: set[str],
+    x_reads_spent: int,
+    has_quotes: bool,
+    own_handle: str,
+    own_did: str | None,
+    client: httpx.Client | None,
+) -> list[TweetRecord]:
+    """Chase remaining importable candidates onto ``TweetRecord.linked``.
+
+    Off-X links (Bluesky, Telegram, TikTok, Facebook) are free and chased up to the
+    secondary-source cap. X status links are billed: at most one X status candidate is
+    chased when the thread has no quotes, no prior X read, and only one unchased X link.
+    """
+    from app.models.source import MAX_SOURCES_PER_EVENT
+
+    remaining = [url for url in thread_candidates(records) if link_identity(url) not in attempted][
+        : MAX_SOURCES_PER_EVENT - 1
+    ]
+    importable = [url for url in remaining if is_importable_link(url)]
+    if not importable:
+        return records
+    x_candidates = [url for url in importable if x_status_id(url) is not None]
+    allow_x = not has_quotes and x_reads_spent == 0 and len(x_candidates) == 1
+    current = records
+    for url in importable:
+        if x_status_id(url) is not None and not allow_x:
+            continue
+        chased = chase_post(url, client=client).post
+        if chased is None or _is_own_chased_post(chased, own_handle=own_handle, own_did=own_did):
+            continue
+        current = _attach_linked(current, url, chased)
+    return current
+
+
 def chase_thread(
     records: list[TweetRecord], *, client: httpx.Client | None = None
 ) -> list[TweetRecord]:
-    """``records`` with the thread's one chase target resolved onto it.
+    """``records`` with its chase targets resolved onto it.
 
-    The target is the one quoted post the records name without carrying it (a read holds
-    only its id), else the thread's sole source candidate. Two distinct quotes are ambiguous
-    and none is chased. A failed chase leaves the records as they were, bar
-    ``TweetRecord.chase_outcome`` on the declaring one. A chased X post is read one hop
-    further (:func:`_with_upstream`).
+    The primary target is the one quoted post the records name without carrying it (a read
+    holds only its id), else the thread's sole source candidate. A failed primary chase leaves
+    ``TweetRecord.chase_outcome`` on the declaring record. A chased primary X post is read one
+    hop further (:func:`_with_upstream`).
+
+    Any remaining importable candidates (off-X links, plus a single X status link when no
+    quote or prior X read spent the thread's one billed X read) are chased onto
+    ``TweetRecord.linked`` so secondary and multi-source links carry their post dates and
+    footage too.
     """
-    if any(record.quoted is not None for record in records):
-        return records
+    own_handle = records[0].handle.lower() if records else ""
+    own_did = records[0].author_did if records else None
     quoted_ids = {
         record.quoted_status_id for record in records if record.quoted_status_id is not None
     }
-    if len(quoted_ids) > 1:
-        return records
-    quoted_id = next(iter(quoted_ids), None)
-    target = quoted_id if quoted_id is not None else sole_candidate(records)
-    if target is None:
-        return records
-    result = chase_post(target, client=client)
-    chased = result.post
-    if chased is None:
-        return [
-            dataclasses.replace(record, chase_outcome=result.outcome)
-            if _declares(record, target)
-            else record
-            for record in records
-        ]
-    own_handle = records[0].handle.lower() if records else ""
-    own_did = records[0].author_did if records else None
-    if quoted_id is None and (
-        (chased.author or "").lower() == own_handle
-        or (own_did is not None and chased.author_did == own_did)
-    ):
-        # An own-post link that slipped the URL-level exclusion (the handle-less
-        # ``i/web/status`` form or a renamed Bluesky handle) is a cross-reference.
-        # A quote is exempt: quoting one's own post declares it as the source.
-        return records
-    chased = _with_upstream(chased, client=client)
-    # A status goes in the quote slot (no record carries a quote here), any other post in
-    # the linked slot.
-    return [
-        (
-            dataclasses.replace(record, quoted=chased)
-            if chased.status_id is not None
-            else dataclasses.replace(record, linked=chased)
-        )
-        if _declares(record, target)
-        else record
-        for record in records
-    ]
+    has_inline_quote = any(record.quoted is not None for record in records)
+    has_quotes = has_inline_quote or bool(quoted_ids)
+    attempted: set[str] = set()
+    x_reads_spent = 0
+
+    for record in records:
+        if record.quoted is not None:
+            attempted.add(link_identity(record.quoted.url))
+            if record.quoted.upstream is not None:
+                attempted.add(link_identity(record.quoted.upstream.url))
+
+    current = records
+    if not has_inline_quote and len(quoted_ids) <= 1:
+        quoted_id = next(iter(quoted_ids), None)
+        target = quoted_id if quoted_id is not None else sole_candidate(records)
+        if target is not None:
+            if quoted_id is not None:
+                attempted.add(f"x:{quoted_id}")
+                x_reads_spent = 1
+            else:
+                attempted.add(link_identity(target))
+                if x_status_id(target) is not None:
+                    x_reads_spent = 1
+            result = chase_post(target, client=client)
+            chased = result.post
+            if chased is None:
+                current = [
+                    dataclasses.replace(record, chase_outcome=result.outcome)
+                    if _declares(record, target)
+                    else record
+                    for record in current
+                ]
+            elif quoted_id is None and _is_own_chased_post(
+                chased, own_handle=own_handle, own_did=own_did
+            ):
+                # An own-post link that slipped the URL-level exclusion (the handle-less
+                # ``i/web/status`` form or a renamed Bluesky handle) is a cross-reference.
+                # A quote is exempt: quoting one's own post declares it as the source.
+                return current
+            else:
+                chased = _with_upstream(chased, client=client)
+                attempted.add(link_identity(chased.url))
+                if chased.upstream is not None:
+                    attempted.add(link_identity(chased.upstream.url))
+                # A status goes in the quote slot (no record carries a quote here), any other
+                # post in the linked list.
+                current = [
+                    (
+                        dataclasses.replace(record, quoted=chased)
+                        if chased.status_id is not None
+                        else dataclasses.replace(record, linked=[*record.linked, chased])
+                    )
+                    if _declares(record, target)
+                    else record
+                    for record in current
+                ]
+
+    return _chase_extra_candidates(
+        current,
+        attempted=attempted,
+        x_reads_spent=x_reads_spent,
+        has_quotes=has_quotes,
+        own_handle=own_handle,
+        own_did=own_did,
+        client=client,
+    )

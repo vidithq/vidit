@@ -93,7 +93,7 @@ def _telegram_record(
         created_at="2026-03-04T13:20:00+00:00",
         media=[ParsedMedia("image", "https://pbs.twimg.com/media/op.jpg", "op")],
         external_sources=[SourceLink(TELEGRAM_POST_URL), *(extra_links or [])],
-        linked=telegram,
+        linked=[telegram] if telegram is not None else [],
     )
 
 
@@ -238,8 +238,12 @@ def test_the_second_hop_reads_nothing_else(
 
 
 def test_two_candidate_links_leave_the_source_empty() -> None:
-    """Two candidate links make the source ambiguous: even chased Telegram footage is dropped and the source stays empty for review."""
-    footage = SourcePost(url=TELEGRAM_POST_URL, posted_at="2026-03-04T09:00:00+00:00", media=[])
+    """Two candidate links make the source ambiguous: the primary slot stays empty while chased links keep their date and media on secondary sources."""
+    footage = SourcePost(
+        url=TELEGRAM_POST_URL,
+        posted_at="2026-03-04T09:00:00+00:00",
+        media=[_TELEGRAM_VIDEO],
+    )
     record = _telegram_record(
         footage,
         extra_links=[SourceLink("https://www.youtube.com/watch?v=FAKEVIDEO01")],
@@ -248,11 +252,17 @@ def test_two_candidate_links_leave_the_source_empty() -> None:
     assert detection.source_url is None
     assert detection.source_posted_at is None
     assert detection.source_media == []
-    # Both candidates land as mirrors so the owner can promote one at review.
+    # Both candidates land as secondary sources; the chased Telegram post keeps its date and media.
     assert [extra.url for extra in detection.secondary_sources] == [
         TELEGRAM_POST_URL,
         "https://www.youtube.com/watch?v=FAKEVIDEO01",
     ]
+    assert detection.secondary_sources[0].posted_at == datetime.fromisoformat(
+        "2026-03-04T09:00:00+00:00"
+    )
+    assert detection.secondary_sources[0].media == [_TELEGRAM_VIDEO]
+    assert detection.secondary_sources[1].posted_at is None
+    assert detection.secondary_sources[1].media == []
 
 
 def test_second_link_becomes_a_secondary_source() -> None:
