@@ -84,6 +84,11 @@ test.describe("assist", () => {
     await expect(page.getByRole("button", { name: /Shot 1, 0:00 -> 0:04/ })).toBeVisible();
     await expect(page.getByRole("button", { name: /Shot 2, 0:04 -> 0:08/ })).toBeVisible();
     await expect(page.getByRole("button", { name: /Shot 3, 0:08 -> 0:12/ })).toBeVisible();
+    // Dismiss the one-time contextual video shots walkthrough before interacting with the strip.
+    const shotsTour = page.getByRole("region", { name: "Video shots walkthrough" });
+    await expect(shotsTour).toBeVisible();
+    await shotsTour.getByRole("button", { name: "Skip tour" }).click();
+    await expect(shotsTour).toBeHidden();
     await expect(page.getByRole("heading", { name: /Select shots/ })).toBeVisible();
     await expect(page.getByText("0/3")).toBeVisible();
     const start = page.getByRole("button", { name: "Start geolocation" });

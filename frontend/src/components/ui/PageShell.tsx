@@ -200,6 +200,7 @@ export function PageShell({
                       href={guideHref}
                       label={guideLabel ?? "Read the guide"}
                       icon={<BookOpen size={15} />}
+                      className="-my-1 shrink-0"
                     />
                   </div>
                 ) : (
@@ -213,6 +214,7 @@ export function PageShell({
                   href={guideHref}
                   label={guideLabel ?? "Read the guide"}
                   icon={<BookOpen size={15} />}
+                  className="-my-1 shrink-0"
                 />
               </div>
             ) : (
