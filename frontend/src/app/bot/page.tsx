@@ -45,7 +45,7 @@ const ASSIST_GLYPH = <Crosshair size={13} strokeWidth={1.8} />;
 
 export default function BotGuidePage() {
   return (
-    <PageShell title={TITLE} back backFallback="/guide">
+    <PageShell title={TITLE} back backFallback="/about">
       <Card as="section">
         <p className={BODY}>
           @ViditBot is the Vidit account you tag on X. It imports a geolocation

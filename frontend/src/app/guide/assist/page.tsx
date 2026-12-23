@@ -11,7 +11,7 @@ import { TEXT_LINK } from "@/components/ui/styles";
 import { staticPageMetadata } from "../../_og/metadata";
 import { Shot } from "../../_shots/Shot";
 
-// Public guide for the `/assist` web workspace (see `PUBLIC_PREFIXES` in `proxy.ts`).
+// Signed-in guide for the `/assist` web workspace (gated by `proxy.ts` and `guide/layout.tsx`).
 
 const TITLE = "Run Assist on footage";
 const DESCRIPTION =

@@ -18,8 +18,8 @@ import { STEP_NUMBER } from "@/components/ui/NumberedSteps";
 import { SectionEyebrow } from "@/components/ui/SectionEyebrow";
 import { staticPageMetadata } from "../_og/metadata";
 
-// Public Guides hub (see `PUBLIC_PREFIXES` in `proxy.ts`), linked from the rail, the landing
-// page, the registration email and the post-registration screen.
+// Signed-in Guides hub (gated by `proxy.ts` and `guide/layout.tsx`), linked from the rail, the
+// registration email and the post-registration screen.
 
 const TITLE = "Guides";
 const DESCRIPTION =

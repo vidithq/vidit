@@ -173,9 +173,6 @@ export default function LandingPage() {
               <Link href="/methodology" className={TEXT_LINK}>
                 Methodology
               </Link>
-              <Link href="/guide" className={TEXT_LINK}>
-                Guides
-              </Link>
               <OutboundLink href={GITHUB_URL} className={TEXT_LINK}>
                 GitHub
               </OutboundLink>

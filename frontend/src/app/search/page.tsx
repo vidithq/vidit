@@ -21,6 +21,7 @@ import {
   searchTypes,
 } from "@/lib/search";
 import { GO_TO_ZOOM, formatCoordinates, parsePastedCoordinates } from "@/lib/coordinates";
+import { useAuth } from "@/contexts/AuthContext";
 import { useMapState } from "@/contexts/MapStateContext";
 import { LinkRow } from "@/components/ui/LinkRow";
 import { Item } from "@/components/ui/Item";
@@ -248,6 +249,7 @@ function SearchPageBody() {
       });
   }, [committed, searchKey]);
 
+  const { user } = useAuth();
   const { setViewState, setSelectedId } = useMapState();
   const point = parsePastedCoordinates(queryInput);
   // The bulk add serves the list of events alone, where Select all reads as every match.
@@ -309,7 +311,7 @@ function SearchPageBody() {
   return (
     <PageShell
       title="Search"
-      guideHref="/guide/tour#map-and-search"
+      guideHref={user ? "/guide/tour#map-and-search" : undefined}
       guideLabel="Search guide"
       titleField={
         <Input

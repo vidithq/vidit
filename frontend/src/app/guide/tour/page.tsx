@@ -28,8 +28,8 @@ import type { EventStatus } from "@/types";
 import { staticPageMetadata } from "../../_og/metadata";
 import { Shot } from "../../_shots/Shot";
 
-// Public product tour (see `PUBLIC_PREFIXES` in `proxy.ts`). Section ids are contract: other
-// guides link to `#statuses` and `#layout`.
+// Signed-in product tour (gated by `proxy.ts` and `guide/layout.tsx`). Section ids are contract:
+// other guides link to `#statuses`, `#map-and-search`, and `#layout`.
 
 const TITLE = "Find your way around Vidit";
 const DESCRIPTION =

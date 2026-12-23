@@ -76,8 +76,8 @@ interface NavItem {
 }
 
 // Order: Map, Submit, Assist (when enabled), Feed, Search, Guides, About last. Home has no slot
-// (the logo links it). Submit, Assist and Feed carry `auth: true` and hide signed-out. Profile,
-// Notifications, Settings, Sign-in and Sign-out are the identity block at the bottom.
+// (the logo links it). Submit, Assist, Feed and Guides carry `auth: true` and hide signed-out.
+// Profile, Notifications, Settings, Sign-in and Sign-out are the identity block at the bottom.
 const NAV_ITEMS: ReadonlyArray<NavItem> = [
   {
     href: "/map",
@@ -101,6 +101,7 @@ const NAV_ITEMS: ReadonlyArray<NavItem> = [
     href: "/guide",
     icon: BookOpen,
     label: "Guides",
+    auth: true,
     activeFor: (p) =>
       p === "/guide" ||
       p.startsWith("/guide/") ||

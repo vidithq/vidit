@@ -4,12 +4,14 @@ import {
   ShieldCheck,
   Users,
   AtSign,
+  Bot,
+  Crosshair,
+  Import,
   MessageCircle,
   Mail,
   Lock,
   Coins,
   BookOpen,
-  Compass,
   FileLock,
   Scale,
   ScrollText,
@@ -75,13 +77,26 @@ const CONTACT = [
   },
 ];
 
-// The Guides entry in the rail owns the full hub; About keeps one pointer to it.
+// Public reference guides reachable without a session; signed-in analysts open the full `/guide`
+// hub from the sidebar rail.
 const GUIDES = [
   {
-    icon: Compass,
-    label: "Guides hub",
-    value: "Getting started, methodology, import, Assist, and records",
-    href: "/guide",
+    icon: Crosshair,
+    label: "Methodology",
+    value: "Building a proof",
+    href: "/methodology",
+  },
+  {
+    icon: Import,
+    label: "Import guide",
+    value: "Import your work from X, Bluesky, or OSA",
+    href: "/import",
+  },
+  {
+    icon: Bot,
+    label: "Bot guide",
+    value: "Use @ViditBot on X",
+    href: "/bot",
   },
 ];
 

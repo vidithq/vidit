@@ -24,6 +24,7 @@ import { inWindow, showScope, splitShow, type FilterState } from "@/lib/filters"
 import { ErrorNotice } from "@/components/ui/ErrorNotice";
 import { WalkthroughCard, type WalkthroughStep } from "@/components/ui/Walkthrough";
 import { SitePanel, SitePreview } from "@/components/map/SitePanel";
+import { useAuth } from "@/contexts/AuthContext";
 import { useMapState } from "@/contexts/MapStateContext";
 import { useDebouncedEffect } from "@/hooks/useDebouncedEffect";
 import { useWalkthrough } from "@/hooks/useWalkthrough";
@@ -72,18 +73,19 @@ const MAP_TOUR_TARGETS = MAP_TOUR_STEPS.map((s) => s.target);
 function MapWalkthroughOverlay() {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const { user } = useAuth();
   const tourRequested = searchParams.get("tour") === "1";
 
   const tour = useWalkthrough({
     tourId: "map",
-    userId: null,
+    userId: user?.id ?? null,
     targets: MAP_TOUR_TARGETS,
     autoOpen: false,
-    requested: tourRequested,
+    requested: tourRequested && !!user,
     onClearRequest: () => router.replace("/map", { scroll: false }),
   });
 
-  if (tour.activeStep === null) return null;
+  if (!user || tour.activeStep === null) return null;
 
   return (
     <div className="pointer-events-auto absolute bottom-6 right-4 z-1000 w-[min(25rem,calc(100vw-2rem))] sm:right-6">

@@ -13,8 +13,8 @@ import { NEW_SITE_HREF } from "@/lib/sites";
 import { staticPageMetadata } from "../../_og/metadata";
 import { Shot } from "../../_shots/Shot";
 
-// Public guide explaining how Sources, Events, Sites, and Cases work together (`PUBLIC_PREFIXES`
-// in `proxy.ts`). Section ids (`#sources`, `#sites`, `#cases`) are stable anchors linked from
+// Signed-in guide explaining how Sources, Events, Sites, and Cases work together (`proxy.ts` and
+// `guide/layout.tsx`). Section ids (`#sources`, `#sites`, `#cases`) are stable anchors linked from
 // forms and other guides.
 
 const TITLE = "Sources, Sites, and Cases";

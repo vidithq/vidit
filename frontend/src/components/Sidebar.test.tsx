@@ -255,17 +255,18 @@ describe("Sidebar signed-out rail", () => {
   it("hides the entries that need a session and keeps the public ones", () => {
     render(<Sidebar />);
 
-    for (const name of ["Submit", "Feed"]) {
+    for (const name of ["Submit", "Feed", "Guides"]) {
       expect(screen.queryByRole("link", { name })).toBeNull();
     }
-    for (const name of ["Map", "Search", "Guides", "About", "Sign in"]) {
+    for (const name of ["Map", "Search", "About", "Sign in"]) {
       expect(screen.getByRole("link", { name })).toBeInTheDocument();
     }
   });
 
   it.each(["/guide", "/guide/submit", "/methodology", "/import", "/bot"])(
-    "highlights Guides and leaves About inactive on %s",
+    "highlights Guides once signed in and leaves About inactive on %s",
     (pathname) => {
+      authState.user = userRow({ username: "analyst" });
       navState.pathname = pathname;
       render(<Sidebar />);
 

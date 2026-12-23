@@ -20,7 +20,7 @@ import { submitHref } from "@/lib/routes";
 import { staticPageMetadata } from "../../_og/metadata";
 import { Shot } from "../../_shots/Shot";
 
-// Public step-by-step walkthrough for manual geolocation submission (`PUBLIC_PREFIXES` in `proxy.ts`).
+// Signed-in step-by-step walkthrough for manual geolocation submission (`proxy.ts` and `guide/layout.tsx`).
 
 const TITLE = "Publish your first geolocation";
 const DESCRIPTION =

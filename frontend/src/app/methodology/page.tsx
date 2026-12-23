@@ -52,7 +52,7 @@ const PROOF_STEPS: NumberedStep[] = [
 
 export default function MethodologyPage() {
   return (
-    <PageShell title={TITLE} back backFallback="/guide">
+    <PageShell title={TITLE} back backFallback="/about">
       <Card as="section">
         <p className="text-sm text-neutral-300 leading-relaxed">
           A proof is a visual argument: the source frame next to satellite
