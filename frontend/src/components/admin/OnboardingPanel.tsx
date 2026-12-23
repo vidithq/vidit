@@ -454,6 +454,7 @@ export function OnboardingPanel() {
             bluesky_handle: managed.bluesky_handle,
             bluesky_did: managed.bluesky_did,
             is_invite_minting_enabled: managed.is_invite_minting_enabled,
+            assist_quota: managed.assist_quota,
             sponsor: managedCode?.sponsor ?? null,
             deleted_at: managed.deleted_at,
           }}

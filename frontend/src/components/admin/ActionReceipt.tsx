@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 
 import type {
+  AdminAssistQuotaResetResponse,
   AdminPurgeDraftsResponse,
   AdminUserDeleteResponse,
   AdminUserRestoreResponse,
@@ -42,7 +43,8 @@ export function ActionReceipt({
 export type UserOutcome =
   | { kind: "delete"; data: AdminUserDeleteResponse }
   | { kind: "restore"; data: AdminUserRestoreResponse }
-  | { kind: "purge"; data: AdminPurgeDraftsResponse };
+  | { kind: "purge"; data: AdminPurgeDraftsResponse }
+  | { kind: "reset_assist_quota"; data: AdminAssistQuotaResetResponse };
 
 function outcomeSummary(outcome: UserOutcome): { action: string; danger: boolean; text: string } {
   switch (outcome.kind) {
@@ -85,6 +87,20 @@ function outcomeSummary(outcome: UserOutcome): { action: string; danger: boolean
           "storage object",
         )}. Account untouched.`,
       };
+    case "reset_assist_quota": {
+      const { geolocate_cleared: geo, prove_cleared: prove } = outcome.data;
+      return {
+        action: "Assist reset",
+        danger: false,
+        text:
+          geo === 0 && prove === 0
+            ? "Reset today's Assist quotas (no runs were counted today)."
+            : `Cleared ${countLabel(geo, "geolocate run")} and ${countLabel(
+                prove,
+                "prove run",
+              )} from today's Assist quota.`,
+      };
+    }
   }
 }
 

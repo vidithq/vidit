@@ -113,6 +113,19 @@ export function purgeDraftEvents(
   );
 }
 
+export type AdminAssistQuotaResetResponse =
+  components["schemas"]["AdminAssistQuotaResetResponse"];
+
+/** Reset an analyst's daily geolocation assist quotas for the current UTC day. */
+export function resetUserAssistQuota(
+  id: string
+): Promise<AdminAssistQuotaResetResponse> {
+  return apiFetch<AdminAssistQuotaResetResponse>(
+    `/admin/users/${id}/assist-quota/reset`,
+    { method: "POST" }
+  );
+}
+
 /** One page of the report queue: open first, newest first. Offset-paged since the
  *  open/resolved flag isn't a keyset column. */
 export type ContentReportList = components["schemas"]["ContentReportList"];

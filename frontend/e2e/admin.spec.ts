@@ -236,4 +236,68 @@ test.describe("admin", () => {
     await dialog.getByRole("button", { name: "Cancel" }).click();
     await expect(dialog).toBeHidden();
   });
+
+  test("resets an analyst's daily Assist limits from the Analysts tab", async ({
+    context,
+    page,
+  }) => {
+    await grantSession(context);
+    await mockApi(page);
+    await answerWith(page, "/auth/me", SIGNED_IN_ADMIN);
+    await answerWith(page, "/admin/overview", OVERVIEW);
+    await answerWith(page, "/admin/assist-stats", ASSIST_STATS);
+    await answerWith(page, "/admin/invite-codes", []);
+    await answerWith(page, "/admin/users", [
+      {
+        id: "u1",
+        username: "analyst",
+        email: "analyst@example.org",
+        is_admin: false,
+        x_handle: null,
+        bluesky_handle: null,
+        bluesky_did: null,
+        is_invite_minting_enabled: true,
+        assist_quota: {
+          geolocate_used: 2,
+          geolocate_limit: 2,
+          prove_used: 1,
+          prove_limit: 10,
+        },
+        sponsor: null,
+        created_at: "2026-10-01T00:00:00Z",
+      },
+    ]);
+    await answerWith(page, "/admin/users/u1/assist-quota/reset", {
+      user_id: "u1",
+      username: "analyst",
+      geolocate_cleared: 2,
+      prove_cleared: 1,
+      reset_at: "2026-10-21T12:00:00Z",
+    });
+
+    await page.goto("/admin?tab=analysts");
+    const search = page.getByLabel("Find an analyst (username or email)");
+    await search.fill("analyst");
+    await page.getByRole("option", { name: /^analyst/ }).click();
+
+    await expect(page.getByText("Assist daily limits")).toBeVisible();
+    await expect(page.getByText("Limit reached")).toBeVisible();
+    await expect(page.getByText("Geolocate 2/2 · Prove 1/10 today (UTC)")).toBeVisible();
+    await expectNoHorizontalOverflow(page);
+
+    const resetButton = page.getByRole("button", { name: "Reset" });
+    await expectControlInsideViewport(page, resetButton);
+    await resetButton.click();
+
+    const dialog = page.getByRole("dialog");
+    const confirm = dialog.getByRole("button", { name: "Reset limits" });
+    await expectControlInsideViewport(page, confirm);
+    await confirm.click();
+
+    await expect(
+      page.getByText("Cleared 2 geolocate runs and 1 prove run from today's Assist quota."),
+    ).toBeVisible();
+    await expect(page.getByText("Geolocate 0/2 · Prove 0/10 today (UTC)")).toBeVisible();
+    await expectNoHorizontalOverflow(page);
+  });
 });

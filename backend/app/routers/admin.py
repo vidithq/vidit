@@ -9,10 +9,10 @@ from app.models.assist_run import AssistRun
 from app.models.case import Case
 from app.models.site import Site
 from app.models.source import Source
-from app.models.user import User
 from app.ratelimit import limiter
 from app.routers._pagination import paged
 from app.schemas.admin import (
+    AdminAssistQuotaResetResponse,
     AdminAssistRunModerationRead,
     AdminAssistRunSummaryRead,
     AdminAssistStatsRead,
@@ -208,18 +208,29 @@ def delete_approval(
 
 
 @router.get("/users", response_model=list[AdminUserRead])
-def search_users(db: DB, current_user: AdminUser, q: str = "") -> list[User]:
+def search_users(db: DB, current_user: AdminUser, q: str = "") -> list[AdminUserRead]:
     """Case-insensitive substring match on username or email."""
-    return admin_service.search_users(db, query=q)
+    users = admin_service.search_users(db, query=q)
+    return admin_service.serialize_users(db, users)
 
 
 @router.patch("/users/{user_id}", response_model=AdminUserRead)
 @limiter.limit("60/hour")
 def update_user_admin(
     request: Request, user_id: uuid.UUID, body: AdminUserUpdate, db: DB, current_user: AdminUser
-) -> User:
+) -> AdminUserRead:
     """Link or clear the bot-attribution X handle, or turn invite minting on or off."""
-    return admin_service.update_user(db, actor_id=current_user.id, user_id=user_id, body=body)
+    user = admin_service.update_user(db, actor_id=current_user.id, user_id=user_id, body=body)
+    return admin_service.serialize_user(db, user)
+
+
+@router.post("/users/{user_id}/assist-quota/reset", response_model=AdminAssistQuotaResetResponse)
+@limiter.limit("30/hour")
+def reset_user_assist_quota_admin(
+    request: Request, user_id: uuid.UUID, db: DB, current_user: AdminUser
+) -> AdminAssistQuotaResetResponse:
+    """Reset the analyst's daily geolocation assist quotas for the current UTC day."""
+    return admin_service.reset_assist_quota(db, actor_id=current_user.id, user_id=user_id)
 
 
 @router.post("/users/{user_id}/restore", response_model=AdminUserRestoreResponse)

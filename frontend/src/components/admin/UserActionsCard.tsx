@@ -6,6 +6,7 @@ import { AtSign, Ellipsis, RotateCcw } from "lucide-react";
 import {
   deleteUser,
   purgeDraftEvents,
+  resetUserAssistQuota,
   restoreUser,
   updateUser,
   type AdminUser,
@@ -27,13 +28,14 @@ import { ErrorNotice } from "@/components/ui/ErrorNotice";
  *  on a soft-deleted account, which only the invite list reaches. */
 type ActionableUser = Omit<AdminUser, "created_at"> & { deleted_at?: string | null };
 
-type DangerMode = "soft" | "hard" | "purge" | "restore";
+type DangerMode = "soft" | "hard" | "purge" | "restore" | "reset_assist_quota";
 
 const DANGER_LABELS: Record<DangerMode, string> = {
   soft: "Soft delete",
   hard: "Hard delete",
   purge: "Purge drafts",
   restore: "Restore",
+  reset_assist_quota: "Reset limits",
 };
 
 /** One user's admin actions: X-handle link, invite minting switch, soft/hard delete, drafts
@@ -58,6 +60,7 @@ export function UserActionsCard({
   const [showBlueskyForm, setShowBlueskyForm] = useState(false);
   const [dangerMode, setDangerMode] = useState<DangerMode | null>(null);
   const [mintingEnabled, setMintingEnabled] = useState(user.is_invite_minting_enabled);
+  const [assistQuota, setAssistQuota] = useState(user.assist_quota ?? null);
 
   const xHandleMutation = useMutation(
     (value: string | null) => updateUser(user.id, { x_handle: value }),
@@ -117,13 +120,31 @@ export function UserActionsCard({
     onSuccess: (data) => finish({ kind: "restore", data }),
   });
 
+  const resetAssistQuotaMutation = useMutation(() => resetUserAssistQuota(user.id), {
+    fallback: "Failed to reset Assist limits",
+    onSuccess: (data) => {
+      setAssistQuota((prev) =>
+        prev ? { ...prev, geolocate_used: 0, prove_used: 0 } : prev,
+      );
+      finish({ kind: "reset_assist_quota", data });
+    },
+  });
+
   const deleted = Boolean(user.deleted_at);
   const linking = xHandleMutation.loading || blueskyMutation.loading;
-  const acting = deleteMutation.loading || purgeMutation.loading || restoreMutation.loading;
+  const acting =
+    deleteMutation.loading ||
+    purgeMutation.loading ||
+    restoreMutation.loading ||
+    resetAssistQuotaMutation.loading;
   // The card's error slot serves the inline actions; a destructive action's refusal shows in its
   // dialog.
   const error = xHandleMutation.error ?? blueskyMutation.error ?? mintingMutation.error;
-  const dangerError = deleteMutation.error ?? purgeMutation.error ?? restoreMutation.error;
+  const dangerError =
+    deleteMutation.error ??
+    purgeMutation.error ??
+    restoreMutation.error ??
+    resetAssistQuotaMutation.error;
 
   const resetAll = () => {
     xHandleMutation.reset();
@@ -132,6 +153,7 @@ export function UserActionsCard({
     deleteMutation.reset();
     purgeMutation.reset();
     restoreMutation.reset();
+    resetAssistQuotaMutation.reset();
   };
 
   const submitXHandle = () => {
@@ -171,6 +193,8 @@ export function UserActionsCard({
       void purgeMutation.run();
     } else if (dangerMode === "restore") {
       void restoreMutation.run();
+    } else if (dangerMode === "reset_assist_quota") {
+      void resetAssistQuotaMutation.run();
     } else if (dangerMode !== null) {
       void deleteMutation.run(dangerMode === "hard");
     }
@@ -186,7 +210,14 @@ export function UserActionsCard({
     deleteMutation.reset();
     purgeMutation.reset();
     restoreMutation.reset();
+    resetAssistQuotaMutation.reset();
   };
+
+  const assistLimitReached =
+    assistQuota !== null &&
+    ((assistQuota.geolocate_limit > 0 &&
+      assistQuota.geolocate_used >= assistQuota.geolocate_limit) ||
+      (assistQuota.prove_limit > 0 && assistQuota.prove_used >= assistQuota.prove_limit));
 
   return (
     <div className={`${LIST_TILE} space-y-2`}>
@@ -286,6 +317,30 @@ export function UserActionsCard({
             void mintingMutation.run(!mintingEnabled);
           }}
         />
+      )}
+
+      {!deleted && !user.is_admin && (
+        <div className="flex items-center justify-between gap-4 pt-1">
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-1.5 text-sm text-neutral-200">
+              <span>Assist daily limits</span>
+              {assistLimitReached && <Pill tone="danger">Limit reached</Pill>}
+            </div>
+            <div className="text-xs text-neutral-500 tabular-nums">
+              {assistQuota
+                ? `Geolocate ${assistQuota.geolocate_used}/${assistQuota.geolocate_limit} · Prove ${assistQuota.prove_used}/${assistQuota.prove_limit} today (UTC)`
+                : "Resets today's geolocate and prove usage (UTC day)."}
+            </div>
+          </div>
+          <Button
+            action="revert"
+            variant="secondary"
+            className="shrink-0"
+            onClick={() => openDanger("reset_assist_quota")}
+          >
+            Reset
+          </Button>
+        </div>
       )}
 
       {showXHandleForm && (
@@ -390,14 +445,20 @@ export function UserActionsCard({
           title={
             dangerMode === "purge"
               ? `Purge the drafts of ${user.username}?`
-              : `${DANGER_LABELS[dangerMode]} ${user.username}?`
+              : dangerMode === "reset_assist_quota"
+                ? `Reset Assist limits for ${user.username}?`
+                : `${DANGER_LABELS[dangerMode]} ${user.username}?`
           }
           confirmLabel={DANGER_LABELS[dangerMode]}
-          confirmAction="delete"
+          confirmAction={
+            dangerMode === "restore" || dangerMode === "reset_assist_quota" ? "revert" : "delete"
+          }
           busyLabel="Working…"
           busy={acting}
           error={dangerError}
-          tone={dangerMode === "restore" ? "accent" : "danger"}
+          tone={
+            dangerMode === "restore" || dangerMode === "reset_assist_quota" ? "accent" : "danger"
+          }
           onConfirm={submitDanger}
           onCancel={cancelDanger}
         >
@@ -418,6 +479,12 @@ export function UserActionsCard({
               Restoring lets {user.username} sign in again and brings back the
               events the soft delete hid. The X handle it released stays
               unlinked.
+            </p>
+          ) : dangerMode === "reset_assist_quota" ? (
+            <p>
+              Clears today&apos;s daily geolocate and prove counts for{" "}
+              {user.username} so they can start new Assist runs immediately. Past
+              runs, telemetry, and instance budget caps stay intact.
             </p>
           ) : (
             <p>

@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Mapping
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import ColumnElement, Date, exists, false, literal, or_, select
+from sqlalchemy import ColumnElement, Date, exists, false, func, literal, or_, select
 from sqlalchemy.orm import Query as SAQuery
 from sqlalchemy.orm import Session, joinedload
 
@@ -16,6 +17,7 @@ from app.models.event import Event
 from app.models.media import Media
 from app.models.source import EventSource, Source, event_source_order
 from app.models.user import User
+from app.schemas.admin import AdminUserAssistQuotaRead
 from app.schemas.assist import AssistRunAuthorRead, AssistRunListItem, AssistRunMediaRead
 from app.services.case_reads import visible_source_predicate
 from app.services.event_filters import EventFilters, owner_username_matches
@@ -26,6 +28,78 @@ def is_configured() -> bool:
     return bool(
         settings.geolocation_assist_url.strip() and settings.geolocation_assist_secret.strip()
     )
+
+
+def utc_day_window(now: datetime) -> tuple[datetime, datetime]:
+    day_start = now.astimezone(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
+    return day_start, day_start + timedelta(days=1)
+
+
+def user_daily_runs_filter(user: User, day_start: datetime) -> ColumnElement[bool]:
+    """Filter ``AssistRun`` rows that count toward ``user``'s current UTC-day quota."""
+    reset_at = user.assist_quota_reset_at
+    if reset_at is not None and reset_at > day_start:
+        return AssistRun.created_at > reset_at
+    return AssistRun.created_at >= day_start
+
+
+def user_daily_quota_counts(
+    db: Session,
+    users: list[User],
+    *,
+    now: datetime | None = None,
+) -> dict[uuid.UUID, tuple[int, int]]:
+    """Return ``(geolocate_used, prove_used)`` per user for the active UTC-day quota window."""
+    if not users:
+        return {}
+    day_start, _ = utc_day_window(now or datetime.now(UTC))
+    user_ids = [u.id for u in users]
+    rows = (
+        db.query(AssistRun.user_id, AssistRun.mode, func.count(AssistRun.id))
+        .join(User, User.id == AssistRun.user_id)
+        .filter(
+            AssistRun.user_id.in_(user_ids),
+            AssistRun.created_at >= day_start,
+            or_(
+                User.assist_quota_reset_at.is_(None),
+                User.assist_quota_reset_at <= day_start,
+                AssistRun.created_at > User.assist_quota_reset_at,
+            ),
+        )
+        .group_by(AssistRun.user_id, AssistRun.mode)
+        .all()
+    )
+    counts: dict[uuid.UUID, list[int]] = {u.id: [0, 0] for u in users}
+    for uid, mode, total in rows:
+        bucket = counts.get(uid)
+        if bucket is None:
+            continue
+        if mode == "geolocate":
+            bucket[0] = int(total)
+        elif mode == "prove":
+            bucket[1] = int(total)
+    return {uid: (vals[0], vals[1]) for uid, vals in counts.items()}
+
+
+def user_assist_quota_reads(
+    db: Session,
+    users: list[User],
+    *,
+    now: datetime | None = None,
+) -> dict[uuid.UUID, AdminUserAssistQuotaRead]:
+    """Build per-user daily Assist quota snapshots for admin user listings."""
+    counts = user_daily_quota_counts(db, users, now=now)
+    geo_limit = settings.geolocation_assist_daily_geolocate_limit
+    prove_limit = settings.geolocation_assist_daily_prove_limit
+    return {
+        uid: AdminUserAssistQuotaRead(
+            geolocate_used=geo_used,
+            geolocate_limit=geo_limit,
+            prove_used=prove_used,
+            prove_limit=prove_limit,
+        )
+        for uid, (geo_used, prove_used) in counts.items()
+    }
 
 
 def user_can_use_assist(user: User | None) -> bool:

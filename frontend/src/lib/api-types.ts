@@ -432,6 +432,26 @@ export interface paths {
         patch: operations["update_user_admin_api_v1_admin_users__user_id__patch"];
         trace?: never;
     };
+    "/api/v1/admin/users/{user_id}/assist-quota/reset": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reset User Assist Quota Admin
+         * @description Reset the analyst's daily geolocation assist quotas for the current UTC day.
+         */
+        post: operations["reset_user_assist_quota_admin_api_v1_admin_users__user_id__assist_quota_reset_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/users/{user_id}/draft-events": {
         parameters: {
             query?: never;
@@ -2778,6 +2798,28 @@ export interface components {
             message: string;
         };
         /**
+         * AdminAssistQuotaResetResponse
+         * @description Response for ``POST /admin/users/{id}/assist-quota/reset``.
+         */
+        AdminAssistQuotaResetResponse: {
+            /** Geolocate Cleared */
+            geolocate_cleared: number;
+            /** Prove Cleared */
+            prove_cleared: number;
+            /**
+             * Reset At
+             * Format: date-time
+             */
+            reset_at: string;
+            /**
+             * User Id
+             * Format: uuid
+             */
+            user_id: string;
+            /** Username */
+            username: string;
+        };
+        /**
          * AdminAssistRunModerationRead
          * @description Response for ``PATCH /admin/assist-runs/{id}/moderation``: the stamp the run now carries
          *     (``None`` once restored).
@@ -3241,6 +3283,7 @@ export interface components {
         AdminInviteRedeemerRead: {
             /** Archives Imported */
             archives_imported: number;
+            assist_quota?: components["schemas"]["AdminUserAssistQuotaRead"] | null;
             /** Bluesky Did */
             bluesky_did?: string | null;
             /** Bluesky Handle */
@@ -3521,6 +3564,20 @@ export interface components {
             hidden: boolean;
         };
         /**
+         * AdminUserAssistQuotaRead
+         * @description Current UTC-day geolocation assist quota usage for one analyst.
+         */
+        AdminUserAssistQuotaRead: {
+            /** Geolocate Limit */
+            geolocate_limit: number;
+            /** Geolocate Used */
+            geolocate_used: number;
+            /** Prove Limit */
+            prove_limit: number;
+            /** Prove Used */
+            prove_used: number;
+        };
+        /**
          * AdminUserDeleteResponse
          * @description Response for `DELETE /admin/users/{id}`, with the cascade summary as a
          *     record of an irreversible action.
@@ -3562,6 +3619,7 @@ export interface components {
          *     `x_handle` plus `email`, which `UserProfile` omits.
          */
         AdminUserRead: {
+            assist_quota?: components["schemas"]["AdminUserAssistQuotaRead"] | null;
             /** Bluesky Did */
             bluesky_did?: string | null;
             /** Bluesky Handle */
@@ -8462,6 +8520,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AdminUserRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reset_user_assist_quota_admin_api_v1_admin_users__user_id__assist_quota_reset_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: string;
+            };
+            cookie?: {
+                vidit_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminAssistQuotaResetResponse"];
                 };
             };
             /** @description Validation Error */

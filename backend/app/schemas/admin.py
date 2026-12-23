@@ -61,6 +61,15 @@ class AdminInviteCodeCreate(BaseModel):
     bluesky_did: BlueskyDid | None = None
 
 
+class AdminUserAssistQuotaRead(BaseModel):
+    """Current UTC-day geolocation assist quota usage for one analyst."""
+
+    geolocate_used: int
+    geolocate_limit: int
+    prove_used: int
+    prove_limit: int
+
+
 class AdminInviteRedeemerRead(BaseModel):
     """Onboarding snapshot of the account a code was redeemed by.
 
@@ -76,6 +85,7 @@ class AdminInviteRedeemerRead(BaseModel):
     bluesky_handle: str | None = None
     bluesky_did: str | None = None
     is_invite_minting_enabled: bool
+    assist_quota: AdminUserAssistQuotaRead | None = None
     # ``done`` archive-import jobs only.
     archives_imported: int
     # Sum of ``bot_mentions.created_event_count`` for the account's X handle.
@@ -135,9 +145,20 @@ class AdminUserRead(BaseModel):
     bluesky_handle: str | None = None
     bluesky_did: str | None = None
     is_invite_minting_enabled: bool
+    assist_quota: AdminUserAssistQuotaRead | None = None
     # Who minted the code the account was created from (``User.sponsor``).
     sponsor: AuthorRef | None
     created_at: datetime
+
+
+class AdminAssistQuotaResetResponse(BaseModel):
+    """Response for ``POST /admin/users/{id}/assist-quota/reset``."""
+
+    user_id: uuid.UUID
+    username: str
+    geolocate_cleared: int
+    prove_cleared: int
+    reset_at: datetime
 
 
 class AdminUserDeleteResponse(BaseModel):
