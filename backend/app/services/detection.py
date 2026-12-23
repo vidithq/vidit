@@ -38,6 +38,7 @@ from app.models.event import (
 from app.models.media import Media, MediaRole
 from app.models.source import (
     EVIDENCE_ROLES,
+    MAX_LINKS_PER_SOURCE,
     CaptureDevice,
     EventSource,
     Source,
@@ -301,34 +302,46 @@ class _ResolvedMedia:
 class _DetectionMedia:
     """A detection's resolved media; ``complete`` is False when declared media failed to fetch.
 
-    The create path stores ``items`` regardless. The upsert reads ``complete``, because a short
-    list is indistinguishable from "the post lost its media" and would delete what the row holds.
+    The create path stores what resolved regardless. The upsert reads ``complete``, because a
+    short list is indistinguishable from "the post lost its media" and would delete what the row
+    holds.
     """
 
-    items: list[_ResolvedMedia]
+    primary_footage: _ResolvedMedia | None
+    secondary_footage: tuple[_ResolvedMedia | None, ...]
+    proof: tuple[_ResolvedMedia, ...]
     complete: bool
+
+
+def _first_source_media(
+    candidates: Sequence[ParsedMedia], fetch_media: MediaFetcher, media_cache: _MediaCache
+) -> tuple[_ResolvedMedia | None, bool]:
+    """First source media in ``candidates`` that prepares cleanly, and whether all failed."""
+    for parsed in candidates:
+        prepared = _prepared_media(parsed, "source", fetch_media, media_cache)
+        if prepared is None:
+            continue
+        return _ResolvedMedia("source", prepared, content_sha256(prepared.cleaned)), False
+    return None, bool(candidates)
 
 
 def _resolve_media(
     detection: Detection, fetch_media: MediaFetcher, media_cache: _MediaCache
 ) -> _DetectionMedia:
-    """The media a detection wants stored, in row order, marked incomplete if any went missing.
+    """The media a detection wants stored, marked incomplete if any declared media went missing.
 
-    Source slot first: the first source media that prepares cleanly (one file per source).
-    Then proof images, no cap. A re-import reads the incomplete
-    mark before replacing anything.
+    Primary source slot first, then each secondary source's first clean media (one file per
+    source), then proof images (no cap). A re-import reads the incomplete mark before replacing
+    anything.
     """
-    resolved: list[_ResolvedMedia] = []
-    source_filled = False
-    for parsed in detection.source_media:
-        prepared = _prepared_media(parsed, "source", fetch_media, media_cache)
-        if prepared is None:
-            continue
-        resolved.append(_ResolvedMedia("source", prepared, content_sha256(prepared.cleaned)))
-        source_filled = True
-        break
-    # A declared source whose every candidate failed leaves the slot empty.
-    missing = bool(detection.source_media) and not source_filled
+    primary, missing = _first_source_media(detection.source_media, fetch_media, media_cache)
+    secondary: list[_ResolvedMedia | None] = []
+    for extra in detection.secondary_sources:
+        item, extra_missing = _first_source_media(extra.media, fetch_media, media_cache)
+        secondary.append(item)
+        if extra_missing:
+            missing = True
+    proof: list[_ResolvedMedia] = []
     for parsed in detection.proof_media:
         # The proof body holds images only, so a non-image proof media would be an
         # unreadable orphan. Not a miss: nothing could ever store it.
@@ -338,8 +351,8 @@ def _resolve_media(
         if prepared is None:
             missing = True
             continue
-        resolved.append(_ResolvedMedia("proof", prepared, content_sha256(prepared.cleaned)))
-    return _DetectionMedia(resolved, not missing)
+        proof.append(_ResolvedMedia("proof", prepared, content_sha256(prepared.cleaned)))
+    return _DetectionMedia(primary, tuple(secondary), tuple(proof), not missing)
 
 
 def _sibling_proof(db: Session, owner_id: uuid.UUID, work: Detection) -> dict[str, Media]:
@@ -394,16 +407,14 @@ def _new_media(file: _ResolvedMedia | Media, uploaded_keys: list[str]) -> Media:
 def _store_proof(
     db: Session,
     geo: Event,
-    resolved: list[_ResolvedMedia],
+    proof: Sequence[_ResolvedMedia],
     sibling_proof: dict[str, Media],
     uploaded_keys: list[str],
 ) -> list[str]:
     """Add ``geo``'s proof rows, naming a sibling's object for the same bytes; returns the
     image URLs."""
     urls: list[str] = []
-    for item in resolved:
-        if item.role != "proof":
-            continue
+    for item in proof:
         media = _new_media(sibling_proof.get(item.sha256, item), uploaded_keys)
         media.event_id = geo.id
         db.add(media)
@@ -412,29 +423,94 @@ def _store_proof(
     return urls
 
 
-# What an import owns of one source: its role, capture device, title and ``(url, posted_at)`` links.
+# What an import owns of one source: its role, capture device, title and ordered links.
 _SourceShape = tuple[
-    SourceRole | None, CaptureDevice | None, str, list[tuple[str, datetime | None]]
+    SourceRole | None, CaptureDevice | None, str, tuple[tuple[str, datetime | None], ...]
 ]
+_EPOCH_MAX = datetime.max.replace(tzinfo=UTC)
 
 
-def _declared_shape(work: Detection, has_footage: bool) -> list[_SourceShape]:
-    """The sources the engine's work declares, in order.
+@dataclass(frozen=True)
+class _DeclaredSource:
+    """One source slot a detection writes, with its optional resolved or stored file."""
+
+    role: SourceRole | None
+    capture_device: CaptureDevice | None
+    title: str
+    links: tuple[tuple[str, datetime | None], ...]
+    file: _ResolvedMedia | Media | None
+
+
+def _ordered_links(
+    links: Sequence[tuple[str, datetime | None]],
+) -> tuple[tuple[str, datetime | None], ...]:
+    return tuple(sorted(links, key=lambda item: (item[1] is None, item[1] or _EPOCH_MAX, item[0])))
+
+
+def _merge_source_links(
+    existing: tuple[tuple[str, datetime | None], ...],
+    incoming: Sequence[tuple[str, datetime | None]],
+) -> tuple[tuple[str, datetime | None], ...]:
+    seen = {url for url, _posted_at in existing}
+    combined = list(existing)
+    for url, posted_at in incoming:
+        if url not in seen and len(combined) < MAX_LINKS_PER_SOURCE:
+            seen.add(url)
+            combined.append((url, posted_at))
+    return _ordered_links(combined)
+
+
+def _declared_sources(
+    work: Detection,
+    primary_footage: _ResolvedMedia | Media | None,
+    secondary_footage: Sequence[_ResolvedMedia | Media | None],
+) -> list[_DeclaredSource]:
+    """The sources the engine's work declares, in order, with byte-identical direct sources merged.
 
     The declared source, ``direct`` with unset capture device (a review may name one), with its
     URL and post time, when there is a URL or footage; then one source per mirror or context link,
-    with the role, capture device, title and post time the resolution gave it.
+    with the role, capture device, title, post time and fetched footage the resolution gave it.
+    Two direct sources in the same detection whose files share a SHA-256 collapse into one source
+    holding both links.
     """
-    shape: list[_SourceShape] = []
+    raw: list[_DeclaredSource] = []
     if work.source_url is not None:
-        shape.append(("direct", None, "", [(work.source_url, work.source_posted_at)]))
-    elif has_footage:
-        shape.append(("direct", None, "", []))
-    shape += [
-        (extra.role, extra.capture_device, extra.title, [(extra.url, extra.posted_at)])
-        for extra in work.secondary_sources
-    ]
-    return shape
+        raw.append(
+            _DeclaredSource(
+                "direct", None, "", ((work.source_url, work.source_posted_at),), primary_footage
+            )
+        )
+    elif primary_footage is not None:
+        raw.append(_DeclaredSource("direct", None, "", (), primary_footage))
+    for extra, extra_file in zip(work.secondary_sources, secondary_footage, strict=True):
+        raw.append(
+            _DeclaredSource(
+                extra.role,
+                extra.capture_device,
+                extra.title,
+                ((extra.url, extra.posted_at),),
+                extra_file,
+            )
+        )
+
+    merged: list[_DeclaredSource] = []
+    by_sha: dict[str, int] = {}
+    for slot in raw:
+        if slot.role == "direct" and slot.file is not None and slot.file.sha256 in by_sha:
+            idx = by_sha[slot.file.sha256]
+            prev = merged[idx]
+            merged[idx] = _DeclaredSource(
+                prev.role,
+                prev.capture_device,
+                prev.title,
+                _merge_source_links(prev.links, slot.links),
+                prev.file,
+            )
+            continue
+        if slot.role == "direct" and slot.file is not None:
+            by_sha[slot.file.sha256] = len(merged)
+        merged.append(slot)
+    return merged
 
 
 def _media_digests(file: _ResolvedMedia | Media | None) -> list[str]:
@@ -447,13 +523,12 @@ def _media_digests(file: _ResolvedMedia | Media | None) -> list[str]:
 
 def _cite_sources(
     db: Session,
-    detection: Detection,
-    footage: _ResolvedMedia | Media | None,
+    declared: Sequence[_DeclaredSource],
     *,
     owner_id: uuid.UUID,
     uploaded_keys: list[str],
 ) -> list[EventSource]:
-    """The event-source links a detection declares, with footage on the declared source.
+    """The event-source links a detection declares, each with its own fetched footage.
 
     Each declared source reuses the best matching live, unhidden, non-site head owned by
     ``owner_id`` (:func:`source_match.match_owner_source`); only an unmatched source is created
@@ -461,33 +536,30 @@ def _cite_sources(
     """
     links: list[EventSource] = []
     cited: set[uuid.UUID] = set()
-    for position, (role, capture_device, title, urls) in enumerate(
-        _declared_shape(detection, footage is not None)
-    ):
-        file = footage if position == 0 else None
+    for position, slot in enumerate(declared):
         source = match_owner_source(
             db,
             owner_id=owner_id,
-            sha256s=_media_digests(file),
-            urls=[url for url, _posted_at in urls],
-            has_media=file is not None,
+            sha256s=_media_digests(slot.file),
+            urls=[url for url, _posted_at in slot.links],
+            has_media=slot.file is not None,
             exclude_ids=cited,
         )
         if source is not None:
             cited.add(source.id)
             # By id: a pending link on a persistent source's collection warns at autoflush.
-            links.append(EventSource(role=role, position=position, source_id=source.id))
+            links.append(EventSource(role=slot.role, position=position, source_id=source.id))
             continue
         source = Source(
             owner_id=owner_id,
             version_no=0,
-            capture_device=capture_device,
-            title=title,
-            links=[SourceLink(url=url, posted_at=posted_at) for url, posted_at in urls],
+            capture_device=slot.capture_device,
+            title=slot.title,
+            links=[SourceLink(url=url, posted_at=posted_at) for url, posted_at in slot.links],
         )
-        if file is not None:
-            source.media = _new_media(file, uploaded_keys)
-        links.append(EventSource(role=role, position=position, source=source))
+        if slot.file is not None:
+            source.media = _new_media(slot.file, uploaded_keys)
+        links.append(EventSource(role=slot.role, position=position, source=source))
     return links
 
 
@@ -496,18 +568,20 @@ def _source_import_shape(link: EventSource) -> _SourceShape:
         link.role,
         link.source.capture_device,
         link.source.title,
-        [(sl.url, sl.posted_at) for sl in link.source.links],
+        _ordered_links([(sl.url, sl.posted_at) for sl in link.source.links]),
     )
+
+
+def _slot_import_shape(slot: _DeclaredSource) -> _SourceShape:
+    return (slot.role, slot.capture_device, slot.title, _ordered_links(slot.links))
 
 
 def _sources_unchanged(
     db: Session,
     row: Event,
-    detection: Detection,
-    footage: Media | None,
+    declared: Sequence[_DeclaredSource],
 ) -> bool:
     """Whether ``row.event_sources`` already matches what a rebuild would cite."""
-    declared = _declared_shape(detection, footage is not None)
     current = list(row.event_sources)
     if len(current) != len(declared):
         return False
@@ -522,10 +596,9 @@ def _sources_unchanged(
     shared_v0 = by_event | by_case
     seen: set[uuid.UUID] = set()
     for position, (es, slot) in enumerate(zip(current, declared, strict=True)):
-        role, _capture_device, _title, urls = slot
         src = es.source
         if (
-            es.role != role
+            es.role != slot.role
             or es.position != position
             or src.owner_id != row.owner_id
             or src.site_id is not None
@@ -534,25 +607,70 @@ def _sources_unchanged(
             or src.hidden_at is not None
         ):
             return False
-        file = footage if position == 0 else None
+        src_sha = src.media.sha256 if src.media is not None else None
+        slot_sha = slot.file.sha256 if slot.file is not None else None
+        if src_sha != slot_sha:
+            return False
         matched = match_owner_source(
             db,
             owner_id=row.owner_id,
-            sha256s=_media_digests(file),
-            urls=[url for url, _posted_at in urls],
-            has_media=file is not None,
+            sha256s=_media_digests(slot.file),
+            urls=[url for url, _posted_at in slot.links],
+            has_media=slot.file is not None,
             exclude_ids=seen,
         )
         is_unshared_v0 = src.version_no == 0 and src.id not in shared_v0
         if is_unshared_v0:
             if matched is not None and matched.id != src.id:
                 return False
-            if _source_import_shape(es) != slot:
+            if _source_import_shape(es) != _slot_import_shape(slot):
                 return False
         elif matched is None or matched.id != src.id:
             return False
         seen.add(src.id)
     return True
+
+
+def _reused_sources(
+    row: Event,
+    detection: Detection,
+    media_resolution: _DetectionMedia,
+    stored_source_media: Sequence[Media],
+) -> list[_DeclaredSource]:
+    """Rebuild ``detection``'s declared sources pointing at ``row``'s already-stored ``Media``."""
+    stored_by_sha = {m.sha256: m for m in stored_source_media}
+    stored_by_url: dict[str | None, Media] = {}
+    for es in row.event_sources:
+        if es.source.media is None:
+            continue
+        if es.source.links:
+            for sl in es.source.links:
+                stored_by_url.setdefault(sl.url, es.source.media)
+        else:
+            stored_by_url.setdefault(None, es.source.media)
+
+    primary_reused: Media | None = None
+    if media_resolution.primary_footage is not None:
+        primary_reused = stored_by_sha.get(media_resolution.primary_footage.sha256)
+    if primary_reused is None and not media_resolution.complete:
+        primary_reused = stored_by_url.get(detection.source_url)
+        if (
+            primary_reused is None
+            and (detection.source_url is not None or detection.source_media)
+            and stored_source_media
+        ):
+            primary_reused = stored_source_media[0]
+
+    secondary_reused: list[Media | None] = []
+    for extra, sec in zip(
+        detection.secondary_sources, media_resolution.secondary_footage, strict=True
+    ):
+        reused = stored_by_sha.get(sec.sha256) if sec is not None else None
+        if reused is None and not media_resolution.complete:
+            reused = stored_by_url.get(extra.url)
+        secondary_reused.append(reused)
+
+    return _declared_sources(detection, primary_reused, secondary_reused)
 
 
 def _provenance(work: Detection, origin: EventOrigin) -> ImportProvenance:
@@ -575,7 +693,10 @@ def _persist_one(
     fetch_media: MediaFetcher,
     media_cache: _MediaCache,
 ) -> Event:
-    resolved = _resolve_media(detection, fetch_media, media_cache).items
+    media_resolution = _resolve_media(detection, fetch_media, media_cache)
+    declared = _declared_sources(
+        detection, media_resolution.primary_footage, media_resolution.secondary_footage
+    )
     uploaded_keys: list[str] = []
     try:
         geo = Event(
@@ -593,12 +714,13 @@ def _persist_one(
         db.flush()  # populate geo.id for the Media FK
 
         sibling_proof = _sibling_proof(db, owner.id, detection)
-        proof_image_urls = _store_proof(db, geo, resolved, sibling_proof, uploaded_keys)
+        proof_image_urls = _store_proof(
+            db, geo, media_resolution.proof, sibling_proof, uploaded_keys
+        )
         # Mirrors and context links already normalized and capped by the resolution.
         geo.event_sources = _cite_sources(
             db,
-            detection,
-            _footage(resolved),
+            declared,
             owner_id=owner.id,
             uploaded_keys=uploaded_keys,
         )
@@ -612,10 +734,6 @@ def _persist_one(
         raise
     # No post-commit refresh: a failure would misclassify a durable row as failed.
     return geo
-
-
-def _footage(resolved: list[_ResolvedMedia]) -> _ResolvedMedia | None:
-    return next((item for item in resolved if item.role == "source"), None)
 
 
 def _drop_sources(db: Session, row: Event) -> list[StoredObject]:
@@ -708,7 +826,12 @@ def _upsert_one(
     post whose media is gone, and replacing would delete rows for a failure that clears itself.
     """
     media_resolution = _resolve_media(detection, fetch_media, media_cache)
-    resolved = media_resolution.items
+    declared_resolved = _declared_sources(
+        detection, media_resolution.primary_footage, media_resolution.secondary_footage
+    )
+    resolved: list[_ResolvedMedia] = [
+        slot.file for slot in declared_resolved if isinstance(slot.file, _ResolvedMedia)
+    ] + list(media_resolution.proof)
     # Re-read under a lock and re-run the matrix, as ``events.publish_version`` does: the owner may
     # have published, rejected or been taken down since the unlocked read.
     lock_event(db, row.id)
@@ -734,21 +857,20 @@ def _upsert_one(
             # Proof rows whose images are missing from the body: replace them rather than
             # strand them.
             image_srcs = extract_image_srcs(row.proof)
-            reuse_media = len(image_srcs) == sum(1 for item in resolved if item.role == "proof")
+            reuse_media = len(image_srcs) == len(media_resolution.proof)
     uploaded_keys: list[str] = []
     replaced: list[StoredObject] = []
     try:
         changed = _apply_import_fields(row, detection)
         if reuse_media:
             proof_image_urls = extract_image_srcs(row.proof)
-            footage = stored_source_media[0] if stored_source_media else None
-            if not _sources_unchanged(db, row, detection, footage):
+            declared_reused = _reused_sources(row, detection, media_resolution, stored_source_media)
+            if not _sources_unchanged(db, row, declared_reused):
                 replaced.extend(_drop_sources(db, row))
                 # The stored object is named again when no existing owner source holds it.
                 row.event_sources = _cite_sources(
                     db,
-                    detection,
-                    footage,
+                    declared_reused,
                     owner_id=row.owner_id,
                     uploaded_keys=uploaded_keys,
                 )
@@ -759,11 +881,12 @@ def _upsert_one(
                 db.delete(media)
             replaced.extend(_drop_sources(db, row))
             sibling_proof = _sibling_proof(db, row.owner_id, detection)
-            proof_image_urls = _store_proof(db, row, resolved, sibling_proof, uploaded_keys)
+            proof_image_urls = _store_proof(
+                db, row, media_resolution.proof, sibling_proof, uploaded_keys
+            )
             row.event_sources = _cite_sources(
                 db,
-                detection,
-                _footage(resolved),
+                declared_resolved,
                 owner_id=row.owner_id,
                 uploaded_keys=uploaded_keys,
             )

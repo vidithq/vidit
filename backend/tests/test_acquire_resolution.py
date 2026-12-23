@@ -7,10 +7,12 @@ What the acquired thread resolves to is pinned by ``tests/ingest_contract``.
 import httpx
 import pytest
 
+import app.services.tweet_ingest.chase.facebook as facebook_mod
 import app.services.tweet_ingest.chase.telegram as telegram_mod
 import app.services.tweet_ingest.chase.tiktok as tiktok_mod
 from app.services.tweet_ingest import (
     COORDS_MISSING,
+    SOURCE_AMBIGUOUS,
     THREAD_TRUNCATED,
     TweetNotAccessible,
     acquire_thread,
@@ -18,6 +20,7 @@ from app.services.tweet_ingest import (
 )
 from app.services.tweet_ingest.records import (
     ChaseResult,
+    ParsedMedia,
     SourceLink,
     SourcePost,
     extract_source_links,
@@ -471,7 +474,7 @@ def test_a_chase_that_404s_degrades_to_link_only():
         acquired = acquire_thread(_POST_ID, handle="analyst", client=client)
     [record] = acquired.records
     assert record.quoted is None
-    assert record.linked is None
+    assert record.linked == []
 
 
 def test_a_chased_status_that_turns_out_to_be_the_analysts_own_is_dropped():
@@ -497,8 +500,8 @@ def test_the_sole_telegram_candidate_is_chased_into_the_telegram_slot(monkeypatc
     with _client({_POST_ID: _linking_body(TELEGRAM_POST_URL)}) as client:
         acquired = acquire_thread(_POST_ID, handle="analyst", client=client)
     [record] = acquired.records
-    assert record.linked is not None
-    assert record.linked.posted_at == "2026-03-04T09:00:00+00:00"
+    assert len(record.linked) == 1
+    assert record.linked[0].posted_at == "2026-03-04T09:00:00+00:00"
 
 
 @pytest.mark.parametrize(
@@ -516,7 +519,7 @@ def test_a_chase_that_found_nothing_reports_its_class_to_the_resolution(
     with _client({_POST_ID: _linking_body(TELEGRAM_POST_URL)}) as client:
         acquired = acquire_thread(_POST_ID, handle="analyst", client=client)
     [record] = acquired.records
-    assert record.linked is None
+    assert record.linked == []
     assert (record.chase_outcome == "transient_failure") is expected
 
     [detection] = resolve_threads([acquired.records]).detections
@@ -524,18 +527,161 @@ def test_a_chase_that_found_nothing_reports_its_class_to_the_resolution(
     assert detection.source_fetch_failed is expected
 
 
-def test_nothing_is_chased_when_the_candidates_are_ambiguous(monkeypatch):
-    def fail(*args, **kwargs):
-        raise AssertionError("an ambiguous thread must not chase")
+def test_ambiguous_off_x_candidates_are_all_chased(monkeypatch):
+    """Two off-X links (Telegram + Facebook) both chase onto secondary sources while keeping source_ambiguous."""
+    fb_url = "https://www.facebook.com/reel/2703502276503468"
+    tg_media = ParsedMedia("video", "https://cdn4.cdn-telegram.org/file/tg.mp4", "quote")
+    fb_media = ParsedMedia("video", "https://video.xx.fbcdn.net/v/fb.mp4", "quote")
 
-    monkeypatch.setattr(telegram_mod, "chase", fail)
-    body = _linking_body(TELEGRAM_POST_URL)
-    body["data"][0]["entities"]["urls"].append(
-        {"url": "https://t.co/second", "expanded_url": "https://youtu.be/xyz"}
+    monkeypatch.setattr(
+        telegram_mod,
+        "chase",
+        lambda target, **_kwargs: (
+            ChaseResult(
+                outcome="chased",
+                post=SourcePost(
+                    url=target, posted_at="2026-03-04T09:00:00+00:00", media=[tg_media]
+                ),
+            )
+            if target == TELEGRAM_POST_URL
+            else ChaseResult(outcome="no_target")
+        ),
     )
+    monkeypatch.setattr(
+        facebook_mod,
+        "chase",
+        lambda target, **_kwargs: (
+            ChaseResult(
+                outcome="chased",
+                post=SourcePost(
+                    url=target, posted_at="2026-03-04T10:30:00+00:00", media=[fb_media]
+                ),
+            )
+            if target == fb_url
+            else ChaseResult(outcome="no_target")
+        ),
+    )
+    body = _linking_body(TELEGRAM_POST_URL)
+    body["data"][0]["entities"]["urls"].append({"url": "https://t.co/fb", "expanded_url": fb_url})
     with _client({_POST_ID: body}) as client:
         acquired = acquire_thread(_POST_ID, handle="analyst", client=client)
-    assert acquired.records[0].linked is None
+
+    [detection] = acquired.resolve().detections
+    assert detection.source_url is None
+    assert detection.warnings == [SOURCE_AMBIGUOUS]
+    assert [
+        (extra.url, extra.posted_at.isoformat() if extra.posted_at else None, extra.media)
+        for extra in detection.secondary_sources
+    ] == [
+        (TELEGRAM_POST_URL, "2026-03-04T09:00:00+00:00", [tg_media]),
+        (fb_url, "2026-03-04T10:30:00+00:00", [fb_media]),
+    ]
+
+
+def test_ambiguous_thread_chases_single_x_and_off_x_without_chasing_multiple_x(monkeypatch):
+    """One X link beside Telegram spends the thread's single X read; two X links spend zero."""
+    tg_media = ParsedMedia("video", "https://cdn4.cdn-telegram.org/file/tg.mp4", "quote")
+    monkeypatch.setattr(
+        telegram_mod,
+        "chase",
+        lambda target, **_kwargs: (
+            ChaseResult(
+                outcome="chased",
+                post=SourcePost(
+                    url=target, posted_at="2026-03-04T09:00:00+00:00", media=[tg_media]
+                ),
+            )
+            if target == TELEGRAM_POST_URL
+            else ChaseResult(outcome="no_target")
+        ),
+    )
+    x_url_1 = f"https://x.com/front_cam/status/{_CHASED_ID}"
+    x_id_2 = "9000000000000000098"
+    x_url_2 = f"https://x.com/other_cam/status/{x_id_2}"
+
+    # 1) Telegram + 1 X link: both chased.
+    body_one_x = _linking_body(TELEGRAM_POST_URL)
+    body_one_x["data"][0]["entities"]["urls"].append(
+        {"url": "https://t.co/x1", "expanded_url": x_url_1}
+    )
+    seen_one: list[str] = []
+    with _client(
+        {
+            _POST_ID: body_one_x,
+            _CHASED_ID: x_post_response(
+                _CHASED_ID,
+                "front_cam",
+                "raw clip",
+                media=[x_video("https://video.twimg.com/v.mp4")],
+            ),
+        },
+        seen_one,
+    ) as client:
+        acquired = acquire_thread(_POST_ID, handle="analyst", client=client)
+    assert seen_one == [_POST_ID, _CHASED_ID]
+    [detection] = acquired.resolve().detections
+    assert detection.warnings == [SOURCE_AMBIGUOUS]
+    assert [len(extra.media) for extra in detection.secondary_sources] == [1, 1]
+
+    # 2) Telegram + 2 X links: Telegram chased, neither X link chased.
+    post_id_two = "1940000000000000399"
+    body_two_x = x_post_response(
+        post_id_two,
+        "analyst",
+        f"Strike 48.012345, 37.802411 source {TELEGRAM_POST_URL}",
+        links=[
+            {"url": "https://t.co/fakeLINK", "expanded_url": TELEGRAM_POST_URL},
+            {"url": "https://t.co/x1", "expanded_url": x_url_1},
+            {"url": "https://t.co/x2", "expanded_url": x_url_2},
+        ],
+    )
+    seen_two: list[str] = []
+    with _client({post_id_two: body_two_x}, seen_two) as client:
+        acquired_two = acquire_thread(post_id_two, handle="analyst", client=client)
+    assert seen_two == [post_id_two]
+    [detection_two] = acquired_two.resolve().detections
+    assert [len(extra.media) for extra in detection_two.secondary_sources] == [1, 0, 0]
+
+
+def test_quote_plus_off_x_link_chases_both(monkeypatch):
+    """A quoted X post fills the primary slot while an accompanying Telegram link chases onto secondary."""
+    tg_media = ParsedMedia("video", "https://cdn4.cdn-telegram.org/file/tg.mp4", "quote")
+    monkeypatch.setattr(
+        telegram_mod,
+        "chase",
+        lambda target, **_kwargs: (
+            ChaseResult(
+                outcome="chased",
+                post=SourcePost(
+                    url=target, posted_at="2026-03-04T09:00:00+00:00", media=[tg_media]
+                ),
+            )
+            if target == TELEGRAM_POST_URL
+            else ChaseResult(outcome="no_target")
+        ),
+    )
+    op = x_post_response(
+        _POST_ID,
+        "analyst",
+        f"Strike 48.012345, 37.802411 mirror {TELEGRAM_POST_URL}",
+        quoted_url=f"https://x.com/front_cam/status/{_CHASED_ID}",
+        links=[{"url": "https://t.co/tg", "expanded_url": TELEGRAM_POST_URL}],
+    )
+    quoted = x_post_response(
+        _CHASED_ID,
+        "front_cam",
+        "footage",
+        media=[x_video("https://video.twimg.com/v.mp4")],
+    )
+    with _client({_POST_ID: op, _CHASED_ID: quoted}) as client:
+        acquired = acquire_thread(_POST_ID, handle="analyst", client=client)
+    [detection] = acquired.resolve().detections
+    assert detection.source_url == f"https://x.com/front_cam/status/{_CHASED_ID}"
+    assert len(detection.source_media) == 1
+    assert len(detection.secondary_sources) == 1
+    assert detection.secondary_sources[0].url == TELEGRAM_POST_URL
+    assert detection.secondary_sources[0].posted_at is not None
+    assert detection.secondary_sources[0].media == [tg_media]
 
 
 def test_an_off_vocabulary_candidate_is_not_chased():
@@ -545,7 +691,7 @@ def test_an_off_vocabulary_candidate_is_not_chased():
     with _client(bodies, seen) as client:
         acquired = acquire_thread(_POST_ID, handle="analyst", client=client)
     assert acquired.records[0].quoted is None
-    assert acquired.records[0].linked is None
+    assert acquired.records[0].linked == []
     assert seen == [_POST_ID]
 
 
@@ -559,5 +705,5 @@ def test_the_sole_tiktok_candidate_is_chased_into_the_off_platform_slot(monkeypa
     )
     with _client({_POST_ID: _linking_body(tiktok)}) as client:
         acquired = acquire_thread(_POST_ID, handle="analyst", client=client)
-    assert acquired.records[0].linked is not None
-    assert acquired.records[0].linked.url == tiktok
+    assert len(acquired.records[0].linked) == 1
+    assert acquired.records[0].linked[0].url == tiktok

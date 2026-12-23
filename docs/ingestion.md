@@ -91,9 +91,9 @@ Every derived field is accurate or empty. A field fills only from an explicit si
 |---|---|
 | Coordinate | Four extractors in [`extract.py`](../backend/app/services/tweet_ingest/extract.py) run in order with no position requirement or count cap. Multiple coordinates emit one draft each (`several_coordinates`). |
 | `source_url` | Every quote or external link is a footage candidate except own-status links, non-status X links, Google Maps links, and [context hosts](#context-hosts). A sole quote outranks links; else a sole candidate wins. The post that a chased X post names as its own source takes its place ([second hop](#the-chase)), and the X post lands as a mirror. Multiple candidates leave `source_url` empty (`source_ambiguous`) and land as mirrors; none raises `source_missing`. |
-| Link post date | X status links derive their UTC second from the snowflake ID (`urls.x_status_posted_at`, ignoring pre-snowflake/future IDs). Other links take dates only from [the chase](#the-chase). |
+| Link post date | X status links derive their UTC second from the snowflake ID (`urls.x_status_posted_at`, ignoring pre-snowflake/future IDs). Other links take dates from [the chase](#the-chase), on both the declared source and chased secondary sources. |
 | `from_url` (`origin_url`) | Thread provenance permalink on [`event_detections`](../backend/app/models/event.py), never the source. |
-| Source media | Media of the declared source only (`uq_media_source_id`). Without a quote, chased media fills the slot; else the thread's first own video fills it. When the second hop resolves a post that serves media, that media fills the slot; otherwise the X post's media does. Photos never auto-promote; leftover annotation videos drop because proof embeds images only. |
+| Source media | Media of each declared or chased `direct` source (`uq_media_source_id`). Without a quote, chased media fills the declared source slot; else the thread's first own video fills it. When the second hop resolves a post that serves media, that media fills the slot; otherwise the X post's media does. Chased secondary `direct` sources carry their own footage; two `direct` sources in the same detection whose files share a SHA-256 collapse into one source holding both links. Photos never auto-promote; leftover annotation videos drop because proof embeds images only. |
 | Title | First line beyond coordinates and links, cut at 120 chars on a word boundary without stripping inline tokens. Empty if none qualifies. |
 | Proof | Raw text with `t.co` expanded, stripping X media `t.co` wrappers and leading bot `@handle` tags. |
 | Stored media | Photos re-encode to `records.PHOTO_CONTENT_TYPE` (`_hero`, `_thumb`); videos store the fetched MP4. `MAX_IMAGE_SIZE` and `MAX_VIDEO_SIZE` apply before re-encoding. Oversized or unsupported media is skipped while the detection still lands. |
@@ -116,9 +116,11 @@ Live entries share [`acquire.py`](../backend/app/services/tweet_ingest/acquire.p
 
 ### The chase
 
-[`chase_thread`](../backend/app/services/tweet_ingest/chase/__init__.py) reads one target per thread: the thread's quote by status ID first, else the sole footage candidate URL. A quote joined in the archive, two distinct quotes, and ambiguous threads chase nothing. A chased post by the thread's own author is a cross-reference, not footage.
+[`chase_thread`](../backend/app/services/tweet_ingest/chase/__init__.py) first resolves the thread's primary target: the single quoted post by status ID, else the sole footage candidate URL. A quote joined in the archive and two distinct quotes skip the primary chase. A chased post by the thread's own author is a cross-reference, not footage.
 
-**Second hop:** A post that re-uploads footage often links the post it took the footage from. When the chased post is an X status whose links hold exactly one footage candidate off X, `chase._with_upstream` chases that link too and files the result on `SourcePost.upstream`. The upstream post becomes `source_url`, and the X post stays as a `direct` mirror. The second hop never reads X, so a thread costs at most one billed X read for its chase. A link that no chaser resolves, an X status link, or several candidates leave the chased X post as the source.
+[`chase_thread`](../backend/app/services/tweet_ingest/chase/__init__.py) then chases remaining importable candidates onto `TweetRecord.linked` (up to `MAX_SOURCES_PER_EVENT - 1`), so secondary and multi-source links carry their post dates and footage too. Off-X links (Bluesky, Telegram, TikTok, Facebook) are always chased; X status links stay capped at one billed read per thread, so an extra X status link is chased only when the thread has no quotes, no prior X read, and only one unchased X link.
+
+**Second hop:** A post that re-uploads footage often links the post it took the footage from. When the primary chased post is an X status whose links hold exactly one footage candidate off X, `chase._with_upstream` chases that link too and files the result on `SourcePost.upstream`. The upstream post becomes `source_url`, and the X post stays as a `direct` mirror. The second hop never reads X, so a thread costs at most one billed X read for its chase. A link that no chaser resolves, an X status link, or several candidates leave the chased X post as the source.
 
 | Target | Chaser | Fills |
 |---|---|---|
@@ -239,7 +241,7 @@ A `draft` row is **public immediately** on every read surface, badged as machine
 | `Detection` field | Written as |
 |---|---|
 | `source_url`, post date, source media | One `direct` / `unknown` source with file and link (file without URL awaits review; neither writes no source). |
-| Each mirror in `secondary_sources` | One `direct` / `unknown` source with link (dated if X status), no file. |
+| Each mirror in `secondary_sources` | One `direct` / `unknown` source with link, post date (from snowflake ID or chase), and chased file when present. Two `direct` sources in one detection with identical file SHA-256 merge into one source holding both links. |
 | Each context link in `secondary_sources` | One `context` source with [host](#context-hosts) kind, title, link, no file. |
 | Proof images | Inline `media` rows in proof HTML, never sources. |
 

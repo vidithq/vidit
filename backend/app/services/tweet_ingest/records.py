@@ -169,8 +169,8 @@ class TweetRecord:
     # The quoted post's id, when declared. Differs from ``quoted`` only where
     # resolving it takes a fetch (``chase.chase_thread`` reads it).
     quoted_status_id: str | None = None
-    # Filled by ``chase.chase_thread`` when the sole footage link is off X.
-    linked: SourcePost | None = None
+    # Filled by ``chase.chase_thread`` for chased footage links (sole or secondary).
+    linked: list[SourcePost] = field(default_factory=list)
     external_sources: list[SourceLink] = field(default_factory=list)
     # Why the chase found no footage, stamped by ``chase.chase_thread``: carries a swallowed
     # failure to the pure resolution, which tells "not readable now" from "no footage".

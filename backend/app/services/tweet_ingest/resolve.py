@@ -260,22 +260,25 @@ def sole_candidate(thread: list[TweetRecord]) -> str | None:
 
 @dataclass(frozen=True)
 class LinkSource:
-    """One file-less source an import writes from one link: a footage mirror or a context link."""
+    """One secondary source an import writes from one link: a footage mirror or a context link."""
 
     url: str
     posted_at: datetime | None = None
     role: Literal["direct", "context"] = "direct"
     capture_device: ImageryKind | None = None
     title: str = ""
+    media: list[ParsedMedia] = field(default_factory=list)
 
 
-def _link_source(url: str) -> LinkSource:
+def _link_source(url: str, footage: SourcePost | None = None) -> LinkSource:
     host = context_host(url)
     if host is not None:
         return LinkSource(
             url=url, role="context", capture_device=host.capture_device, title=host.title
         )
-    return LinkSource(url=url, posted_at=x_status_posted_at(url))
+    served = footage.posted_at if footage is not None else None
+    media = list(footage.media) if footage is not None else []
+    return LinkSource(url=url, posted_at=source_posted_at(url, served), media=media)
 
 
 def resolve_secondary_sources(
@@ -302,7 +305,10 @@ def resolve_secondary_sources(
         url = raw.strip()
         if url and url != (source_url or "").strip() and url not in cleaned:
             cleaned.append(url)
-    return [_link_source(url) for url in cleaned[: MAX_SOURCES_PER_EVENT - 1]]
+    return [
+        _link_source(url, _chased_footage(thread, url))
+        for url in cleaned[: MAX_SOURCES_PER_EVENT - 1]
+    ]
 
 
 def footage_candidates(sources: list[LinkSource]) -> list[LinkSource]:
@@ -310,17 +316,13 @@ def footage_candidates(sources: list[LinkSource]) -> list[LinkSource]:
 
 
 def _chased_footage(thread: list[TweetRecord], link: str) -> SourcePost | None:
-    """The post chased for the resolved source ``link``, filed under that exact URL (a chaser
-    returns the target as written). Callers reach this after ruling out a quote.
-    """
-    return next(
-        (
-            record.linked
-            for record in thread
-            if record.linked is not None and record.linked.url == link
-        ),
-        None,
-    )
+    """The post chased for ``link``, matched on :func:`link_identity`."""
+    target = link_identity(link)
+    for record in thread:
+        for post in record.linked:
+            if link_identity(post.url) == target:
+                return post
+    return None
 
 
 def resolve_source(thread: list[TweetRecord]) -> tuple[str | None, datetime | None]:

@@ -1768,3 +1768,135 @@ def test_cross_analyst_ingestion_creates_local_v0_and_raises_duplicate_warnings(
         fetch_media=_missing_fetcher,
     )
     assert DUPLICATE_SOURCE not in ctx_only.warnings
+
+
+def test_secondary_sources_persist_distinct_media_and_idempotent_reimport(db, owner):
+    """Two chased secondary sources with distinct bytes create two media-bearing sources and re-import as a no-op."""
+    tg_url = "https://t.me/other_nikopol/50504"
+    fb_url = "https://www.facebook.com/reel/2703502276503468"
+    tg_media = ParsedMedia("image", "https://cdn4.cdn-telegram.org/file/tg.jpg", "quote")
+    fb_media = ParsedMedia("image", "https://scontent.xx.fbcdn.net/v/fb.jpg", "quote")
+    tg_at = datetime(2026, 7, 8, 9, 0, tzinfo=UTC)
+    fb_at = datetime(2026, 7, 8, 10, 30, tzinfo=UTC)
+
+    def fetch(parsed: ParsedMedia) -> tuple[bytes, str] | None:
+        if parsed.remote_url == tg_media.remote_url:
+            return TINY_JPEG, "image/jpeg"
+        if parsed.remote_url == fb_media.remote_url:
+            return OTHER_JPEG, "image/jpeg"
+        return None
+
+    det = _detection(
+        url="https://x.com/own/status/401",
+        secondary_sources=[
+            LinkSource(url=tg_url, posted_at=tg_at, media=[tg_media]),
+            LinkSource(url=fb_url, posted_at=fb_at, media=[fb_media]),
+        ],
+    )
+    first = _persist(db, owner=owner, detections=[det], fetch_media=fetch)
+    assert len(first.created) == 1
+    row = db.get(Event, first.created[0])
+    assert row is not None
+    assert [
+        (
+            es.role,
+            [(sl.url, sl.posted_at) for sl in es.source.links],
+            es.source.media is not None,
+        )
+        for es in row.event_sources
+    ] == [
+        ("direct", [(tg_url, tg_at)], True),
+        ("direct", [(fb_url, fb_at)], True),
+    ]
+    assert row.event_sources[0].source.media.sha256 != row.event_sources[1].source.media.sha256
+
+    # Re-importing the exact same multi-source detection writes nothing.
+    second = _persist(db, owner=owner, detections=[det], fetch_media=fetch)
+    assert second.updated == []
+    assert second.skipped == [row.id]
+
+    # Partial CDN outage on re-import preserves both stored source files.
+    def fb_outage(parsed: ParsedMedia) -> tuple[bytes, str] | None:
+        if parsed.remote_url == tg_media.remote_url:
+            return TINY_JPEG, "image/jpeg"
+        return None
+
+    third = _persist(db, owner=owner, detections=[det], fetch_media=fb_outage)
+    assert third.updated == []
+    assert third.skipped == [row.id]
+    db.expire_all()
+    row = db.get(Event, first.created[0])
+    assert row is not None
+    assert all(es.source.media is not None for es in row.event_sources)
+
+
+def test_secondary_sources_with_identical_bytes_merge_into_one_source(db, owner):
+    """Two direct sources whose files share a SHA-256 collapse into one source holding both links."""
+    tg_url = "https://t.me/chan/1"
+    fb_url = "https://www.facebook.com/reel/2"
+    tg_media = ParsedMedia("image", "https://cdn4.cdn-telegram.org/file/same.jpg", "quote")
+    fb_media = ParsedMedia("image", "https://scontent.xx.fbcdn.net/v/same.jpg", "quote")
+    tg_at = datetime(2026, 7, 8, 9, 0, tzinfo=UTC)
+    fb_at = datetime(2026, 7, 8, 10, 30, tzinfo=UTC)
+
+    det = _detection(
+        url="https://x.com/own/status/402",
+        secondary_sources=[
+            LinkSource(url=fb_url, posted_at=fb_at, media=[fb_media]),
+            LinkSource(url=tg_url, posted_at=tg_at, media=[tg_media]),
+        ],
+    )
+    first = _persist(db, owner=owner, detections=[det], fetch_media=_image_fetcher)
+    assert len(first.created) == 1
+    row = db.get(Event, first.created[0])
+    assert row is not None
+    assert len(row.event_sources) == 1
+    src = row.event_sources[0].source
+    assert src.media is not None
+    assert [(sl.url, sl.posted_at) for sl in src.links] == [
+        (tg_url, tg_at),
+        (fb_url, fb_at),
+    ]
+
+    # Re-importing the merged multi-link source is idempotent.
+    second = _persist(db, owner=owner, detections=[det], fetch_media=_image_fetcher)
+    assert second.updated == []
+    assert second.skipped == [row.id]
+
+
+def test_reimport_upgrades_link_only_secondary_sources_when_media_arrives(db, owner):
+    """A previously link-only multi-source draft updates in place once re-import fetches footage."""
+    tg_url = "https://t.me/chan/10"
+    fb_url = "https://www.facebook.com/reel/20"
+    tg_media = ParsedMedia("image", "https://cdn4.cdn-telegram.org/file/10.jpg", "quote")
+    fb_media = ParsedMedia("image", "https://scontent.xx.fbcdn.net/v/20.jpg", "quote")
+
+    link_only = _detection(
+        url="https://x.com/own/status/403",
+        secondary_sources=[LinkSource(url=tg_url), LinkSource(url=fb_url)],
+    )
+    first = _persist(db, owner=owner, detections=[link_only], fetch_media=_missing_fetcher)
+    row = db.get(Event, first.created[0])
+    assert row is not None
+    assert all(es.source.media is None for es in row.event_sources)
+
+    def fetch(parsed: ParsedMedia) -> tuple[bytes, str] | None:
+        if parsed.remote_url == tg_media.remote_url:
+            return TINY_JPEG, "image/jpeg"
+        if parsed.remote_url == fb_media.remote_url:
+            return OTHER_JPEG, "image/jpeg"
+        return None
+
+    with_media = _detection(
+        url="https://x.com/own/status/403",
+        secondary_sources=[
+            LinkSource(url=tg_url, media=[tg_media]),
+            LinkSource(url=fb_url, media=[fb_media]),
+        ],
+    )
+    second = _persist(db, owner=owner, detections=[with_media], fetch_media=fetch)
+    assert second.updated == [row.id]
+    db.expire_all()
+    row = db.get(Event, first.created[0])
+    assert row is not None
+    assert all(es.source.media is not None for es in row.event_sources)
