@@ -236,8 +236,8 @@ function AssistWorkspace() {
   const sectionSpotlight = (target: AssistTourTarget) => {
     if (activeTourTarget === null) return "";
     return activeTourTarget === target
-      ? "rounded-lg ring-2 ring-orange-500/60 ring-offset-2 ring-offset-neutral-950 transition-opacity"
-      : "opacity-55 transition-opacity";
+      ? "rounded-lg ring-2 ring-orange-500 ring-offset-4 ring-offset-neutral-950 transition-opacity"
+      : "opacity-35 transition-opacity";
   };
 
   const submitMutation = useMutation(
@@ -376,6 +376,7 @@ function AssistWorkspace() {
       {activeTourStep !== null && activeTourTarget === "start" && (
         <AssistWalkthroughCard
           step={activeTourStep}
+          pointer="top-right"
           onPrev={() => goToTourStep(activeTourStep - 1)}
           onNext={() => goToTourStep(activeTourStep + 1)}
           onDismiss={dismissTour}
