@@ -4,8 +4,6 @@ import { useCallback, useState } from "react";
 import {
   AtSign,
   Bot,
-  ChevronDown,
-  ChevronRight,
   Ellipsis,
   FileArchive,
   MapPin,
@@ -204,7 +202,6 @@ function InviteCodeRow({
         <div className="inline-flex items-center gap-1">
           {redeemer && (
             <Button action={expanded ? "less" : "more"} variant="ghost" onClick={onToggle}>
-              {expanded ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
               Manage
             </Button>
           )}
@@ -317,13 +314,9 @@ export function OnboardingPanel() {
   return (
     <Card as="section">
       <header>
-        <SectionEyebrow title="Onboarding" margin="none" />
+        <SectionEyebrow title="Invite codes & onboarding" margin="none" />
         <p className="text-xs text-neutral-500 mt-0.5">
-          Every code is single-use (one code, one analyst), so each row tracks
-          one analyst&apos;s journey: archives imported, bot drafts, live
-          drafts, geolocations, last seen. Mint, share via a trusted channel,
-          then manage the code and the account from the row. Minted by names the
-          analyst who minted a code from Settings.
+          Single-use codes linked to one analyst each, with import, draft, geolocation, and last-seen counters.
         </p>
       </header>
 

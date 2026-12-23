@@ -1,4 +1,5 @@
 import uuid
+from typing import Literal
 
 from fastapi import APIRouter, Query, Request, Response, status
 
@@ -13,7 +14,9 @@ from app.ratelimit import limiter
 from app.routers._pagination import paged
 from app.schemas.admin import (
     AdminAssistRunModerationRead,
+    AdminAssistRunSummaryRead,
     AdminAssistStatsRead,
+    AdminAuditLogRead,
     AdminCaseHideResponse,
     AdminDetectionStatsRead,
     AdminEventDeleteResponse,
@@ -22,6 +25,7 @@ from app.schemas.admin import (
     AdminInviteCodeCreate,
     AdminInviteCodeRead,
     AdminMaintenanceResponse,
+    AdminOverviewRead,
     AdminPurgeDraftsResponse,
     AdminSiteModerationRead,
     AdminSourceModerationRead,
@@ -46,6 +50,16 @@ from app.services.pagination import decode_cursor, encode_cursor, page_size
 router = APIRouter()
 
 
+@router.get("/overview", response_model=AdminOverviewRead)
+def admin_overview(
+    db: DB,
+    current_user: AdminUser,
+    days: int = Query(30, ge=1, le=90),
+) -> AdminOverviewRead:
+    """Instance-wide KPIs, daily activity series, origin mix, and ingestion health."""
+    return admin_service.overview_stats(db, days=days)
+
+
 @router.get("/detection-stats", response_model=AdminDetectionStatsRead)
 def detection_stats(db: DB, current_user: AdminUser) -> AdminDetectionStatsRead:
     """Machine-extraction quality: reject-rate and missing-piece counts on the pending queue."""
@@ -53,9 +67,64 @@ def detection_stats(db: DB, current_user: AdminUser) -> AdminDetectionStatsRead:
 
 
 @router.get("/assist-stats", response_model=AdminAssistStatsRead)
-def assist_stats(db: DB, current_user: AdminUser) -> AdminAssistStatsRead:
-    """Geolocation assist operational counts, monthly spend, and recent runs (admin-only)."""
-    return assist_service.admin_assist_stats(db)
+def assist_stats(
+    db: DB,
+    current_user: AdminUser,
+    days: int = Query(30, ge=1, le=90),
+) -> AdminAssistStatsRead:
+    """Geolocation assist operational telemetry, trends, spend, performance, and errors."""
+    return assist_service.admin_assist_stats(db, days=days)
+
+
+@router.get("/assist-runs", response_model=list[AdminAssistRunSummaryRead])
+def list_assist_runs(
+    request: Request,
+    response: Response,
+    db: DB,
+    current_user: AdminUser,
+    limit: int = Query(30, ge=1),
+    cursor: Cursor = None,
+    status: Literal["active", "queued", "running", "succeeded", "failed", "cancelled"]
+    | None = Query(None),
+    mode: Literal["geolocate", "prove"] | None = Query(None),
+    outcome: Literal["place", "area", "none"] | None = Query(None),
+    author: str | None = Query(None),
+) -> list[AdminAssistRunSummaryRead]:
+    """Filterable, keyset-paged list of geolocation assist runs across all accounts."""
+    size = page_size(limit)
+    window = assist_service.list_admin_assist_runs(
+        db,
+        limit=size,
+        cursor=decode_cursor(cursor),
+        status=status,
+        mode=mode,
+        outcome=outcome,
+        author=author,
+    )
+    rows = paged(request, response, window, size, lambda r: encode_cursor(r.created_at, r.id))
+    return assist_service.serialize_admin_assist_runs(rows)
+
+
+@router.get("/audit-log", response_model=list[AdminAuditLogRead])
+def list_audit_log(
+    request: Request,
+    response: Response,
+    db: DB,
+    current_user: AdminUser,
+    limit: int = Query(25, ge=1),
+    cursor: Cursor = None,
+    scope: Literal["admin", "all"] = Query("admin"),
+) -> list[AdminAuditLogRead]:
+    """Keyset-paged admin audit trail, newest first."""
+    size = page_size(limit)
+    window = admin_service.list_audit_log(
+        db,
+        limit=size,
+        cursor=decode_cursor(cursor),
+        scope=scope,
+    )
+    rows = paged(request, response, window, size, lambda r: encode_cursor(r[0].created_at, r[0].id))
+    return admin_service.serialize_audit_log(rows)
 
 
 @router.post(
@@ -283,11 +352,17 @@ def set_assist_run_moderation(
 
 @router.get("/reports", response_model=ContentReportList)
 def list_reports(
-    db: DB, current_user: AdminUser, page: int = Query(1, ge=1), per_page: int = Query(20, ge=1)
+    db: DB,
+    current_user: AdminUser,
+    page: int = Query(1, ge=1),
+    per_page: int = Query(20, ge=1),
+    open_only: bool = Query(False),
 ) -> ContentReportList:
     """The moderation queue: open reports first, newest first within each group."""
     per_page = page_size(per_page)
-    rows, total = reports_service.list_reports(db, page=page, per_page=per_page)
+    rows, total = reports_service.list_reports(
+        db, page=page, per_page=per_page, open_only=open_only
+    )
     return ContentReportList(
         items=[ContentReportRead.model_validate(row) for row in rows],
         total=total,

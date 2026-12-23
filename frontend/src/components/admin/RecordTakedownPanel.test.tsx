@@ -4,18 +4,17 @@ import { describe, expect, it, vi } from "vitest";
 import { apiFetch } from "@/test/apiStub";
 vi.mock("@/lib/api", () => import("@/test/apiStub"));
 
-import { CaseModerationPanel } from "./CaseModerationPanel";
+import { RecordTakedownPanel } from "./RecordTakedownPanel";
 
 const ID = "44444444-4444-4444-4444-444444444444";
-const FIELD = "Case (ID or link)";
 
-describe("<CaseModerationPanel>", () => {
-  it("enables its two actions once a case ID or link is pasted", () => {
-    render(<CaseModerationPanel />);
+describe("<RecordTakedownPanel>", () => {
+  it("enables actions once a case ID or link is pasted", () => {
+    render(<RecordTakedownPanel />);
     expect(screen.getByRole("button", { name: "Restore" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Withhold" })).toBeDisabled();
 
-    fireEvent.change(screen.getByLabelText(FIELD), {
+    fireEvent.change(screen.getByLabelText("Case (ID or link)"), {
       target: { value: `https://example.org/cases/${ID}` },
     });
 
@@ -25,8 +24,8 @@ describe("<CaseModerationPanel>", () => {
 
   it("restores a withheld case in one click", async () => {
     apiFetch.mockResolvedValue({ case_id: ID, title: "Dossier", hidden_at: null });
-    render(<CaseModerationPanel />);
-    fireEvent.change(screen.getByLabelText(FIELD), { target: { value: ID } });
+    render(<RecordTakedownPanel />);
+    fireEvent.change(screen.getByLabelText("Case (ID or link)"), { target: { value: ID } });
 
     fireEvent.click(screen.getByRole("button", { name: "Restore" }));
 
@@ -37,24 +36,25 @@ describe("<CaseModerationPanel>", () => {
       }),
     );
     expect(await screen.findByText("Restored")).toBeInTheDocument();
-    expect(screen.getByText("Visible on every public read.")).toBeInTheDocument();
   });
 
-  it("hides only on the second click of its in-place confirm", async () => {
+  it("supports withholding a site, source, or assist run", async () => {
     apiFetch.mockResolvedValue({
-      case_id: ID,
-      title: "Dossier",
+      assist_run_id: ID,
       hidden_at: "2026-11-24T09:00:00Z",
     });
-    render(<CaseModerationPanel />);
-    fireEvent.change(screen.getByLabelText(FIELD), { target: { value: ID } });
+    render(<RecordTakedownPanel />);
+    fireEvent.click(screen.getByRole("button", { name: "Assist run" }));
+    fireEvent.change(screen.getByLabelText("Assist run (ID or link)"), {
+      target: { value: ID },
+    });
 
     fireEvent.click(screen.getByRole("button", { name: "Withhold" }));
     expect(apiFetch).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Confirm withhold" }));
 
     await waitFor(() =>
-      expect(apiFetch).toHaveBeenCalledWith(`/admin/cases/${ID}/moderation`, {
+      expect(apiFetch).toHaveBeenCalledWith(`/admin/assist-runs/${ID}/moderation`, {
         method: "PATCH",
         body: JSON.stringify({ hidden: true }),
       }),

@@ -146,12 +146,16 @@ REPORT_LOADS = (
 )
 
 
-def list_reports(db: Session, *, page: int, per_page: int) -> tuple[list[ContentReport], int]:
+def list_reports(
+    db: Session, *, page: int, per_page: int, open_only: bool = False
+) -> tuple[list[ContentReport], int]:
     """``ix_content_reports_queue`` carries the three order expressions in this order."""
-    total = db.query(func.count(ContentReport.id)).scalar() or 0
+    base = db.query(ContentReport)
+    if open_only:
+        base = base.filter(ContentReport.resolved_at.is_(None))
+    total = base.with_entities(func.count(ContentReport.id)).scalar() or 0
     rows = (
-        db.query(ContentReport)
-        .options(*REPORT_LOADS)
+        base.options(*REPORT_LOADS)
         .order_by(
             ContentReport.resolved_at.isnot(None),
             ContentReport.created_at.desc(),

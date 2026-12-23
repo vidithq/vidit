@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import uuid
 from collections import defaultdict
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.exc import IntegrityError
@@ -13,33 +13,64 @@ from sqlalchemy.orm import Session, selectinload
 from app.cache import invalidate_points
 from app.database import integrity_error_constraint
 from app.errors import EventNotFoundError
+from app.models.approval import EventApproval
+from app.models.archive_import_job import ArchiveImportJob
+from app.models.assist_run import AssistRun
 from app.models.audit_log import (
     ACTION_BLUESKY_HANDLE_CLEARED,
     ACTION_BLUESKY_HANDLE_LINKED,
     ACTION_DRAFT_EVENTS_PURGED,
     ACTION_EVENT_HARD_DELETED,
     ACTION_EVENT_SOFT_DELETED,
+    ACTION_FAILED_LOGIN,
     ACTION_INVITE_MINTING_DISABLED,
     ACTION_INVITE_MINTING_ENABLED,
+    ACTION_LOGIN,
+    ACTION_LOGOUT,
+    ACTION_PASSWORD_CHANGED,
+    ACTION_PASSWORD_RESET_COMPLETED,
+    ACTION_PASSWORD_RESET_REQUESTED,
+    ACTION_REGISTER_CONFIRMED,
+    ACTION_REGISTER_PENDING,
+    ACTION_REGISTER_RESENT,
+    ACTION_TERMS_ACCEPTED,
     ACTION_USER_HARD_DELETED,
     ACTION_USER_RESTORED,
     ACTION_USER_SOFT_DELETED,
     ACTION_X_HANDLE_CLEARED,
     ACTION_X_HANDLE_LINKED,
+    AuditLog,
 )
+from app.models.bot_mention import (
+    BlueskyBotCursor,
+    BlueskyBotMention,
+    BotCatchUpCursor,
+    BotMention,
+)
+from app.models.case import Case
+from app.models.content_report import ContentReport
 from app.models.event import (
     STATUS_CLOSED,
     STATUS_DRAFT,
+    STATUS_GEOLOCATED,
     Event,
 )
+from app.models.invite_code import InviteCode
 from app.models.media import Media
+from app.models.site import Site
 from app.models.source import EVIDENCE_ROLES, EventSource, Source, SourceLink
 from app.models.upload import Upload
 from app.models.user import User
 from app.schemas.admin import (
+    AdminActivityDayBucketRead,
+    AdminAuditLogRead,
+    AdminBotAnalystStatRead,
     AdminDetectionStatsRead,
     AdminEventDeleteResponse,
     AdminEventDeleteSourceRead,
+    AdminNamedCountRead,
+    AdminOverviewRead,
+    AdminPipelineHealthRead,
     AdminPurgeDraftsResponse,
     AdminUserDeleteResponse,
     AdminUserRestoreResponse,
@@ -56,6 +87,7 @@ from app.services.evidence_intake import (
     sweep_unreferenced,
     unreferenced,
 )
+from app.services.pagination import keyset_before
 from app.services.row_locks import lock_row
 from app.services.security import bump_token_version
 from app.services.sites.reads import owned_site_objects
@@ -550,3 +582,404 @@ def detection_quality_stats(db: Session) -> AdminDetectionStatsRead:
         pending_missing_proof_image=int(missing_proof_image),
         pending_missing_source_url=int(missing_source_url),
     )
+
+
+_SELF_SERVICE_AUDIT_ACTIONS = (
+    ACTION_LOGIN,
+    ACTION_FAILED_LOGIN,
+    ACTION_LOGOUT,
+    ACTION_REGISTER_PENDING,
+    ACTION_REGISTER_RESENT,
+    ACTION_REGISTER_CONFIRMED,
+    ACTION_PASSWORD_RESET_REQUESTED,
+    ACTION_PASSWORD_RESET_COMPLETED,
+    ACTION_PASSWORD_CHANGED,
+    ACTION_TERMS_ACCEPTED,
+)
+
+
+def overview_stats(db: Session, *, days: int = 30) -> AdminOverviewRead:
+    """Aggregate platform KPIs, daily activity series, origin mix, and ingestion pipeline health."""
+    now = datetime.now(UTC)
+    today_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    window_start = today_start - timedelta(days=days - 1)
+    prev_window_start = window_start - timedelta(days=days)
+
+    total_users, active_users, new_users, prev_new_users = (
+        db.query(
+            func.count(User.id),
+            func.count(User.id).filter(User.last_seen_at >= window_start),
+            func.count(User.id).filter(User.created_at >= window_start),
+            func.count(User.id).filter(
+                User.created_at >= prev_window_start, User.created_at < window_start
+            ),
+        )
+        .filter(User.deleted_at.is_(None))
+        .one()
+    )
+
+    (
+        total_geolocated,
+        period_geolocated,
+        prev_period_geolocated,
+        total_drafts,
+        period_drafts,
+        prev_period_drafts,
+        period_closed_drafts,
+    ) = (
+        db.query(
+            func.count(Event.id).filter(Event.status == STATUS_GEOLOCATED),
+            func.count(Event.id).filter(
+                Event.status == STATUS_GEOLOCATED,
+                func.coalesce(Event.geolocated_at, Event.created_at) >= window_start,
+            ),
+            func.count(Event.id).filter(
+                Event.status == STATUS_GEOLOCATED,
+                func.coalesce(Event.geolocated_at, Event.created_at) >= prev_window_start,
+                func.coalesce(Event.geolocated_at, Event.created_at) < window_start,
+            ),
+            func.count(Event.id).filter(Event.status == STATUS_DRAFT),
+            func.count(Event.id).filter(
+                Event.status == STATUS_DRAFT,
+                Event.created_at >= window_start,
+            ),
+            func.count(Event.id).filter(
+                Event.status == STATUS_DRAFT,
+                Event.created_at >= prev_window_start,
+                Event.created_at < window_start,
+            ),
+            func.count(Event.id).filter(
+                Event.status == STATUS_CLOSED,
+                Event.version_no == 0,
+                func.coalesce(Event.closed_at, Event.created_at) >= window_start,
+            ),
+        )
+        .filter(Event.deleted_at.is_(None))
+        .one()
+    )
+
+    total_cases, period_cases = (
+        db.query(
+            func.count(Case.id),
+            func.count(Case.id).filter(Case.created_at >= window_start),
+        )
+        .filter(Case.deleted_at.is_(None))
+        .one()
+    )
+    total_sites, period_sites = db.query(
+        func.count(Site.id),
+        func.count(Site.id).filter(Site.created_at >= window_start),
+    ).one()
+    total_sources, period_sources, prev_period_sources, draft_sources = (
+        db.query(
+            func.count(Source.id),
+            func.count(Source.id).filter(Source.created_at >= window_start),
+            func.count(Source.id).filter(
+                Source.created_at >= prev_window_start, Source.created_at < window_start
+            ),
+            func.count(Source.id).filter(Source.version_no == 0),
+        )
+        .filter(Source.deleted_at.is_(None), Source.head_id.is_(None))
+        .one()
+    )
+    total_approvals, period_approvals, prev_period_approvals = db.query(
+        func.count(EventApproval.id),
+        func.count(EventApproval.id).filter(EventApproval.created_at >= window_start),
+        func.count(EventApproval.id).filter(
+            EventApproval.created_at >= prev_window_start,
+            EventApproval.created_at < window_start,
+        ),
+    ).one()
+
+    total_reports, open_reports = db.query(
+        func.count(ContentReport.id),
+        func.count(ContentReport.id).filter(ContentReport.resolved_at.is_(None)),
+    ).one()
+
+    active_invite_codes, redeemed_invite_codes = db.query(
+        func.count(InviteCode.id).filter(
+            InviteCode.used_at.is_(None),
+            InviteCode.revoked_at.is_(None),
+            or_(InviteCode.expires_at.is_(None), InviteCode.expires_at > now),
+        ),
+        func.count(InviteCode.id).filter(InviteCode.used_at.is_not(None)),
+    ).one()
+    analysts_with_geolocations = (
+        db.query(func.count(func.distinct(Event.owner_id)))
+        .filter(Event.status == STATUS_GEOLOCATED, Event.deleted_at.is_(None))
+        .scalar()
+        or 0
+    )
+
+    # Zero-filled daily activity buckets over the selected window.
+    activity_map: dict[str, dict[str, int]] = {}
+    for offset in range(days):
+        day_key = (window_start + timedelta(days=offset)).date().isoformat()
+        activity_map[day_key] = {
+            "geolocated_events": 0,
+            "draft_events": 0,
+            "assist_runs": 0,
+            "new_users": 0,
+            "new_sources": 0,
+            "bot_mentions": 0,
+            "x_bot_mentions": 0,
+            "bluesky_bot_mentions": 0,
+        }
+
+    event_rows = (
+        db.query(Event.status, Event.origin, Event.created_at, Event.geolocated_at)
+        .filter(
+            Event.deleted_at.is_(None),
+            or_(Event.created_at >= window_start, Event.geolocated_at >= window_start),
+        )
+        .all()
+    )
+    origin_counts: dict[str, int] = defaultdict(int)
+    for status_val, origin, created_at, geolocated_at in event_rows:
+        if created_at >= window_start:
+            origin_counts[origin] += 1
+        if status_val == STATUS_GEOLOCATED:
+            stamp = geolocated_at or created_at
+            if stamp >= window_start:
+                day_key = stamp.astimezone(UTC).date().isoformat()
+                if day_key in activity_map:
+                    activity_map[day_key]["geolocated_events"] += 1
+        elif status_val == STATUS_DRAFT and created_at >= window_start:
+            day_key = created_at.astimezone(UTC).date().isoformat()
+            if day_key in activity_map:
+                activity_map[day_key]["draft_events"] += 1
+
+    assist_dates = db.query(AssistRun.created_at).filter(AssistRun.created_at >= window_start).all()
+    for (created_at,) in assist_dates:
+        day_key = created_at.astimezone(UTC).date().isoformat()
+        if day_key in activity_map:
+            activity_map[day_key]["assist_runs"] += 1
+
+    user_dates = (
+        db.query(User.created_at)
+        .filter(User.deleted_at.is_(None), User.created_at >= window_start)
+        .all()
+    )
+    for (created_at,) in user_dates:
+        day_key = created_at.astimezone(UTC).date().isoformat()
+        if day_key in activity_map:
+            activity_map[day_key]["new_users"] += 1
+
+    source_rows = (
+        db.query(Source.capture_device, Source.created_at)
+        .filter(
+            Source.deleted_at.is_(None),
+            Source.head_id.is_(None),
+            Source.created_at >= window_start,
+        )
+        .all()
+    )
+    device_counts: dict[str, int] = defaultdict(int)
+    for capture_device, created_at in source_rows:
+        device_counts[capture_device or "unspecified"] += 1
+        day_key = created_at.astimezone(UTC).date().isoformat()
+        if day_key in activity_map:
+            activity_map[day_key]["new_sources"] += 1
+
+    # Bot mentions across both current and previous windows for trend, daily chart, outcomes, top users.
+    x_mention_rows = (
+        db.query(
+            BotMention.author_x_handle,
+            BotMention.status,
+            BotMention.outcome,
+            BotMention.created_event_count,
+            BotMention.created_at,
+        )
+        .filter(BotMention.created_at >= prev_window_start)
+        .all()
+    )
+    bsky_mention_rows = (
+        db.query(
+            BlueskyBotMention.author_handle,
+            BlueskyBotMention.status,
+            BlueskyBotMention.outcome,
+            BlueskyBotMention.created_event_count,
+            BlueskyBotMention.created_at,
+        )
+        .filter(BlueskyBotMention.created_at >= prev_window_start)
+        .all()
+    )
+
+    period_bot_mentions = 0
+    prev_period_bot_mentions = 0
+    period_bot_events_created = 0
+    bot_outcome_counts: dict[str, int] = defaultdict(int)
+    bot_analyst_acc: dict[tuple[str, str], dict[str, int]] = defaultdict(
+        lambda: {"mentions": 0, "events": 0}
+    )
+
+    for platform, mention_rows in (("x", x_mention_rows), ("bluesky", bsky_mention_rows)):
+        for handle, status_val, outcome, created_ev_count, created_at in mention_rows:
+            if created_at < window_start:
+                prev_period_bot_mentions += 1
+                continue
+            period_bot_mentions += 1
+            ev_count = int(created_ev_count or 0)
+            period_bot_events_created += ev_count
+            day_key = created_at.astimezone(UTC).date().isoformat()
+            if day_key in activity_map:
+                activity_map[day_key]["bot_mentions"] += 1
+                if platform == "x":
+                    activity_map[day_key]["x_bot_mentions"] += 1
+                else:
+                    activity_map[day_key]["bluesky_bot_mentions"] += 1
+            outcome_key = outcome if outcome is not None else status_val
+            bot_outcome_counts[outcome_key] += 1
+            if handle:
+                key = (platform, handle)
+                bot_analyst_acc[key]["mentions"] += 1
+                bot_analyst_acc[key]["events"] += ev_count
+
+    daily_activity = [
+        AdminActivityDayBucketRead(date=day_key, **counts)
+        for day_key, counts in activity_map.items()
+    ]
+    events_by_origin = [
+        AdminNamedCountRead(key=k, count=v)
+        for k, v in sorted(origin_counts.items(), key=lambda kv: (-kv[1], kv[0]))
+    ]
+    bot_outcomes = [
+        AdminNamedCountRead(key=k, count=v)
+        for k, v in sorted(bot_outcome_counts.items(), key=lambda kv: (-kv[1], kv[0]))
+    ]
+    top_bot_analysts = [
+        AdminBotAnalystStatRead(
+            handle=handle,
+            platform="x" if platform == "x" else "bluesky",
+            mention_count=stats["mentions"],
+            events_created=stats["events"],
+        )
+        for (platform, handle), stats in sorted(
+            bot_analyst_acc.items(),
+            key=lambda kv: (-kv[1]["mentions"], -kv[1]["events"], kv[0][1]),
+        )[:6]
+    ]
+    sources_by_capture_device = [
+        AdminNamedCountRead(key=k, count=v)
+        for k, v in sorted(device_counts.items(), key=lambda kv: (-kv[1], kv[0]))
+    ]
+
+    x_queued, x_done, x_failed = db.query(
+        func.count(BotMention.id).filter(BotMention.status.in_(("queued", "running"))),
+        func.count(BotMention.id).filter(
+            BotMention.status == "done", BotMention.created_at >= window_start
+        ),
+        func.count(BotMention.id).filter(
+            BotMention.status == "failed", BotMention.created_at >= window_start
+        ),
+    ).one()
+    x_cursor = db.query(BotCatchUpCursor.pulled_at).first()
+
+    bsky_queued, bsky_done, bsky_failed = db.query(
+        func.count(BlueskyBotMention.id).filter(
+            BlueskyBotMention.status.in_(("queued", "running"))
+        ),
+        func.count(BlueskyBotMention.id).filter(
+            BlueskyBotMention.status == "done", BlueskyBotMention.created_at >= window_start
+        ),
+        func.count(BlueskyBotMention.id).filter(
+            BlueskyBotMention.status == "failed", BlueskyBotMention.created_at >= window_start
+        ),
+    ).one()
+    bsky_cursor = db.query(BlueskyBotCursor.polled_at).first()
+
+    archive_active, archive_done, archive_failed = db.query(
+        func.count(ArchiveImportJob.id).filter(ArchiveImportJob.status.in_(("queued", "running"))),
+        func.count(ArchiveImportJob.id).filter(
+            ArchiveImportJob.status == "done", ArchiveImportJob.created_at >= window_start
+        ),
+        func.count(ArchiveImportJob.id).filter(
+            ArchiveImportJob.status == "failed", ArchiveImportJob.created_at >= window_start
+        ),
+    ).one()
+
+    pipelines = AdminPipelineHealthRead(
+        x_bot_queued=int(x_queued),
+        x_bot_done_window=int(x_done),
+        x_bot_failed_window=int(x_failed),
+        x_bot_last_polled_at=x_cursor[0] if x_cursor is not None else None,
+        bluesky_bot_queued=int(bsky_queued),
+        bluesky_bot_done_window=int(bsky_done),
+        bluesky_bot_failed_window=int(bsky_failed),
+        bluesky_bot_last_polled_at=bsky_cursor[0] if bsky_cursor is not None else None,
+        archive_imports_active=int(archive_active),
+        archive_imports_done_window=int(archive_done),
+        archive_imports_failed_window=int(archive_failed),
+    )
+
+    return AdminOverviewRead(
+        window_days=days,
+        total_users=int(total_users),
+        active_users=int(active_users),
+        new_users=int(new_users),
+        prev_new_users=int(prev_new_users),
+        total_geolocated_events=int(total_geolocated),
+        period_geolocated_events=int(period_geolocated),
+        prev_period_geolocated_events=int(prev_period_geolocated),
+        total_draft_events=int(total_drafts),
+        period_draft_events=int(period_drafts),
+        prev_period_draft_events=int(prev_period_drafts),
+        period_closed_drafts=int(period_closed_drafts),
+        total_cases=int(total_cases),
+        period_cases=int(period_cases),
+        total_sites=int(total_sites),
+        period_sites=int(period_sites),
+        total_sources=int(total_sources),
+        period_sources=int(period_sources),
+        prev_period_sources=int(prev_period_sources),
+        draft_sources=int(draft_sources),
+        total_approvals=int(total_approvals),
+        period_approvals=int(period_approvals),
+        prev_period_approvals=int(prev_period_approvals),
+        period_bot_mentions=period_bot_mentions,
+        prev_period_bot_mentions=prev_period_bot_mentions,
+        period_bot_events_created=period_bot_events_created,
+        period_bot_unique_analysts=len(bot_analyst_acc),
+        open_reports=int(open_reports),
+        total_reports=int(total_reports),
+        active_invite_codes=int(active_invite_codes),
+        redeemed_invite_codes=int(redeemed_invite_codes),
+        analysts_with_geolocations=int(analysts_with_geolocations),
+        daily_activity=daily_activity,
+        events_by_origin=events_by_origin,
+        bot_outcomes=bot_outcomes,
+        top_bot_analysts=top_bot_analysts,
+        sources_by_capture_device=sources_by_capture_device,
+        pipelines=pipelines,
+        detection_stats=detection_quality_stats(db),
+    )
+
+
+def list_audit_log(
+    db: Session,
+    *,
+    limit: int,
+    cursor: tuple[datetime, uuid.UUID] | None = None,
+    scope: str = "admin",
+) -> list[tuple[AuditLog, str | None]]:
+    """Keyset-paged audit trail, newest first."""
+    query = db.query(AuditLog, User.username).outerjoin(User, AuditLog.actor_id == User.id)
+    if scope == "admin":
+        query = query.filter(AuditLog.action.notin_(_SELF_SERVICE_AUDIT_ACTIONS))
+    if cursor is not None:
+        query = query.filter(keyset_before((AuditLog.created_at, AuditLog.id), cursor))
+    rows = query.order_by(AuditLog.created_at.desc(), AuditLog.id.desc()).limit(limit + 1).all()
+    return [(row, username) for row, username in rows]
+
+
+def serialize_audit_log(rows: list[tuple[AuditLog, str | None]]) -> list[AdminAuditLogRead]:
+    return [
+        AdminAuditLogRead(
+            id=row.id,
+            action=row.action,
+            actor_username=username,
+            target=row.target,
+            created_at=row.created_at,
+        )
+        for row, username in rows
+    ]

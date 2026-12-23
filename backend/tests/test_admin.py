@@ -1125,3 +1125,207 @@ def test_detection_stats_move_by(admin_user, regular_user, db, rows, delta):
     }
     if after["machine_total"]:
         assert abs(after["reject_rate"] - after["machine_rejected"] / after["machine_total"]) < 1e-9
+
+
+def test_admin_overview_aggregates_activity_origins_and_pipelines(admin_user, regular_user, db):
+    from app.models.assist_run import AssistRun
+    from app.models.content_report import ContentReport
+
+    now = datetime.now(UTC)
+    ev = make_event(db, author=regular_user, status=STATUS_GEOLOCATED, title="Overview geo")
+    db.add(
+        AssistRun(
+            user_id=regular_user.id,
+            mode="geolocate",
+            status="succeeded",
+            outcome="place",
+            source_kind="link",
+            cost_usd=1.25,
+            duration_s=45.0,
+            published_event_id=ev.id,
+            created_at=now,
+        )
+    )
+    db.add(
+        ContentReport(
+            event_id=ev.id,
+            reason="other",
+            details="Needs review",
+            created_at=now,
+        )
+    )
+    db.add(
+        ArchiveImportJob(
+            owner_id=regular_user.id,
+            zip_key="archive-imports/test.zip",
+            status="failed",
+            created_at=now,
+        )
+    )
+    db.add(
+        Source(
+            owner_id=regular_user.id,
+            title="Drone clip",
+            capture_device="drone",
+            created_at=now,
+        )
+    )
+    mention = BotMention(
+        mention_post_id=987654321,
+        author_x_handle="bot_tester",
+        status="done",
+        outcome="created",
+        created_event_count=1,
+        created_at=now,
+        processed_at=now,
+    )
+    db.add(mention)
+    db.commit()
+
+    try:
+        resp = client.get("/api/v1/admin/overview?days=7", headers=login_as(client, admin_user))
+        assert resp.status_code == 200, resp.text
+        body = resp.json()
+        assert body["window_days"] == 7
+        assert len(body["daily_activity"]) == 7
+        assert body["total_geolocated_events"] >= 1
+        assert body["period_geolocated_events"] >= 1
+        assert body["period_sources"] >= 1
+        assert body["period_bot_mentions"] >= 1
+        assert body["period_bot_events_created"] >= 1
+        assert body["open_reports"] >= 1
+        assert body["pipelines"]["archive_imports_failed_window"] >= 1
+        assert any(item["key"] == "manual" for item in body["events_by_origin"])
+        assert any(item["key"] == "drone" for item in body["sources_by_capture_device"])
+        assert any(item["handle"] == "bot_tester" for item in body["top_bot_analysts"])
+        assert sum(b["assist_runs"] for b in body["daily_activity"]) >= 1
+        assert sum(b["bot_mentions"] for b in body["daily_activity"]) >= 1
+    finally:
+        db.delete(mention)
+        db.commit()
+
+
+def test_admin_assist_stats_trends_top_analysts_errors_and_runs_filter(
+    admin_user, regular_user, db
+):
+    from app.models.assist_run import AssistRun
+
+    now = datetime.now(UTC)
+    ev = make_event(db, author=regular_user, status=STATUS_GEOLOCATED, title="Assist published")
+    # Current window runs
+    db.add_all(
+        [
+            AssistRun(
+                user_id=regular_user.id,
+                mode="geolocate",
+                status="succeeded",
+                outcome="place",
+                source_kind="link",
+                title="Run A",
+                cost_usd=1.0,
+                duration_s=40.0,
+                published_event_id=ev.id,
+                created_at=now - timedelta(days=1),
+            ),
+            AssistRun(
+                user_id=regular_user.id,
+                mode="prove",
+                status="failed",
+                source_kind="upload",
+                title="Run B",
+                cost_usd=0.5,
+                duration_s=80.0,
+                error_message="Run timed out before completing.",
+                created_at=now,
+            ),
+            # Previous 7d window run for trend comparison
+            AssistRun(
+                user_id=admin_user.id,
+                mode="geolocate",
+                status="succeeded",
+                outcome="place",
+                source_kind="link",
+                title="Prev run",
+                cost_usd=2.0,
+                duration_s=100.0,
+                created_at=now - timedelta(days=9),
+            ),
+        ]
+    )
+    db.commit()
+
+    headers = login_as(client, admin_user)
+    stats_resp = client.get("/api/v1/admin/assist-stats?days=7", headers=headers)
+    assert stats_resp.status_code == 200, stats_resp.text
+    stats = stats_resp.json()
+    assert stats["window_days"] == 7
+    assert len(stats["daily_series"]) == 7
+    assert stats["period_total_runs"] == 2
+    assert stats["period_place_runs"] == 1
+    assert stats["period_failed_runs"] == 1
+    assert stats["period_published_runs"] == 1
+    assert stats["period_avg_cost_usd"] == 0.75
+    assert stats["period_median_duration_s"] == 60.0
+    assert stats["prev_period_total_runs"] == 1
+    assert stats["prev_period_avg_cost_usd"] == 2.0
+    assert stats["prev_period_median_duration_s"] == 100.0
+    assert stats["top_analysts"][0]["username"] == regular_user.username
+    assert stats["top_analysts"][0]["run_count"] == 2
+    assert stats["top_errors"][0]["message"] == "Run timed out before completing."
+    assert stats["top_errors"][0]["count"] == 1
+
+    # Filtered runs endpoint + cursor paging
+    failed_resp = client.get("/api/v1/admin/assist-runs?status=failed&mode=prove", headers=headers)
+    assert failed_resp.status_code == 200
+    failed_rows = failed_resp.json()
+    assert len(failed_rows) == 1
+    assert failed_rows[0]["title"] == "Run B"
+    assert failed_rows[0]["error_message"] == "Run timed out before completing."
+
+    paged_resp = client.get("/api/v1/admin/assist-runs?limit=1", headers=headers)
+    assert paged_resp.status_code == 200
+    assert len(paged_resp.json()) == 1
+    assert 'rel="next"' in paged_resp.headers.get("link", "")
+
+
+def test_admin_audit_log_and_reports_open_only(admin_user, regular_user, db):
+    from app.models.content_report import ContentReport
+
+    headers = login_as(client, admin_user)
+    db.add(AuditLog(actor_id=admin_user.id, action=ACTION_LOGIN))
+    db.commit()
+    # Create an admin audit entry via invite code mint
+    mint = client.post("/api/v1/admin/invite-codes", json={}, headers=headers)
+    assert mint.status_code == 201
+
+    admin_only = client.get("/api/v1/admin/audit-log?scope=admin", headers=headers)
+    assert admin_only.status_code == 200
+    actions = [row["action"] for row in admin_only.json()]
+    assert "invite_created" in actions
+    assert ACTION_LOGIN not in actions
+
+    all_events = client.get("/api/v1/admin/audit-log?scope=all", headers=headers)
+    assert all_events.status_code == 200
+    assert ACTION_LOGIN in [row["action"] for row in all_events.json()]
+
+    ev = make_event(db, author=regular_user, status=STATUS_GEOLOCATED, title="Report filter event")
+    db.add_all(
+        [
+            ContentReport(event_id=ev.id, reason="other", details="Open one"),
+            ContentReport(
+                event_id=ev.id,
+                reason="other",
+                details="Resolved one",
+                resolution="dismissed",
+                resolved_at=datetime.now(UTC),
+                resolved_by_id=admin_user.id,
+            ),
+        ]
+    )
+    db.commit()
+
+    open_resp = client.get("/api/v1/admin/reports?open_only=true", headers=headers)
+    assert open_resp.status_code == 200
+    open_items = open_resp.json()["items"]
+    assert all(item["resolved_at"] is None for item in open_items)
+    assert any(item["details"] == "Open one" for item in open_items)

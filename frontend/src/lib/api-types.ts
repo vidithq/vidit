@@ -24,6 +24,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/assist-runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Assist Runs
+         * @description Filterable, keyset-paged list of geolocation assist runs across all accounts.
+         */
+        get: operations["list_assist_runs_api_v1_admin_assist_runs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/assist-runs/{run_id}/moderation": {
         parameters: {
             query?: never;
@@ -53,9 +73,29 @@ export interface paths {
         };
         /**
          * Assist Stats
-         * @description Geolocation assist operational counts, monthly spend, and recent runs (admin-only).
+         * @description Geolocation assist operational telemetry, trends, spend, performance, and errors.
          */
         get: operations["assist_stats_api_v1_admin_assist_stats_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/audit-log": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Audit Log
+         * @description Keyset-paged admin audit trail, newest first.
+         */
+        get: operations["list_audit_log_api_v1_admin_audit_log_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -242,6 +282,26 @@ export interface paths {
          * @description Email every analyst holding unpublished drafts.
          */
         post: operations["maintenance_send_completion_digests_api_v1_admin_maintenance_send_completion_digests_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Admin Overview
+         * @description Instance-wide KPIs, daily activity series, origin mix, and ingestion health.
+         */
+        get: operations["admin_overview_api_v1_admin_overview_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2617,6 +2677,107 @@ export interface components {
             period: string;
         };
         /**
+         * AdminActivityDayBucketRead
+         * @description One UTC day of instance-wide publishing, drafts, sources, bots, assist runs, and signups.
+         */
+        AdminActivityDayBucketRead: {
+            /** Assist Runs */
+            assist_runs: number;
+            /**
+             * Bluesky Bot Mentions
+             * @default 0
+             */
+            bluesky_bot_mentions: number;
+            /**
+             * Bot Mentions
+             * @default 0
+             */
+            bot_mentions: number;
+            /** Date */
+            date: string;
+            /** Draft Events */
+            draft_events: number;
+            /** Geolocated Events */
+            geolocated_events: number;
+            /**
+             * New Sources
+             * @default 0
+             */
+            new_sources: number;
+            /** New Users */
+            new_users: number;
+            /**
+             * X Bot Mentions
+             * @default 0
+             */
+            x_bot_mentions: number;
+        };
+        /**
+         * AdminAssistAnalystStatRead
+         * @description Per-analyst assist usage, outcomes, and spend over the selected window.
+         */
+        AdminAssistAnalystStatRead: {
+            /** Avg Duration S */
+            avg_duration_s?: number | null;
+            /** Failed Runs */
+            failed_runs: number;
+            /** Geolocate Runs */
+            geolocate_runs: number;
+            /** Place Runs */
+            place_runs: number;
+            /** Prove Runs */
+            prove_runs: number;
+            /** Published Runs */
+            published_runs: number;
+            /** Run Count */
+            run_count: number;
+            /** Spend Usd */
+            spend_usd: number;
+            /** Username */
+            username: string;
+        };
+        /**
+         * AdminAssistDayBucketRead
+         * @description One UTC day of assist run volume, outcomes, spend, and performance.
+         */
+        AdminAssistDayBucketRead: {
+            /** Area Runs */
+            area_runs: number;
+            /** Avg Cost Usd */
+            avg_cost_usd?: number | null;
+            /** Avg Duration S */
+            avg_duration_s?: number | null;
+            /** Cancelled Runs */
+            cancelled_runs: number;
+            /** Date */
+            date: string;
+            /** Failed Runs */
+            failed_runs: number;
+            /** None Runs */
+            none_runs: number;
+            /** Place Runs */
+            place_runs: number;
+            /** Spend Usd */
+            spend_usd: number;
+            /** Total Runs */
+            total_runs: number;
+        };
+        /**
+         * AdminAssistErrorStatRead
+         * @description Grouped failure reason across failed assist runs in the selected window.
+         */
+        AdminAssistErrorStatRead: {
+            /** Count */
+            count: number;
+            /**
+             * Last Seen At
+             * Format: date-time
+             */
+            last_seen_at: string;
+            /** Message */
+            message: string;
+        };
+        /**
          * AdminAssistRunModerationRead
          * @description Response for ``PATCH /admin/assist-runs/{id}/moderation``: the stamp the run now carries
          *     (``None`` once restored).
@@ -2632,7 +2793,7 @@ export interface components {
         };
         /**
          * AdminAssistRunSummaryRead
-         * @description One recent geolocation assist run in the admin monitoring panel (includes spend).
+         * @description One geolocation assist run in the admin console (includes spend and error).
          */
         AdminAssistRunSummaryRead: {
             /** Author Username */
@@ -2646,6 +2807,8 @@ export interface components {
             created_at: string;
             /** Duration S */
             duration_s?: number | null;
+            /** Error Message */
+            error_message?: string | null;
             /**
              * Id
              * Format: uuid
@@ -2661,6 +2824,12 @@ export interface components {
             /** Published Event Id */
             published_event_id?: string | null;
             /**
+             * Source Kind
+             * @default link
+             * @enum {string}
+             */
+            source_kind: "link" | "upload" | "osa" | "source";
+            /**
              * Status
              * @enum {string}
              */
@@ -2670,7 +2839,7 @@ export interface components {
         };
         /**
          * AdminAssistStatsRead
-         * @description Operational telemetry and spend monitoring for geolocation assist (admin-only).
+         * @description Operational telemetry, trends, spend, performance, and errors for geolocation assist.
          */
         AdminAssistStatsRead: {
             /** Active Runs */
@@ -2679,10 +2848,20 @@ export interface components {
             allowed_usernames: string[];
             /** Budget Exhausted */
             budget_exhausted: boolean;
+            /**
+             * By Source Kind
+             * @default []
+             */
+            by_source_kind: components["schemas"]["AdminNamedCountRead"][];
             /** Daily Geolocate Limit */
             daily_geolocate_limit: number;
             /** Daily Prove Limit */
             daily_prove_limit: number;
+            /**
+             * Daily Series
+             * @default []
+             */
+            daily_series: components["schemas"]["AdminAssistDayBucketRead"][];
             /** Enabled */
             enabled: boolean;
             /** Month Area Runs */
@@ -2699,6 +2878,11 @@ export interface components {
             month_none_runs: number;
             /** Month Place Runs */
             month_place_runs: number;
+            /**
+             * Month Projected Spend Usd
+             * @default 0
+             */
+            month_projected_spend_usd: number;
             /** Month Prove Runs */
             month_prove_runs: number;
             /** Month Spend Usd */
@@ -2707,6 +2891,86 @@ export interface components {
             month_total_runs: number;
             /** Monthly Budget Usd */
             monthly_budget_usd: number;
+            /**
+             * Period Area Runs
+             * @default 0
+             */
+            period_area_runs: number;
+            /** Period Avg Cost Usd */
+            period_avg_cost_usd?: number | null;
+            /** Period Avg Duration S */
+            period_avg_duration_s?: number | null;
+            /**
+             * Period Cancelled Runs
+             * @default 0
+             */
+            period_cancelled_runs: number;
+            /**
+             * Period Failed Runs
+             * @default 0
+             */
+            period_failed_runs: number;
+            /** Period Failure Rate */
+            period_failure_rate?: number | null;
+            /**
+             * Period Geolocate Runs
+             * @default 0
+             */
+            period_geolocate_runs: number;
+            /** Period Median Duration S */
+            period_median_duration_s?: number | null;
+            /**
+             * Period None Runs
+             * @default 0
+             */
+            period_none_runs: number;
+            /** Period P90 Duration S */
+            period_p90_duration_s?: number | null;
+            /** Period Place Rate */
+            period_place_rate?: number | null;
+            /**
+             * Period Place Runs
+             * @default 0
+             */
+            period_place_runs: number;
+            /**
+             * Period Prove Runs
+             * @default 0
+             */
+            period_prove_runs: number;
+            /**
+             * Period Published Runs
+             * @default 0
+             */
+            period_published_runs: number;
+            /**
+             * Period Spend Usd
+             * @default 0
+             */
+            period_spend_usd: number;
+            /**
+             * Period Total Runs
+             * @default 0
+             */
+            period_total_runs: number;
+            /** Prev Period Avg Cost Usd */
+            prev_period_avg_cost_usd?: number | null;
+            /** Prev Period Failure Rate */
+            prev_period_failure_rate?: number | null;
+            /** Prev Period Median Duration S */
+            prev_period_median_duration_s?: number | null;
+            /** Prev Period Place Rate */
+            prev_period_place_rate?: number | null;
+            /**
+             * Prev Period Spend Usd
+             * @default 0
+             */
+            prev_period_spend_usd: number;
+            /**
+             * Prev Period Total Runs
+             * @default 0
+             */
+            prev_period_total_runs: number;
             /** Recent Runs */
             recent_runs: components["schemas"]["AdminAssistRunSummaryRead"][];
             /** Today Geolocate Runs */
@@ -2715,6 +2979,62 @@ export interface components {
             today_prove_runs: number;
             /** Today Spend Usd */
             today_spend_usd: number;
+            /**
+             * Top Analysts
+             * @default []
+             */
+            top_analysts: components["schemas"]["AdminAssistAnalystStatRead"][];
+            /**
+             * Top Errors
+             * @default []
+             */
+            top_errors: components["schemas"]["AdminAssistErrorStatRead"][];
+            /**
+             * Window Days
+             * @default 30
+             */
+            window_days: number;
+        };
+        /**
+         * AdminAuditLogRead
+         * @description One entry from ``audit_log`` for the admin activity trail.
+         */
+        AdminAuditLogRead: {
+            /** Action */
+            action: string;
+            /** Actor Username */
+            actor_username?: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Target */
+            target?: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /**
+         * AdminBotAnalystStatRead
+         * @description Per-handle bot usage summary over the selected window.
+         */
+        AdminBotAnalystStatRead: {
+            /** Events Created */
+            events_created: number;
+            /** Handle */
+            handle: string;
+            /** Mention Count */
+            mention_count: number;
+            /**
+             * Platform
+             * @enum {string}
+             */
+            platform: "x" | "bluesky";
         };
         /**
          * AdminCaseHideResponse
@@ -2962,6 +3282,177 @@ export interface components {
             digest_send_failures: number;
             /** Drafts Pending */
             drafts_pending: number;
+        };
+        /**
+         * AdminNamedCountRead
+         * @description One (key, count) bucket for admin breakdown bars.
+         */
+        AdminNamedCountRead: {
+            /** Count */
+            count: number;
+            /** Key */
+            key: string;
+        };
+        /**
+         * AdminOverviewRead
+         * @description Instance-wide operational overview for the admin console.
+         */
+        AdminOverviewRead: {
+            /** Active Invite Codes */
+            active_invite_codes: number;
+            /** Active Users */
+            active_users: number;
+            /** Analysts With Geolocations */
+            analysts_with_geolocations: number;
+            /**
+             * Bot Outcomes
+             * @default []
+             */
+            bot_outcomes: components["schemas"]["AdminNamedCountRead"][];
+            /** Daily Activity */
+            daily_activity: components["schemas"]["AdminActivityDayBucketRead"][];
+            detection_stats: components["schemas"]["AdminDetectionStatsRead"];
+            /**
+             * Draft Sources
+             * @default 0
+             */
+            draft_sources: number;
+            /** Events By Origin */
+            events_by_origin: components["schemas"]["AdminNamedCountRead"][];
+            /** New Users */
+            new_users: number;
+            /** Open Reports */
+            open_reports: number;
+            /**
+             * Period Approvals
+             * @default 0
+             */
+            period_approvals: number;
+            /**
+             * Period Bot Events Created
+             * @default 0
+             */
+            period_bot_events_created: number;
+            /**
+             * Period Bot Mentions
+             * @default 0
+             */
+            period_bot_mentions: number;
+            /**
+             * Period Bot Unique Analysts
+             * @default 0
+             */
+            period_bot_unique_analysts: number;
+            /**
+             * Period Cases
+             * @default 0
+             */
+            period_cases: number;
+            /**
+             * Period Closed Drafts
+             * @default 0
+             */
+            period_closed_drafts: number;
+            /** Period Draft Events */
+            period_draft_events: number;
+            /** Period Geolocated Events */
+            period_geolocated_events: number;
+            /**
+             * Period Sites
+             * @default 0
+             */
+            period_sites: number;
+            /**
+             * Period Sources
+             * @default 0
+             */
+            period_sources: number;
+            pipelines: components["schemas"]["AdminPipelineHealthRead"];
+            /** Prev New Users */
+            prev_new_users: number;
+            /**
+             * Prev Period Approvals
+             * @default 0
+             */
+            prev_period_approvals: number;
+            /**
+             * Prev Period Bot Mentions
+             * @default 0
+             */
+            prev_period_bot_mentions: number;
+            /**
+             * Prev Period Draft Events
+             * @default 0
+             */
+            prev_period_draft_events: number;
+            /** Prev Period Geolocated Events */
+            prev_period_geolocated_events: number;
+            /**
+             * Prev Period Sources
+             * @default 0
+             */
+            prev_period_sources: number;
+            /** Redeemed Invite Codes */
+            redeemed_invite_codes: number;
+            /**
+             * Sources By Capture Device
+             * @default []
+             */
+            sources_by_capture_device: components["schemas"]["AdminNamedCountRead"][];
+            /**
+             * Top Bot Analysts
+             * @default []
+             */
+            top_bot_analysts: components["schemas"]["AdminBotAnalystStatRead"][];
+            /**
+             * Total Approvals
+             * @default 0
+             */
+            total_approvals: number;
+            /** Total Cases */
+            total_cases: number;
+            /** Total Draft Events */
+            total_draft_events: number;
+            /** Total Geolocated Events */
+            total_geolocated_events: number;
+            /** Total Reports */
+            total_reports: number;
+            /** Total Sites */
+            total_sites: number;
+            /** Total Sources */
+            total_sources: number;
+            /** Total Users */
+            total_users: number;
+            /** Window Days */
+            window_days: number;
+        };
+        /**
+         * AdminPipelineHealthRead
+         * @description Ingestion pipeline queues and last catch-up poll timestamps.
+         */
+        AdminPipelineHealthRead: {
+            /** Archive Imports Active */
+            archive_imports_active: number;
+            /** Archive Imports Done Window */
+            archive_imports_done_window: number;
+            /** Archive Imports Failed Window */
+            archive_imports_failed_window: number;
+            /** Bluesky Bot Done Window */
+            bluesky_bot_done_window: number;
+            /** Bluesky Bot Failed Window */
+            bluesky_bot_failed_window: number;
+            /** Bluesky Bot Last Polled At */
+            bluesky_bot_last_polled_at?: string | null;
+            /** Bluesky Bot Queued */
+            bluesky_bot_queued: number;
+            /** X Bot Done Window */
+            x_bot_done_window: number;
+            /** X Bot Failed Window */
+            x_bot_failed_window: number;
+            /** X Bot Last Polled At */
+            x_bot_last_polled_at?: string | null;
+            /** X Bot Queued */
+            x_bot_queued: number;
         };
         /**
          * AdminPurgeDraftsResponse
@@ -7215,6 +7706,45 @@ export interface operations {
             };
         };
     };
+    list_assist_runs_api_v1_admin_assist_runs_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                /** @description Opaque cursor from a Link: rel=next header */
+                cursor?: string | null;
+                status?: ("active" | "queued" | "running" | "succeeded" | "failed" | "cancelled") | null;
+                mode?: ("geolocate" | "prove") | null;
+                outcome?: ("place" | "area" | "none") | null;
+                author?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: {
+                vidit_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminAssistRunSummaryRead"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     set_assist_run_moderation_api_v1_admin_assist_runs__run_id__moderation_patch: {
         parameters: {
             query?: never;
@@ -7254,7 +7784,9 @@ export interface operations {
     };
     assist_stats_api_v1_admin_assist_stats_get: {
         parameters: {
-            query?: never;
+            query?: {
+                days?: number;
+            };
             header?: never;
             path?: never;
             cookie?: {
@@ -7270,6 +7802,42 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AdminAssistStatsRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_audit_log_api_v1_admin_audit_log_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                /** @description Opaque cursor from a Link: rel=next header */
+                cursor?: string | null;
+                scope?: "admin" | "all";
+            };
+            header?: never;
+            path?: never;
+            cookie?: {
+                vidit_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminAuditLogRead"][];
                 };
             };
             /** @description Validation Error */
@@ -7623,11 +8191,45 @@ export interface operations {
             };
         };
     };
+    admin_overview_api_v1_admin_overview_get: {
+        parameters: {
+            query?: {
+                days?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: {
+                vidit_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminOverviewRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_reports_api_v1_admin_reports_get: {
         parameters: {
             query?: {
                 page?: number;
                 per_page?: number;
+                open_only?: boolean;
             };
             header?: never;
             path?: never;
