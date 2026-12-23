@@ -95,6 +95,7 @@ function AssistWorkspace() {
       : null;
   const prefillNote = (searchParams.get("note") ?? "").trim().slice(0, ASSIST_CONTEXT_MAX_LEN);
   const fromRunId = searchParams.get("from_run")?.trim() || null;
+  const tourRequested = searchParams.get("tour") === "1";
 
   const [source, setSource] = useState<AssistSourceValue>(() =>
     emptyAssistSource(searchParams.get("source_url") ?? ""),
@@ -189,17 +190,18 @@ function AssistWorkspace() {
     user && enabled ? assistRunsPath({ author: user.username, limit: 5 }) : null,
   );
 
-  // Auto-open the walkthrough on an analyst's first blank visit (never when retrying or prefilled).
+  // Open the walkthrough automatically on an analyst's first blank visit, or whenever launched via `?tour=1`.
   const autoOpenTour =
     tourStep === null &&
     !tourDismissed &&
-    !tourSeen &&
-    !recentRunsLoading &&
-    recentRuns !== null &&
-    recentRuns.length === 0 &&
-    !fromRunId &&
-    !prefillPair &&
-    !searchParams.get("source_url");
+    (tourRequested ||
+      (!tourSeen &&
+        !recentRunsLoading &&
+        recentRuns !== null &&
+        recentRuns.length === 0 &&
+        !fromRunId &&
+        !prefillPair &&
+        !searchParams.get("source_url")));
   const activeTourStep = tourStep ?? (autoOpenTour ? 0 : null);
   const activeTourTarget: AssistTourTarget | null =
     activeTourStep !== null ? ASSIST_TOUR_STEPS[activeTourStep].target : null;
@@ -226,11 +228,7 @@ function AssistWorkspace() {
     setTourStep(null);
     setTourDismissed(true);
     if (userId) markAssistTourSeen(userId);
-  }
-
-  function replayTour() {
-    setTourDismissed(false);
-    setTourStep(0);
+    if (tourRequested) router.replace("/assist", { scroll: false });
   }
 
   const sectionSpotlight = (target: AssistTourTarget) => {
@@ -337,6 +335,8 @@ function AssistWorkspace() {
     <PageShell
       column="wide"
       title="Assist"
+      guideHref="/guide/assist"
+      guideLabel="Assist guide"
       stickyActions={
         <div
           className={cn(
@@ -367,7 +367,6 @@ function AssistWorkspace() {
           quota={quota}
           runs={recentRuns}
           runsLoading={recentRunsLoading}
-          onStartTour={replayTour}
         />
       }
       narrowRail="below"

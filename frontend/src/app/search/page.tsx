@@ -309,6 +309,8 @@ function SearchPageBody() {
   return (
     <PageShell
       title="Search"
+      guideHref="/guide/tour#map-and-search"
+      guideLabel="Search guide"
       titleField={
         <Input
           type="search"

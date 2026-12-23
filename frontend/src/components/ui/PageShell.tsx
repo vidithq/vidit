@@ -13,7 +13,7 @@ import {
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, BookOpen } from "lucide-react";
 import { cn } from "@/lib/cn";
 import type { ReadableError } from "@/lib/errors";
 import { smartBack } from "@/lib/navigation";
@@ -21,11 +21,14 @@ import { getPhoneBackSlot, subscribePhoneBackSlot } from "@/lib/phoneBackSlot";
 import { TEXT_LINK } from "./styles";
 import { Button } from "./Button";
 import { ErrorNotice } from "./ErrorNotice";
+import { IconLink } from "./IconLink";
 import { PageCenter, PageFrame } from "./PageFrame";
 
 export function PageShell({
   title,
   titleField,
+  guideHref,
+  guideLabel,
   subtitle,
   back = false,
   backFallback,
@@ -44,6 +47,10 @@ export function PageShell({
   /** Takes the title's place on a form whose first field is the title (`EventShell`). `title`
    *  stays the page's `h1`, visually hidden. */
   titleField?: ReactNode;
+  /** Optional public guide route linked via a quiet book icon beside the title. */
+  guideHref?: string;
+  /** Accessible label and tooltip for the guide icon link. Defaults to "Read the guide". */
+  guideLabel?: string;
   subtitle?: ReactNode;
   back?: boolean;
   /** Where Back lands when the session has nothing to return to. Forwards to
@@ -183,10 +190,34 @@ export function PageShell({
           )}
         >
           <div className="basis-56 grow min-w-0 space-y-2">
-            <h1 className={cn(PAGE_TITLE_TEXT, "text-neutral-100", titleField && "sr-only")}>
-              {title}
-            </h1>
-            {titleField}
+            {titleField ? (
+              <>
+                <h1 className={cn(PAGE_TITLE_TEXT, "text-neutral-100 sr-only")}>{title}</h1>
+                {guideHref ? (
+                  <div className="flex items-center gap-1.5">
+                    <div className="min-w-0 flex-1">{titleField}</div>
+                    <IconLink
+                      href={guideHref}
+                      label={guideLabel ?? "Read the guide"}
+                      icon={<BookOpen size={15} />}
+                    />
+                  </div>
+                ) : (
+                  titleField
+                )}
+              </>
+            ) : guideHref ? (
+              <div className="flex items-center gap-1.5">
+                <h1 className={cn(PAGE_TITLE_TEXT, "text-neutral-100")}>{title}</h1>
+                <IconLink
+                  href={guideHref}
+                  label={guideLabel ?? "Read the guide"}
+                  icon={<BookOpen size={15} />}
+                />
+              </div>
+            ) : (
+              <h1 className={cn(PAGE_TITLE_TEXT, "text-neutral-100")}>{title}</h1>
+            )}
             {subtitle && (
               // A bio can hold a bare URL, one unbreakable token.
               <div className="text-sm text-neutral-400 wrap-anywhere">

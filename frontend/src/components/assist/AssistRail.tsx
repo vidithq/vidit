@@ -1,14 +1,11 @@
 "use client";
 
-import Link from "next/link";
 import { assistRunItem } from "@/components/items";
-import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { DetailCard, DetailRow } from "@/components/ui/DetailRow";
 import { Item } from "@/components/ui/Item";
 import { PageLoading } from "@/components/ui/PageShell";
 import { SectionEyebrow } from "@/components/ui/SectionEyebrow";
-import { TEXT_LINK } from "@/components/ui/styles";
 import {
   formatQuotaResetUtc,
   type AssistQuotaRead,
@@ -23,12 +20,10 @@ export function AssistRail({
   quota,
   runs,
   runsLoading,
-  onStartTour,
 }: {
   quota: AssistQuotaRead | null;
   runs: AssistRunListItem[] | null;
   runsLoading: boolean;
-  onStartTour?: () => void;
 }) {
   return (
     <div className="space-y-6">
@@ -62,16 +57,6 @@ export function AssistRail({
               <Item key={run.id} variant="compact" {...assistRunItem(run)} />
             ))
           )}
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-neutral-800 pt-2">
-            {onStartTour && (
-              <Button variant="ghost" action="guide" onClick={onStartTour}>
-                Assist tutorial
-              </Button>
-            )}
-            <Link href="/guide/assist" className={`text-xs ${TEXT_LINK}`}>
-              Assist guide
-            </Link>
-          </div>
         </Card>
       </section>
     </div>

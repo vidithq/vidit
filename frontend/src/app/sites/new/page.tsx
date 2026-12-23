@@ -144,6 +144,8 @@ export default function NewSitePage() {
     <>
       <RecordShell
         title="New site"
+        guideHref="/guide/records#sites"
+        guideLabel="Sites guide"
         titleField={
           <SiteNameField value={name} onChange={setName} invalid={flagged && !name.trim()} form={formId} />
         }

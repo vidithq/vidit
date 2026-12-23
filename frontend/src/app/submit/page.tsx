@@ -408,9 +408,19 @@ function SubmitForm() {
     );
   }
 
+  const importGuideHref =
+    mode === "osa" ? "/import#osa" : mode === "bulk" ? "/import#archive" : "/import#paste";
   // All import entries take the chooser's shell, their submit pinned like the form's publishes.
   const importShell: ImportShell = ({ actions, body, column }) => (
-    <PageShell title="Submit" column={column} back onBack={backToChooser} stickyActions={actions}>
+    <PageShell
+      title="Submit"
+      guideHref={importGuideHref}
+      guideLabel="Import guide"
+      column={column}
+      back
+      onBack={backToChooser}
+      stickyActions={actions}
+    >
       {body}
     </PageShell>
   );
@@ -419,7 +429,7 @@ function SubmitForm() {
   if (mode === "osa") return <OsaImportCard username={user.username} shell={importShell} />;
 
   return (
-    <PageShell title="Submit" column="wide">
+    <PageShell title="Submit" guideHref="/guide/submit" guideLabel="Submit guide" column="wide">
       <SubmitChooser />
     </PageShell>
   );

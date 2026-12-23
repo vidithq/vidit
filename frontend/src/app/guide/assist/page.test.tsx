@@ -16,10 +16,10 @@ describe("/guide/assist", () => {
     }
   });
 
-  it("links /assist, the bot guide, the submit guide, and privacy policy", () => {
+  it("links /assist, the interactive tutorial, the bot guide, the submit guide, and privacy policy", () => {
     const { container } = render(<AssistGuidePage />);
 
-    for (const href of ["/assist", "/bot#assist", "/guide/submit", "/privacy"]) {
+    for (const href of ["/assist", "/assist?tour=1", "/bot#assist", "/guide/submit", "/privacy"]) {
       expect(container.querySelector(`a[href="${href}"]`)).not.toBeNull();
     }
   });

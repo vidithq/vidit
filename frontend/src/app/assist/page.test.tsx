@@ -67,9 +67,13 @@ describe("Assist first-run walkthrough", () => {
     navState.search = "";
   });
 
-  it("opens automatically on a first blank visit, steps through all four steps, and replays from the rail", () => {
+  it("opens automatically on a first blank visit, steps through all four steps, and links the guide icon", () => {
     render(<AssistPage />);
 
+    expect(screen.getByRole("link", { name: "Assist guide" })).toHaveAttribute(
+      "href",
+      "/guide/assist",
+    );
     expect(screen.getByText("Step 1 of 4")).toBeInTheDocument();
     expect(
       screen.getByRole("heading", { name: "Add footage and pick the exact shots" }),
@@ -91,8 +95,16 @@ describe("Assist first-run walkthrough", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Done" }));
     expect(screen.queryByRole("region", { name: "Assist walkthrough" })).toBeNull();
+  });
 
-    fireEvent.click(screen.getByRole("button", { name: "Assist tutorial" }));
+  it("reopens when launched from the guide via ?tour=1 even after dismissal", () => {
+    const { unmount } = render(<AssistPage />);
+    fireEvent.click(screen.getByRole("button", { name: "Skip tour" }));
+    expect(screen.queryByRole("region", { name: "Assist walkthrough" })).toBeNull();
+    unmount();
+
+    navState.search = "tour=1";
+    render(<AssistPage />);
     expect(screen.getByText("Step 1 of 4")).toBeInTheDocument();
   });
 

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Bot, Crosshair, MapPin, Radar, Search, type LucideIcon } from "lucide-react";
+import { ActionIcon, buttonClasses } from "@/components/ui/Button";
 import { PageShell } from "@/components/ui/PageShell";
 import { Card } from "@/components/ui/Card";
 import { IconTile } from "@/components/ui/IconTile";
@@ -110,7 +111,17 @@ const OUTCOMES: {
 
 export default function AssistGuidePage() {
   return (
-    <PageShell title={TITLE} back backFallback="/guide">
+    <PageShell
+      title={TITLE}
+      back
+      backFallback="/guide"
+      actions={
+        <Link href="/assist?tour=1" className={buttonClasses("secondary")}>
+          <ActionIcon action="play" />
+          Interactive tutorial
+        </Link>
+      }
+    >
       <Card as="section">
         <h2 id="overview" className={SECTION}>
           What Assist does
@@ -138,8 +149,11 @@ export default function AssistGuidePage() {
         </h2>
         <p className={NOTE}>
           The first time you open <span className="font-mono text-neutral-200">/assist</span>, an
-          interactive four-step walkthrough highlights each section. Click{" "}
-          <span className={TERM}>Assist tutorial</span> in the right rail at any time to replay it.
+          interactive four-step walkthrough highlights each section. You can also launch the{" "}
+          <Link href="/assist?tour=1" className={TEXT_LINK}>
+            interactive tutorial
+          </Link>{" "}
+          from this page at any time.
         </p>
         <Shot page="assist" id="workspace" />
         <NumberedSteps steps={WORKSPACE_STEPS} />

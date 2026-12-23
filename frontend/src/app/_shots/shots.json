@@ -149,11 +149,11 @@
       "dpr": 1,
       "alt": "The Assist workspace, signed in, with Source, Context, Location, Start, and rail numbered",
       "markers": [
+        { "target": "role=link[name=\"Assist guide\"]", "place": "right", "label": "Guide icon beside the title: open the Assist guide or relaunch the interactive tutorial." },
         { "target": "text=\"Source\"", "place": "left", "label": "Source: paste a link from X, Telegram, TikTok, or Facebook, or upload media and pick shots." },
         { "target": "text=\"Context\"", "place": "left", "label": "Context: add analyst notes up to 3,000 characters." },
         { "target": "text=\"Location\"", "place": "left", "label": "Location: draw a search circle or polygon for Geolocate, or drop a point for Prove." },
-        { "target": "role=button[name=\"Start geolocation\"]", "place": "left", "label": "Start geolocation (or Build proof): confirm media, clips, and quota before running." },
-        { "target": "aside[aria-label=\"Quota and recent runs\"]", "place": "left", "label": "Right rail: daily quota, recent runs, and the button to replay the Assist tutorial." }
+        { "target": "role=button[name=\"Start geolocation\"]", "place": "left", "label": "Start geolocation (or Build proof): confirm media, clips, and quota before running." }
       ]
     },
     "run-place": {
