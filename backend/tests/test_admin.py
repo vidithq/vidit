@@ -1170,36 +1170,39 @@ def test_admin_overview_aggregates_activity_origins_and_pipelines(admin_user, re
             created_at=now,
         )
     )
-    db.add(
-        BotMention(
-            mention_post_id=987654321,
-            author_x_handle="bot_tester",
-            status="done",
-            outcome="created",
-            created_event_count=1,
-            created_at=now,
-            processed_at=now,
-        )
+    mention = BotMention(
+        mention_post_id=987654321,
+        author_x_handle="bot_tester",
+        status="done",
+        outcome="created",
+        created_event_count=1,
+        created_at=now,
+        processed_at=now,
     )
+    db.add(mention)
     db.commit()
 
-    resp = client.get("/api/v1/admin/overview?days=7", headers=login_as(client, admin_user))
-    assert resp.status_code == 200, resp.text
-    body = resp.json()
-    assert body["window_days"] == 7
-    assert len(body["daily_activity"]) == 7
-    assert body["total_geolocated_events"] >= 1
-    assert body["period_geolocated_events"] >= 1
-    assert body["period_sources"] >= 1
-    assert body["period_bot_mentions"] >= 1
-    assert body["period_bot_events_created"] >= 1
-    assert body["open_reports"] >= 1
-    assert body["pipelines"]["archive_imports_failed_window"] >= 1
-    assert any(item["key"] == "manual" for item in body["events_by_origin"])
-    assert any(item["key"] == "drone" for item in body["sources_by_capture_device"])
-    assert any(item["handle"] == "bot_tester" for item in body["top_bot_analysts"])
-    assert sum(b["assist_runs"] for b in body["daily_activity"]) >= 1
-    assert sum(b["bot_mentions"] for b in body["daily_activity"]) >= 1
+    try:
+        resp = client.get("/api/v1/admin/overview?days=7", headers=login_as(client, admin_user))
+        assert resp.status_code == 200, resp.text
+        body = resp.json()
+        assert body["window_days"] == 7
+        assert len(body["daily_activity"]) == 7
+        assert body["total_geolocated_events"] >= 1
+        assert body["period_geolocated_events"] >= 1
+        assert body["period_sources"] >= 1
+        assert body["period_bot_mentions"] >= 1
+        assert body["period_bot_events_created"] >= 1
+        assert body["open_reports"] >= 1
+        assert body["pipelines"]["archive_imports_failed_window"] >= 1
+        assert any(item["key"] == "manual" for item in body["events_by_origin"])
+        assert any(item["key"] == "drone" for item in body["sources_by_capture_device"])
+        assert any(item["handle"] == "bot_tester" for item in body["top_bot_analysts"])
+        assert sum(b["assist_runs"] for b in body["daily_activity"]) >= 1
+        assert sum(b["bot_mentions"] for b in body["daily_activity"]) >= 1
+    finally:
+        db.delete(mention)
+        db.commit()
 
 
 def test_admin_assist_stats_trends_top_analysts_errors_and_runs_filter(

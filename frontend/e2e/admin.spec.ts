@@ -206,11 +206,12 @@ test.describe("admin", () => {
     await expect(page.getByText("Daily publishing & intake (30d)")).toBeVisible();
     await expectNoHorizontalOverflow(page);
 
-    await page.getByRole("button", { name: "Assist", exact: true }).click();
+    const tabs = page.getByRole("group", { name: "Admin sections" });
+    await tabs.getByRole("button", { name: "Assist", exact: true }).click();
     await expect(page.getByText("Spend trajectory (30d)")).toBeVisible();
     await expectNoHorizontalOverflow(page);
 
-    await page.getByRole("button", { name: "Analysts", exact: true }).click();
+    await tabs.getByRole("button", { name: "Analysts", exact: true }).click();
     const trigger = page.getByRole("button", { name: "More actions for abcdef" });
     await expect(trigger).toBeVisible();
     await expectNoHorizontalOverflow(page);
