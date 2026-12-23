@@ -3,8 +3,8 @@ import { PageShell } from "@/components/ui/PageShell";
 import { staticPageMetadata } from "../_og/metadata";
 import { GuideHubContent } from "./GuideHubContent";
 
-// Signed-in Guides hub (gated by `proxy.ts` and `guide/layout.tsx`), linked from the rail, the
-// registration email, and the post-registration screen.
+// Signed-in Guides hub (gated by `proxy.ts` and `guide/layout.tsx`), the post-registration
+// landing page and linked from the rail and confirmation email.
 
 const TITLE = "Guides";
 const DESCRIPTION =
