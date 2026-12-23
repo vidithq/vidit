@@ -4,14 +4,10 @@ import {
   ShieldCheck,
   Users,
   AtSign,
-  Bot,
-  Crosshair,
-  Import,
   MessageCircle,
   Mail,
   Lock,
   Coins,
-  BookOpen,
   FileLock,
   Scale,
   ScrollText,
@@ -74,29 +70,6 @@ const CONTACT = [
     value: "contact@vidit.app",
     href: "mailto:contact@vidit.app",
     external: false,
-  },
-];
-
-// Public reference guides reachable without a session; signed-in analysts open the full `/guide`
-// hub from the sidebar rail.
-const GUIDES = [
-  {
-    icon: Crosshair,
-    label: "Methodology",
-    value: "Building a proof",
-    href: "/methodology",
-  },
-  {
-    icon: Import,
-    label: "Import guide",
-    value: "Import your work from X, Bluesky, or OSA",
-    href: "/import",
-  },
-  {
-    icon: Bot,
-    label: "Bot guide",
-    value: "Use @ViditBot on X",
-    href: "/bot",
   },
 ];
 
@@ -175,9 +148,6 @@ export default function AboutPage() {
       narrowRail="below"
       rail={
         <div className="space-y-6">
-          <Section dense icon={BookOpen} title="Guides">
-            <LinkRows rows={GUIDES} />
-          </Section>
           <Section dense icon={MessageCircle} title="Stay in touch">
             <LinkRows rows={CONTACT} />
           </Section>
