@@ -217,17 +217,24 @@ def is_mentions_only(text: str) -> bool:
 def _past_leading_mentions(text: str) -> str:
     """``text`` past the run of mentions X writes at the start of a reply.
 
-    The run ends at the first token that is not a bare mention. A character
-    before a mention, or a non-whitespace character right after one, ends it
-    early, so ``.@viditbot`` and ``@viditbot, look`` read as typed.
+    The run ends at the first token that is not a bare mention, or at the first
+    repeated handle (X deduplicates its auto-generated reply prefix, so a second
+    occurrence is typed by the author). A character before a mention, or a
+    non-whitespace character right after one, ends it early, so ``.@viditbot``
+    and ``@viditbot, look`` read as typed.
     """
     end = 0
+    seen: set[str] = set()
     for match in _MENTION_RE.finditer(text):
         if text[end : match.start()].strip():
             break
         trailing = text[match.end() : match.end() + 1]
         if trailing and not trailing.isspace():
             break
+        handle = match.group(1).lower()
+        if handle in seen:
+            break
+        seen.add(handle)
         end = match.end()
     return text[end:]
 

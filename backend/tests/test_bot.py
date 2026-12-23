@@ -102,6 +102,9 @@ DOWN_PARENT_ID = "9100000000000000030"
 # A reply under the bot's own post, whose only tag is X's prefix, and the bot's post.
 BOT_THREAD_REPLY_ID = "9100000000000000031"
 BOT_POST_ID = "9100000000000000032"
+# An explicit bare re-tag under the analyst's own already-tagged post: X puts the
+# bot in the reply prefix and the analyst types it again.
+RETAG_UNDER_TAGGED_ID = "9100000000000000033"
 SOURCE_ID = "9100000000000000042"
 # Coordinate-less mirror posts with footage (Telegram, X status, other host)
 # refuse with coords_missing; MIRROR_TG_GEO_ID carries a coordinate and footage.
@@ -245,6 +248,13 @@ POSTS = x_posts(
         HANDLE,
         "@viditbot one more angle on it",
         created_at="2026-03-13T08:20:00.000Z",
+        reply_to=TAGGED_ID,
+    ),
+    x_post_response(
+        RETAG_UNDER_TAGGED_ID,
+        HANDLE,
+        "@other_analyst @viditbot @viditbot",
+        created_at="2026-03-13T08:22:00.000Z",
         reply_to=TAGGED_ID,
     ),
     x_post_response(
@@ -850,6 +860,10 @@ def test_failure_reply_loop_guard_on_replies_to_the_bot(db, linked_owner):
         ("@ViditBot @other_analyst the depot", True, False),
         # The dot-mention: X never writes a period into a prefix, so it ends the run.
         (".@ViditBot 48.123456, 37.654321", True, True),
+        # Repeated handle: X deduplicates its reply prefix, so a second occurrence is typed.
+        ("@other_analyst @viditbot @viditbot", True, True),
+        ("@ViditBot @viditbot", True, True),
+        ("@other_analyst @viditbot @other_analyst thanks", True, False),
         # Somebody else's handle, whatever its position.
         ("@other_analyst @ministry_wire the depot", True, False),
         ("", True, False),
@@ -947,6 +961,22 @@ def test_a_follow_up_under_the_analysts_own_tagged_post_inherits(db, linked_owne
     assert posted == []
     ledger = _ledger(db, OWN_FOLLOW_UP_ID)
     assert ledger.outcome == "inherited"
+
+
+def test_a_repeated_bot_tag_under_an_already_tagged_post_climbs(db, linked_owner):
+    # Analyst re-tags the bot under their own already-tagged post (for example after linking an
+    # account): X puts the bot in the reply prefix and the typed mention repeats it.
+    outcome, _, posted = _run(
+        db, [RETAG_UNDER_TAGGED_ID], parent_of={RETAG_UNDER_TAGGED_ID: TAGGED_ID}
+    )
+
+    assert outcome.outcomes["inherited"] == 0
+    assert outcome.created_event_count == 1
+    event = db.query(Event).filter(Event.owner_id == linked_owner.id).one()
+    assert event.detection.from_url == f"https://x.com/{HANDLE}/status/{TAGGED_ID}"
+    ledger = _ledger(db, RETAG_UNDER_TAGGED_ID)
+    assert ledger.outcome == "created"
+    assert posted
 
 
 def test_an_unreadable_parent_reads_as_an_inherited_tag(db, linked_owner):
