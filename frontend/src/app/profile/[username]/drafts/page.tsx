@@ -130,7 +130,13 @@ function DraftsReviewWorkspace() {
 
   if (queueError && !activeQueue) {
     return (
-      <PageShell back backFallback={backHref} title="Drafts">
+      <PageShell
+        back
+        backFallback={backHref}
+        title="Drafts"
+        guideHref="/guide/tour#statuses"
+        guideLabel="Drafts guide"
+      >
         <ErrorNotice error={queueError} onRetry={refetchQueue} />
       </PageShell>
     );
@@ -142,7 +148,13 @@ function DraftsReviewWorkspace() {
 
   if (readyTotal + incompleteTotal === 0) {
     return (
-      <PageShell back backFallback={backHref} title="Drafts">
+      <PageShell
+        back
+        backFallback={backHref}
+        title="Drafts"
+        guideHref="/guide/tour#statuses"
+        guideLabel="Drafts guide"
+      >
         <EmptyState variant="boxed">{DRAFT_EMPTY.all}</EmptyState>
       </PageShell>
     );
@@ -179,7 +191,13 @@ function DraftsReviewWorkspace() {
 
   if (!current) {
     return (
-      <PageShell back backFallback={backHref} title="Drafts">
+      <PageShell
+        back
+        backFallback={backHref}
+        title="Drafts"
+        guideHref="/guide/tour#statuses"
+        guideLabel="Drafts guide"
+      >
         {queueBar}
         <EmptyState variant="boxed">{DRAFT_EMPTY[readiness]}</EmptyState>
       </PageShell>

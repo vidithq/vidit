@@ -26,8 +26,9 @@ describe("/guide/submit", () => {
       "/submit?mode=single&tour=1",
       "/methodology",
       "/import",
-      "/guide/records",
+      "/guide/records#sources",
       "/guide/records#sites",
+      "/guide/tour#working-with-others",
     ]) {
       expect(container.querySelector(`a[href="${href}"]`)).not.toBeNull();
     }

@@ -1,9 +1,18 @@
 import { render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { userRow } from "@/test/auth";
+import { authState } from "@/test/authStub";
 
 vi.mock("next/navigation", () => import("@/test/navigationStub"));
+vi.mock("@/contexts/AuthContext", () => import("@/test/authStub"));
 
 import BotGuidePage from "./page";
+
+beforeEach(() => {
+  authState.user = null;
+  authState.loading = false;
+});
 
 describe("/bot", () => {
   it("holds one section per use, the account rule and the replies", () => {
@@ -42,5 +51,14 @@ describe("/bot", () => {
     expect(
       screen.getByText(/gets\s+one reply that says where to ask for one/),
     ).toBeInTheDocument();
+  });
+
+  it("shows the gated Assist guide link only when signed in", () => {
+    const { container, rerender } = render(<BotGuidePage />);
+    expect(container.querySelector('a[href="/guide/assist"]')).toBeNull();
+
+    authState.user = userRow({ username: "analyst" });
+    rerender(<BotGuidePage />);
+    expect(container.querySelector('a[href="/guide/assist"]')).not.toBeNull();
   });
 });

@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import Link from "next/link";
 import { ExternalLink, FileJson, Upload } from "lucide-react";
 import { TEXT_LINK } from "@/components/ui/styles";
+import { SignedInOnly } from "@/components/auth/SignedInOnly";
 import { OutboundLink } from "@/components/ui/OutboundLink";
 import { PageShell } from "@/components/ui/PageShell";
 import { Card } from "@/components/ui/Card";
@@ -162,11 +163,14 @@ becomes a source of its own, and you move or drop them at review.
           </li>
         </ul>
         <p className={NOTE}>
-          A draft then follows the{" "}
-          <Link href="/guide/tour#statuses" className={TEXT_LINK}>
-            path from draft to geolocation
-          </Link>
-          . A post carrying several coordinates makes one draft each,
+          <SignedInOnly>
+            A draft then follows the{" "}
+            <Link href="/guide/tour#statuses" className={TEXT_LINK}>
+              path from draft to geolocation
+            </Link>
+            .{" "}
+          </SignedInOnly>
+          A post carrying several coordinates makes one draft each,
           sharing every other field. Importing the same geolocation again reuses
           the first draft, and one you already published or discarded stays
           as it is, so re-running an import is always safe.

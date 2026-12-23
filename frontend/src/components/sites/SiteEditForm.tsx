@@ -277,6 +277,8 @@ export function SiteEditForm({
     <>
       <RecordShell
         title="Edit the site"
+        guideHref="/guide/records#sites"
+        guideLabel="Sites guide"
         titleField={
           <SiteNameField value={name} onChange={setName} invalid={flagged && !name.trim()} form={formId} />
         }

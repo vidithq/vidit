@@ -24,16 +24,14 @@ describe("/guide/tour", () => {
     expect(ids).toEqual(ANCHORS);
   });
 
-  it("links every import entry, manual submit, Assist, and records guides", () => {
+  it("links the map tutorial, methodology, submit chooser, import, manual submit, Assist, and records guides", () => {
     const { container } = render(<GuideTourPage />);
 
     for (const href of [
       "/map?tour=1",
-      "/import#detection",
-      "/import#archive",
-      "/import#paste",
-      "/import#bot",
-      "/import#osa",
+      "/methodology",
+      "/submit",
+      "/import",
       "/guide/submit",
       "/guide/assist",
       "/guide/records",

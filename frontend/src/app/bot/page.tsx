@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Crosshair } from "lucide-react";
 import { TEXT_LINK } from "@/components/ui/styles";
+import { SignedInOnly } from "@/components/auth/SignedInOnly";
 import { PageShell } from "@/components/ui/PageShell";
 import { Card } from "@/components/ui/Card";
 import { IconTile, TILE, TILE_TITLE } from "@/components/ui/IconTile";
@@ -154,12 +155,15 @@ export default function BotGuidePage() {
         <p className={BODY}>
           When Assist shows in your sidebar, the bot starts a run on the footage
           of a post, yours or anyone&apos;s. The run is public as soon as it
-          starts. Nothing is published as a geolocation until you review it. To
-          start a run from the web workspace instead, read the{" "}
-          <Link href="/guide/assist" className={TEXT_LINK}>
-            Assist guide
-          </Link>
-          .
+          starts. Nothing is published as a geolocation until you review it.
+          <SignedInOnly>
+            {" "}
+            To start a run from the web workspace instead, read the{" "}
+            <Link href="/guide/assist" className={TEXT_LINK}>
+              Assist guide
+            </Link>
+            .
+          </SignedInOnly>
         </p>
         <ul className={LIST}>
           <li>

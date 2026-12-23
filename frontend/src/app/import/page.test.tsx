@@ -1,13 +1,21 @@
 import { render, screen, within } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { userRow } from "@/test/auth";
+import { authState } from "@/test/authStub";
 import { redirect } from "@/test/navigationStub";
 
 vi.mock("next/navigation", () => import("@/test/navigationStub"));
+vi.mock("@/contexts/AuthContext", () => import("@/test/authStub"));
 
 import ImportGuidePage from "./page";
 import ArchiveGuideRedirect from "../archive/page";
 import SHOTS from "../_shots/shots.json";
+
+beforeEach(() => {
+  authState.user = null;
+  authState.loading = false;
+});
 
 describe("/import", () => {
   it("states the conditions once and holds one section per entry", () => {
@@ -95,9 +103,12 @@ describe("/import", () => {
     expect(section.querySelector('a[href="/bot"]')).not.toBeNull();
   });
 
-  it("leaves the detection lifecycle to the tour page", () => {
-    const { container } = render(<ImportGuidePage />);
+  it("shows the gated tour lifecycle link only when signed in", () => {
+    const { container, rerender } = render(<ImportGuidePage />);
+    expect(container.querySelector('a[href="/guide/tour#statuses"]')).toBeNull();
 
+    authState.user = userRow({ username: "analyst" });
+    rerender(<ImportGuidePage />);
     expect(container.querySelector('a[href="/guide/tour#statuses"]')).not.toBeNull();
   });
 });

@@ -1,14 +1,12 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { FolderOpen, Link2, MapPin, MapPinPlus, type LucideIcon } from "lucide-react";
 import { ActionIcon, buttonClasses } from "@/components/ui/Button";
 import { PageShell } from "@/components/ui/PageShell";
 import { Card } from "@/components/ui/Card";
-import { IconTile } from "@/components/ui/IconTile";
 import { NumberedSteps, type NumberedStep } from "@/components/ui/NumberedSteps";
 import { TEXT_LINK } from "@/components/ui/styles";
 import { newCaseHref } from "@/lib/cases";
-import { NEW_SOURCE_HREF, submitHref } from "@/lib/routes";
+import { NEW_SOURCE_HREF } from "@/lib/routes";
 import { NEW_SITE_HREF } from "@/lib/sites";
 import { staticPageMetadata } from "../../_og/metadata";
 import { Shot } from "../../_shots/Shot";
@@ -33,77 +31,65 @@ const NOTE = "text-[13px] leading-relaxed text-neutral-400";
 const LIST = `list-disc space-y-1.5 pl-4 ${NOTE}`;
 const TERM = "text-neutral-100";
 
-const glyph = (Icon: LucideIcon) => <Icon size={13} strokeWidth={1.8} />;
-
 const SITE_STEPS: NumberedStep[] = [
   {
     title: "Name the place and pick its kind",
-    body: "Open Submit and choose Site. Give the place a short factual name and select its kind (such as a base, depot, or airfield). Only the site owner changes the name or kind, and earlier names stay in History.",
+    body: "Give the site a short factual name and choose its kind. Earlier names remain readable in History.",
   },
   {
-    title: "File the first dated satellite source",
-    body: "Attach the satellite capture date (UTC) and a full provider permalink that reopens the same image at that date. Add a plain note describing what the image shows without speculating.",
+    title: "File a dated satellite source",
+    body: "Add the capture date (UTC), a full provider permalink that reopens that image, and a factual note.",
   },
   {
-    title: "Draw the contour on the map",
-    body: "Trace the site's boundary over the imagery. Vidit warns you if the polygon overlaps an existing site so analysts avoid duplicates. Every earlier contour stays dashed and readable in History.",
+    title: "Draw the contour",
+    body: "Trace the boundary on the map. Vidit flags overlapping sites, and older contours stay visible in History.",
   },
   {
     title: "Update over time and link events",
-    body: "Any analyst can file newer dated satellite captures on the site. Event owners link published geolocations to the site with an effect (damage, destruction, activity, or other), even when an event lies outside the contour.",
+    body: "Any analyst can file newer captures, and event owners link geolocations to the site with an effect.",
   },
 ];
 
 const CASE_STEPS: NumberedStep[] = [
   {
-    title: "Start a Case from three places",
+    title: "Start a Case",
     body: (
       <>
         Open{" "}
         <Link href={newCaseHref()} className={TEXT_LINK}>
           New case
         </Link>
-        , click <span className={TERM}>Add to case</span> on any of your event pages, or select
-        multiple rows on{" "}
+        , click <span className={TERM}>Add to case</span> on an event page, or select multiple rows
+        in{" "}
         <Link href="/search" className={TEXT_LINK}>
           Search
-        </Link>{" "}
-        to create a case in bulk.
+        </Link>
+        .
       </>
     ),
   },
   {
-    title: "Add title, description, events, and sources",
-    body: "Group your published geolocations and drafts alongside any collected sources that provide context. Events sort by date and appear together on one coverage map.",
+    title: "Add events and supporting sources",
+    body: "Events sort by date and appear together on one coverage map.",
   },
   {
-    title: "Share or export the whole set",
-    body: "Every case has a public page on your profile. Use Share to copy the link or export all included events as an OSA JSON or OSA ZIP package.",
+    title: "Share or export",
+    body: "Every case has a public page on your profile with OSA JSON and OSA ZIP export.",
   },
 ];
 
 export default function RecordsGuidePage() {
   return (
-    <PageShell
-      title={TITLE}
-      back
-      backFallback="/guide"
-      actions={
-        <Link href={`${NEW_SITE_HREF}?tour=1`} className={buttonClasses("secondary")}>
-          <ActionIcon action="play" />
-          Interactive site tutorial
-        </Link>
-      }
-    >
+    <PageShell title={TITLE} back backFallback="/guide">
       <Card as="section">
         <h2 id="overview" className={SECTION}>
           How the four records connect
         </h2>
         <p className={BODY}>
-          Most work starts with a single geolocation (an <span className={TERM}>Event</span>). Use{" "}
+          Most work starts with an <span className={TERM}>Event</span> (a single geolocation). Use{" "}
           <span className={TERM}>Sources</span>, <span className={TERM}>Sites</span>, and{" "}
-          <span className={TERM}>Cases</span> when evidence spans multiple events, when you monitor a
-          place across satellite dates, or when you want to publish a dossier.
+          <span className={TERM}>Cases</span> to reuse evidence, monitor a place across dates, or
+          publish a dossier.
         </p>
 
         <figure className="space-y-2">
@@ -239,33 +225,6 @@ export default function RecordsGuidePage() {
             to cases.
           </figcaption>
         </figure>
-
-        <div className="grid gap-3 sm:grid-cols-2">
-          <IconTile
-            href={submitHref("single")}
-            icon={glyph(MapPin)}
-            title="New geolocation"
-            note="Record one dated event with coordinates and visual proof."
-          />
-          <IconTile
-            href={NEW_SOURCE_HREF}
-            icon={glyph(Link2)}
-            title="New source"
-            note="Archive footage, imagery, or a report link for reuse across records."
-          />
-          <IconTile
-            href={NEW_SITE_HREF}
-            icon={glyph(MapPinPlus)}
-            title="New site"
-            note="Monitor a physical location with dated satellite sources and contours."
-          />
-          <IconTile
-            href={newCaseHref()}
-            icon={glyph(FolderOpen)}
-            title="New case"
-            note="Bundle events and sources into one shareable investigation."
-          />
-        </div>
       </Card>
 
       <Card as="section">
@@ -273,49 +232,53 @@ export default function RecordsGuidePage() {
           Sources
         </h2>
         <p className={BODY}>
-          A <span className={TERM}>Source</span> is a piece of evidence: an uploaded file, the URLs
-          where it appeared, archived snapshots, and capture metadata. Creating a standalone source
-          under{" "}
+          A <span className={TERM}>Source</span> stores an archived file, its public URLs, and
+          snapshots. Create one under{" "}
           <Link href={NEW_SOURCE_HREF} className={TEXT_LINK}>
             New source
           </Link>{" "}
-          lets you archive a compilation video, report, or satellite capture once and reuse it on
-          several geolocations or cases via <span className={TERM}>Attach existing</span>.
+          to reuse a compilation, report, or satellite capture via{" "}
+          <span className={TERM}>Attach existing</span>.
         </p>
         <ul className={LIST}>
           <li>
-            <span className={TERM}>Shared ownership:</span> only a source&apos;s owner edits it. To
-            cite another analyst&apos;s source with your own changes, click{" "}
-            <span className={TERM}>Duplicate to my sources</span>; Vidit reuses the stored media
-            file without re-uploading.
+            <span className={TERM}>Shared ownership:</span> only the owner edits a source; others
+            can click <span className={TERM}>Duplicate to my sources</span> without re-uploading.
           </li>
           <li>
-            <span className={TERM}>Version safety:</span> every event cites a specific version of a
-            source. When an owner edits a shared source, they choose which citing events move to the
-            new version with a version note.
+            <span className={TERM}>Version safety:</span> each event cites a pinned source version,
+            and edits ask which citing events move forward.
           </li>
           <li>
-            <span className={TERM}>Duplicate checks:</span> when you publish an event with a new
-            source that matches one already on Vidit, the confirmation dialog offers one-click{" "}
-            <span className={TERM}>Cite this source</span>.
+            <span className={TERM}>Duplicate checks:</span> publishing an event with a matching
+            source offers one-click <span className={TERM}>Cite this source</span>.
           </li>
         </ul>
       </Card>
 
       <Card as="section">
-        <h2 id="sites" className={SECTION}>
-          Sites
-        </h2>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 id="sites" className={SECTION}>
+            Sites
+          </h2>
+          <Link href={`${NEW_SITE_HREF}?tour=1`} className={buttonClasses("secondary")}>
+            <ActionIcon action="play" />
+            Interactive site tutorial
+          </Link>
+        </div>
         <p className={BODY}>
-          A <span className={TERM}>Site</span> tracks a physical place over time rather than a
-          single moment. Sites appear on the map alongside events and carry their own dated
-          satellite history.
+          A <span className={TERM}>Site</span> tracks a physical location over time with dated
+          satellite imagery. Open{" "}
+          <Link href={NEW_SITE_HREF} className={TEXT_LINK}>
+            New site
+          </Link>{" "}
+          to start one.
         </p>
         <Shot page="records" id="site-new" />
         <NumberedSteps steps={SITE_STEPS} />
         <p className={NOTE}>
-          Vidit reports when a site was last seen in a dated satellite capture; it never claims
-          whether a site is active today.
+          Vidit records when a site was last seen on dated imagery; it never claims whether a site
+          is active today.
         </p>
       </Card>
 
@@ -324,8 +287,8 @@ export default function RecordsGuidePage() {
           Cases
         </h2>
         <p className={BODY}>
-          A <span className={TERM}>Case</span> collects your geolocations and supporting sources
-          into one narrative page, such as an operation, a rail corridor, or a sequence of strikes.
+          A <span className={TERM}>Case</span> groups your geolocations and supporting sources into
+          one narrative page.
         </p>
         <NumberedSteps steps={CASE_STEPS} />
       </Card>

@@ -22,7 +22,6 @@ describe("/guide/records", () => {
     const { container } = render(<RecordsGuidePage />);
 
     for (const href of [
-      "/submit?mode=single",
       "/sources/new",
       "/sites/new",
       "/sites/new?tour=1",

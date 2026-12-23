@@ -5,6 +5,7 @@ import { PageShell } from "@/components/ui/PageShell";
 import { Card } from "@/components/ui/Card";
 import { NumberedSteps, type NumberedStep } from "@/components/ui/NumberedSteps";
 import { TEXT_LINK } from "@/components/ui/styles";
+import { SignedInOnly } from "@/components/auth/SignedInOnly";
 import { staticPageMetadata } from "../_og/metadata";
 
 // Public methodology guide (see `PUBLIC_PREFIXES` in `proxy.ts`), linked from the proof section of the forms. Server component for SEO.
@@ -78,17 +79,19 @@ export default function MethodologyPage() {
           </figcaption>
         </figure>
         <NumberedSteps steps={PROOF_STEPS} />
-        <p className="text-[13px] leading-relaxed text-neutral-400">
-          Ready to publish? Follow{" "}
-          <Link href="/guide/submit" className={TEXT_LINK}>
-            Publish your first geolocation
-          </Link>{" "}
-          for the full form walkthrough, or read{" "}
-          <Link href="/guide/records#sources" className={TEXT_LINK}>
-            Sources, Sites, and Cases
-          </Link>{" "}
-          for reusable sources.
-        </p>
+        <SignedInOnly>
+          <p className="text-[13px] leading-relaxed text-neutral-400">
+            Ready to publish? Follow{" "}
+            <Link href="/guide/submit" className={TEXT_LINK}>
+              Publish your first geolocation
+            </Link>{" "}
+            for the full form walkthrough, or read{" "}
+            <Link href="/guide/records#sources" className={TEXT_LINK}>
+              Sources, Sites, and Cases
+            </Link>{" "}
+            for reusable sources.
+          </p>
+        </SignedInOnly>
       </Card>
     </PageShell>
   );

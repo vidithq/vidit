@@ -32,17 +32,15 @@ const glyph = (Icon: LucideIcon) => <Icon size={13} strokeWidth={1.8} />;
 
 const WORKSPACE_STEPS: NumberedStep[] = [
   {
-    title: "Add footage from a post link or upload",
+    title: "Add footage",
     body: (
       <>
         Open{" "}
         <Link href="/assist" className={TEXT_LINK}>
           Assist
         </Link>{" "}
-        from the rail when enabled on your account. Paste a link from X, public Telegram, TikTok, or
-        Facebook, or upload a photo or video directly. Use <span className={TERM}>Add post</span> to
-        bring in media from additional posts. A run includes all attached photos and one active
-        video.
+        and paste a link from X, public Telegram, TikTok, or Facebook, or upload a file. A run
+        accepts multiple photos and one active video.
       </>
     ),
   },
@@ -50,10 +48,9 @@ const WORKSPACE_STEPS: NumberedStep[] = [
     title: "Select shots or trim clips",
     body: (
       <>
-        Vidit automatically detects cuts in videos. When a video contains multiple shots, drag
-        across the shots you want to investigate or open <span className={TERM}>Edit clips</span> to
-        enter exact start and end timestamps. Focusing on one continuous scene produces better
-        matches than sending a full compilation.
+        Drag across the detected cuts you want to investigate or open{" "}
+        <span className={TERM}>Edit clips</span> for exact timestamps. Focusing on one continuous
+        scene works best.
       </>
     ),
   },
@@ -61,23 +58,19 @@ const WORKSPACE_STEPS: NumberedStep[] = [
     title: "Add context and an optional location",
     body: (
       <>
-        Write what you already know in <span className={TERM}>Context</span> (up to 3,000
-        characters): rough region, date, camera facing direction, or visible clues. Open{" "}
-        <span className={TERM}>Location</span> when you want to guide the search. Draw a search
-        circle or closed polygon for a <span className={TERM}>Geolocate</span> run, or drop a single
-        target point to switch to <span className={TERM}>Prove</span> mode and test candidate
-        coordinates.
+        Note rough region, date, or direction in <span className={TERM}>Context</span> (up to 3,000
+        characters). Open <span className={TERM}>Location</span> to draw a search area (
+        <span className={TERM}>Geolocate</span>) or drop a single point to test (
+        <span className={TERM}>Prove</span>).
       </>
     ),
   },
   {
-    title: "Confirm and review the run",
+    title: "Confirm and review",
     body: (
       <>
         Click <span className={TERM}>Start geolocation</span> or{" "}
-        <span className={TERM}>Build proof</span> and confirm the media, clips, and remaining daily
-        quota. Runs are public as soon as they start, and appear in your profile, the feed, and the
-        Assist side rail.
+        <span className={TERM}>Build proof</span> and confirm your media, clips, and daily quota.
       </>
     ),
   },
@@ -92,20 +85,20 @@ const OUTCOMES: {
   {
     icon: MapPin,
     badge: "Place",
-    title: "Verified coordinates and proof plate",
-    note: "Assist matched fixed landmarks on satellite imagery and composed a visual proof plate. Audit every anchor yourself before publishing it as a geolocation under your name.",
+    title: "Verified pin and proof plate",
+    note: "Fixed landmarks matched satellite imagery. Verify every anchor yourself before publishing.",
   },
   {
     icon: Radar,
     badge: "Area",
     title: "Narrowed search lead",
-    note: "Assist narrowed the footage to a suggested search circle without a confirmed pin. Read the next-check notes and ruled-out places with their observed contradictions, then retry with the preserved circle or finish matching manually.",
+    note: "Returns a suggested search circle, next-check notes, and ruled-out places so you can retry or finish manually.",
   },
   {
     icon: Search,
     badge: "None",
-    title: "Inconclusive run",
-    note: "The footage lacked enough fixed features or needed narrower context. Retry with tighter clip intervals, a smaller search area, or extra clues in Context.",
+    title: "Inconclusive",
+    note: "Retry with tighter clips, a smaller search area, or extra clues in Context.",
   },
 ];
 
@@ -127,15 +120,13 @@ export default function AssistGuidePage() {
           What Assist does
         </h2>
         <p className={BODY}>
-          Assist investigates conflict footage in a sandboxed session, cross-references cartographic
-          and satellite imagery, and returns an auditable report. Two modes cover the two main jobs:{" "}
-          <span className={TERM}>Geolocate</span> searches for where footage was filmed, and{" "}
-          <span className={TERM}>Prove</span> tests a specific coordinate you already suspect.
+          Assist investigates conflict footage against satellite and map imagery in two modes:{" "}
+          <span className={TERM}>Geolocate</span> searches for the location, and{" "}
+          <span className={TERM}>Prove</span> tests a coordinate you suspect.
         </p>
         <p className={NOTE}>
-          Every run is public as soon as it starts. Nothing becomes a published geolocation until an
-          analyst inspects the evidence and publishes it. When you start a run, its media and
-          context are sent to external AI model providers (see the{" "}
+          Every run is public as soon as it starts, and nothing publishes as a geolocation until you
+          review it. Media and context are sent to external AI model providers (see the{" "}
           <Link href="/privacy" className={TEXT_LINK}>
             privacy policy
           </Link>
@@ -147,14 +138,6 @@ export default function AssistGuidePage() {
         <h2 id="workspace" className={SECTION}>
           Start a run from /assist
         </h2>
-        <p className={NOTE}>
-          The first time you open <span className="font-mono text-neutral-200">/assist</span>, an
-          interactive four-step walkthrough highlights each section. You can also launch the{" "}
-          <Link href="/assist?tour=1" className={TEXT_LINK}>
-            interactive tutorial
-          </Link>{" "}
-          from this page at any time.
-        </p>
         <Shot page="assist" id="workspace" />
         <NumberedSteps steps={WORKSPACE_STEPS} />
       </Card>
@@ -182,27 +165,26 @@ export default function AssistGuidePage() {
           ))}
         </div>
         <p className={NOTE}>
-          Treat an Assist run as a research aid, not an authority. Check every landmark against
-          satellite imagery before standing behind the coordinates.
+          Treat Assist as a research aid, not an authority: check every landmark before publishing.
         </p>
       </Card>
 
       <Card as="section">
         <h2 id="bot" className={SECTION}>
-          Start a run from X
+          Next steps
         </h2>
         <div className="grid gap-3 sm:grid-cols-2">
           <IconTile
             href="/bot#assist"
             icon={glyph(Bot)}
-            title="Use @ViditBot commands"
-            note="Tag @ViditBot geolocate or @ViditBot prove under footage on X, with optional clip timestamps and notes."
+            title="Start from X with @ViditBot"
+            note="Tag @ViditBot geolocate or @ViditBot prove under footage on X."
           />
           <IconTile
             href="/guide/submit"
             icon={glyph(Crosshair)}
             title="Publish your geolocation"
-            note="Follow the submission checklist once you have verified the coordinates and proof."
+            note="Turn verified coordinates and proof into a published event."
           />
         </div>
       </Card>

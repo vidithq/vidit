@@ -197,7 +197,7 @@ export default function SettingsPage() {
   };
 
   return (
-    <PageShell title="Settings">
+    <PageShell title="Settings" guideHref="/guide/tour#settings" guideLabel="Settings guide">
 
         <Card>
           <SectionEyebrow title="Account" margin="none" />
