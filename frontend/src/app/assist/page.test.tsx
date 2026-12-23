@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { apiFetch } from "@/lib/api";
@@ -76,7 +76,9 @@ describe("Assist first-run walkthrough", () => {
     );
     expect(screen.getByText("Step 1 of 4")).toBeInTheDocument();
     expect(
-      screen.getByRole("heading", { name: "Add footage and pick the exact shots" }),
+      within(screen.getByRole("region", { name: "Assist walkthrough" })).getByRole("heading", {
+        name: "Source",
+      }),
     ).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Next" }));

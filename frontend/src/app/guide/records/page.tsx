@@ -31,25 +31,6 @@ const NOTE = "text-[13px] leading-relaxed text-neutral-400";
 const LIST = `list-disc space-y-1.5 pl-4 ${NOTE}`;
 const TERM = "text-neutral-100";
 
-const SITE_STEPS: NumberedStep[] = [
-  {
-    title: "Name the place and pick its kind",
-    body: "Give the site a short factual name and choose its kind. Earlier names remain readable in History.",
-  },
-  {
-    title: "File a dated satellite source",
-    body: "Add the capture date (UTC), a full provider permalink that reopens that image, and a factual note.",
-  },
-  {
-    title: "Draw the contour",
-    body: "Trace the boundary on the map. Vidit flags overlapping sites, and older contours stay visible in History.",
-  },
-  {
-    title: "Update over time and link events",
-    body: "Any analyst can file newer captures, and event owners link geolocations to the site with an effect.",
-  },
-];
-
 const CASE_STEPS: NumberedStep[] = [
   {
     title: "Start a Case",
@@ -274,12 +255,12 @@ export default function RecordsGuidePage() {
           </Link>{" "}
           to start one.
         </p>
-        <Shot page="records" id="site-new" />
-        <NumberedSteps steps={SITE_STEPS} />
-        <p className={NOTE}>
-          Vidit records when a site was last seen on dated imagery; it never claims whether a site
-          is active today.
-        </p>
+        <Shot page="records" id="site-new">
+          <p className={NOTE}>
+            Vidit records when a site was last seen on dated imagery; it never claims whether a site
+            is active today.
+          </p>
+        </Shot>
       </Card>
 
       <Card as="section">

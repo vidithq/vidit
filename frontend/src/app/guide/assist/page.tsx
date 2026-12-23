@@ -5,7 +5,6 @@ import { ActionIcon, buttonClasses } from "@/components/ui/Button";
 import { PageShell } from "@/components/ui/PageShell";
 import { Card } from "@/components/ui/Card";
 import { IconTile } from "@/components/ui/IconTile";
-import { NumberedSteps, type NumberedStep } from "@/components/ui/NumberedSteps";
 import { Pill } from "@/components/ui/Pill";
 import { TEXT_LINK } from "@/components/ui/styles";
 import { staticPageMetadata } from "../../_og/metadata";
@@ -29,52 +28,6 @@ const NOTE = "text-[13px] leading-relaxed text-neutral-400";
 const TERM = "text-neutral-100";
 
 const glyph = (Icon: LucideIcon) => <Icon size={13} strokeWidth={1.8} />;
-
-const WORKSPACE_STEPS: NumberedStep[] = [
-  {
-    title: "Add footage",
-    body: (
-      <>
-        Open{" "}
-        <Link href="/assist" className={TEXT_LINK}>
-          Assist
-        </Link>{" "}
-        and paste a link from X, public Telegram, TikTok, or Facebook, or upload a file. A run
-        accepts multiple photos and one active video.
-      </>
-    ),
-  },
-  {
-    title: "Select shots or trim clips",
-    body: (
-      <>
-        Drag across the detected cuts you want to investigate or open{" "}
-        <span className={TERM}>Edit clips</span> for exact timestamps. Focusing on one continuous
-        scene works best.
-      </>
-    ),
-  },
-  {
-    title: "Add context and an optional location",
-    body: (
-      <>
-        Note rough region, date, or direction in <span className={TERM}>Context</span> (up to 3,000
-        characters). Open <span className={TERM}>Location</span> to draw a search area (
-        <span className={TERM}>Geolocate</span>) or drop a single point to test (
-        <span className={TERM}>Prove</span>).
-      </>
-    ),
-  },
-  {
-    title: "Confirm and review",
-    body: (
-      <>
-        Click <span className={TERM}>Start geolocation</span> or{" "}
-        <span className={TERM}>Build proof</span> and confirm your media, clips, and daily quota.
-      </>
-    ),
-  },
-];
 
 const OUTCOMES: {
   icon: LucideIcon;
@@ -138,8 +91,14 @@ export default function AssistGuidePage() {
         <h2 id="workspace" className={SECTION}>
           Start a run from /assist
         </h2>
+        <p className={BODY}>
+          Open{" "}
+          <Link href="/assist" className={TEXT_LINK}>
+            Assist
+          </Link>{" "}
+          from the rail when enabled on your account.
+        </p>
         <Shot page="assist" id="workspace" />
-        <NumberedSteps steps={WORKSPACE_STEPS} />
       </Card>
 
       <Card as="section">

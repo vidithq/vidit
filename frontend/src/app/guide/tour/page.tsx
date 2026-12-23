@@ -106,9 +106,18 @@ const STATUSES: { status: EventStatus; note: ReactNode }[] = [
 ];
 
 const DETECTION_STEPS = [
-  { title: "An import adds the draft to your Drafts queue on your profile." },
-  { title: "Check the coordinates, source, proof, and date." },
-  { title: "Click Publish geolocation to make it public under your name." },
+  {
+    title: "Import creates a draft",
+    body: "The draft lands in your Drafts queue on your profile.",
+  },
+  {
+    title: "Review the details",
+    body: "Check the coordinates, source, proof, and date.",
+  },
+  {
+    title: "Publish",
+    body: "Click Publish geolocation to make it public under your name.",
+  },
 ];
 
 const SUBMIT_PATHS = [
@@ -155,8 +164,6 @@ export default function GuideTourPage() {
     <PageShell title={TITLE} back backFallback="/guide">
       <Section id="layout" lead="The navigation rail on the left edge gives access to every surface.">
         <Shot page="guide" id="layout" />
-        <h3 className={SUBHEADING}>On a phone</h3>
-        <Shot page="guide" id="layout-phone" narrow />
       </Section>
 
       <Section

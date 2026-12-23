@@ -3,7 +3,6 @@ import Link from "next/link";
 import { ActionIcon, buttonClasses } from "@/components/ui/Button";
 import { PageShell } from "@/components/ui/PageShell";
 import { Card } from "@/components/ui/Card";
-import { NumberedSteps, type NumberedStep } from "@/components/ui/NumberedSteps";
 import { Pill } from "@/components/ui/Pill";
 import { TEXT_LINK } from "@/components/ui/styles";
 import { submitHref } from "@/lib/routes";
@@ -33,75 +32,6 @@ const REQUIRED_ITEMS = [
   "Subject coordinates",
   "Armed conflict",
   "Visual proof",
-];
-
-const STEPS: NumberedStep[] = [
-  {
-    title: "Open Submit and pick Geolocation",
-    body: (
-      <>
-        Open{" "}
-        <Link href={submitHref("single")} className={TEXT_LINK}>
-          Submit
-        </Link>{" "}
-        for raw footage or third-party posts. For your own X or Bluesky posts, use the{" "}
-        <Link href="/import" className={TEXT_LINK}>
-          import guide
-        </Link>{" "}
-        instead.
-      </>
-    ),
-  },
-  {
-    title: "Add and archive the source",
-    body: (
-      <>
-        Upload the file, paste its public URLs (never your own geolocation post), and click{" "}
-        <span className={TERM}>Archive</span> to save snapshots. Pick{" "}
-        <span className={TERM}>Direct</span>, <span className={TERM}>Indirect</span>, or{" "}
-        <span className={TERM}>Context</span>, or cite an existing record (see{" "}
-        <Link href="/guide/records#sources" className={TEXT_LINK}>
-          Sources
-        </Link>
-        ).
-      </>
-    ),
-  },
-  {
-    title: "Set the subject coordinates",
-    body: (
-      <>
-        Enter decimal degrees (<span className="font-mono text-neutral-200">48.0159, 37.8024</span>)
-        or click the map where the event happened, not where the camera stood. Record a known camera
-        vantage under <span className={TERM}>Capture position</span>.
-      </>
-    ),
-  },
-  {
-    title: "Fill in Details",
-    body: (
-      <>
-        Add a short factual title, set the <span className={TERM}>Occurred</span> date in UTC when
-        established, pick the armed conflict, and optionally link a{" "}
-        <Link href="/guide/records#sites" className={TEXT_LINK}>
-          Site
-        </Link>
-        .
-      </>
-    ),
-  },
-  {
-    title: "Attach proof and publish",
-    body: (
-      <>
-        Add your annotated comparison image and brief notes (see{" "}
-        <Link href="/methodology" className={TEXT_LINK}>
-          Building a proof
-        </Link>
-        ). Click <span className={TERM}>Publish geolocation</span> twice to confirm version 1.
-      </>
-    ),
-  },
 ];
 
 export default function SubmitGuidePage() {
@@ -141,8 +71,35 @@ export default function SubmitGuidePage() {
         <h2 id="steps" className={SECTION}>
           Step by step
         </h2>
-        <Shot page="submit" id="form" />
-        <NumberedSteps steps={STEPS} />
+        <p className={BODY}>
+          Open{" "}
+          <Link href={submitHref("single")} className={TEXT_LINK}>
+            Submit
+          </Link>{" "}
+          and pick <span className={TERM}>Geolocation</span> for raw footage or third-party posts.
+          For your own X or Bluesky posts, use the{" "}
+          <Link href="/import" className={TEXT_LINK}>
+            import guide
+          </Link>
+          .
+        </p>
+        <Shot page="submit" id="form">
+          <p className={NOTE}>
+            See{" "}
+            <Link href="/guide/records#sources" className={TEXT_LINK}>
+              Sources
+            </Link>{" "}
+            for reusing evidence,{" "}
+            <Link href="/guide/records#sites" className={TEXT_LINK}>
+              Sites
+            </Link>{" "}
+            for linking a tracked location, and{" "}
+            <Link href="/methodology" className={TEXT_LINK}>
+              Building a proof
+            </Link>{" "}
+            for matching landmarks.
+          </p>
+        </Shot>
       </Card>
 
       <Card as="section">

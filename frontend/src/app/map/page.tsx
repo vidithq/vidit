@@ -53,18 +53,18 @@ type MapTourTarget = "filters" | "basemap" | "inspect";
 const MAP_TOUR_STEPS: readonly WalkthroughStep<MapTourTarget>[] = [
   {
     target: "filters",
-    title: "Filter events and sites",
-    body: "Open the Filters panel at the top left to narrow the map by conflict, date range, source kind, analyst, status, or current-version approvals.",
+    title: "Filters",
+    body: "Open Filters at the top left to narrow events and sites by conflict, dates, source kind, author, status, or approvals.",
   },
   {
     target: "basemap",
-    title: "Switch basemaps, layers, and satellite overlays",
-    body: "Click the Basemap button at the bottom left to switch styles, toggle roads, buildings, military areas and airports, or turn on NASA VIIRS daily imagery and FIRMS fire detections.",
+    title: "Basemap",
+    body: "Open Basemap at the bottom left to switch styles, toggle map layers, or enable NASA VIIRS imagery and FIRMS fires.",
   },
   {
     target: "inspect",
-    title: "Jump to coordinates or inspect any pin",
-    body: "Use Go to coordinates beside the zoom buttons to jump to any latitude and longitude or Google Maps URL. Click any pin or site polygon to read its proof and sources in the side panel.",
+    title: "Coordinates and pins",
+    body: "Use Go to coordinates beside zoom to jump to any pair or Google Maps URL. Click any pin or site to read its proof.",
   },
 ];
 

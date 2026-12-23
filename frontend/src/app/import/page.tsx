@@ -43,11 +43,11 @@ const NOTE = "text-[13px] leading-relaxed text-neutral-400";
 const LIST = `list-disc space-y-1 pl-4 ${NOTE}`;
 
 const CARRIES: NumberedStep[] = [
-  { title: "Coordinates, in any usual format." },
-  { title: "Source: the post you quote, or a single footage link." },
-  { title: "Source file: the footage in the quoted post." },
-  { title: "Title: the first line with more than coordinates and links." },
-  { title: "Proof: your text as written, and your photos as proof images." },
+  { title: "Coordinates", body: "Any usual format (decimal, DMS, or a Google Maps link)." },
+  { title: "Source", body: "The post you quote, or a single footage link." },
+  { title: "Source file", body: "The footage attached to the quoted post." },
+  { title: "Title", body: "The first line with more than coordinates and links." },
+  { title: "Proof", body: "Your text as written, and your photos as proof images." },
 ];
 
 function Marked({ n, children }: { n: number; children: ReactNode }) {

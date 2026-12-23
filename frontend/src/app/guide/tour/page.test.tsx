@@ -46,7 +46,7 @@ describe("/guide/tour", () => {
     for (const shot of Object.values(SHOTS.guide)) {
       const figure = screen.getByAltText(shot.alt).closest("figure")!;
       const legend = within(figure).getAllByRole("listitem").map((li) => li.textContent);
-      expect(legend).toEqual(shot.markers.map(({ label }, i) => `${i + 1}${label}`));
+      expect(legend).toEqual(shot.markers.map(({ name, note }, i) => `${i + 1}${name}${note}`));
     }
   });
 

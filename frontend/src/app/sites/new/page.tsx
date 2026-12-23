@@ -51,23 +51,23 @@ type SiteTourTarget = "name" | "sources" | "location" | "details";
 const SITE_TOUR_STEPS: readonly WalkthroughStep<SiteTourTarget>[] = [
   {
     target: "name",
-    title: "Name the physical place",
-    body: "Give the site a short factual name, such as the depot, base, or airfield it is. Only the site owner renames it later, and earlier names stay readable in History.",
+    title: "Name",
+    body: "Give the site a short factual name. Earlier names stay readable in History.",
   },
   {
     target: "sources",
-    title: "File the first dated satellite source",
-    body: "Upload imagery or paste a full provider permalink that reopens the capture at its UTC date, plus a plain note describing what the image shows.",
+    title: "Sources",
+    body: "File the first dated satellite capture (UTC) with a full provider permalink and a factual note.",
   },
   {
     target: "location",
-    title: "Trace the contour on the map",
-    body: "Draw a closed boundary polygon over the site. Vidit checks for overlaps with existing sites so analysts avoid duplicates, and earlier contours stay dashed in History.",
+    title: "Location",
+    body: "Trace the boundary polygon on the map. Overlapping sites are flagged, and older contours stay visible in History.",
   },
   {
     target: "details",
-    title: "Pick the site kind and publish",
-    body: "Select what kind of place the site is, then click Publish site. Once published, any analyst can add newer satellite captures and link events with observed effects.",
+    title: "Details",
+    body: "Choose the site kind, then click Publish site. Any analyst can file newer captures afterward.",
   },
 ];
 

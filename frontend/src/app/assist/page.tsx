@@ -70,23 +70,23 @@ const ASSIST_OUTCOMES = [
 const ASSIST_TOUR_STEPS: readonly WalkthroughStep<AssistTourTarget>[] = [
   {
     target: "source",
-    title: "Add footage and pick the exact shots",
-    body: "Paste a link from X, public Telegram, TikTok, or Facebook, or upload a photo or video. For multi-shot videos, drag across the shots showing the target place so Assist investigates one scene.",
+    title: "Source",
+    body: "Paste a link from X, public Telegram, TikTok, or Facebook, or upload media. For multi-shot videos, drag across the shots showing the target place.",
   },
   {
     target: "context",
-    title: "Share what you already know",
-    body: "Add up to 3,000 characters of notes: approximate region, date, camera facing direction, or visible landmarks. Post text imported from a link lands here automatically.",
+    title: "Context",
+    body: "Add rough region, date, camera direction, or landmarks (up to 3,000 characters). Post text from a link fills in automatically.",
   },
   {
     target: "location",
-    title: "Narrow the search or switch to Prove",
-    body: "Draw a search circle or closed polygon to guide a Geolocate run, or drop a single point to switch into Prove mode and build a proof for candidate coordinates.",
+    title: "Location",
+    body: "Draw a search circle or polygon for Geolocate, or drop a single point to switch to Prove mode.",
   },
   {
     target: "start",
-    title: "Start the public run and audit the outcome",
-    body: "Every run is public as soon as it starts. Nothing publishes as a geolocation until you review the visual proof yourself.",
+    title: "Start geolocation",
+    body: "Runs are public as soon as they start. Nothing publishes as a geolocation until you verify the proof.",
     extra: (
       <div className="grid gap-2 sm:grid-cols-3">
         {ASSIST_OUTCOMES.map(({ label, tone, note }) => (

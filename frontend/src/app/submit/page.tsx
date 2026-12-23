@@ -66,23 +66,23 @@ const MODES: readonly SubmitMode[] = ["single", "xpost", "bulk", "osa"];
 const SUBMIT_TOUR_STEPS: readonly WalkthroughStep<EventTourTarget>[] = [
   {
     target: "sources",
-    title: "Add and archive your source",
-    body: "Upload the raw footage or attach an existing source, paste every public URL where it appeared (never your own geolocation post), and click Archive to store a Wayback, archive.today, or Ghostarchive copy.",
+    title: "Sources",
+    body: "Upload raw footage or attach an existing source, add its public URLs (never your own post), and click Archive to save snapshots.",
   },
   {
     target: "location",
-    title: "Place the subject coordinates",
-    body: "Enter decimal degrees (latitude then longitude) or click the map on the ground location the footage shows, not where the camera stood.",
+    title: "Location",
+    body: "Enter decimal coordinates or click the map on the ground target, not where the camera stood.",
   },
   {
     target: "details",
-    title: "Set date, conflict, and tags",
-    body: "Record the event date (UTC) only when established by the footage, pick the armed conflict, add searchable tags, and optionally link a Site with the observed effect.",
+    title: "Details",
+    body: "Set the event date (UTC) when established, choose the armed conflict, add tags, and link a Site if relevant.",
   },
   {
     target: "proof",
-    title: "Attach your proof and publish",
-    body: "Add an annotated comparison image and a short matching explanation showing fixed landmarks, then click Publish geolocation twice at the top right to confirm version 1.",
+    title: "Proof",
+    body: "Add an annotated comparison image and short explanation, then click Publish geolocation twice to confirm version 1.",
   },
 ];
 
