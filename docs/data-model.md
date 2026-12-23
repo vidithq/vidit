@@ -117,6 +117,7 @@ erDiagram
         VARCHAR terms_version "nullable, latest accepted Terms of Service"
         TIMESTAMPTZ terms_accepted_at "nullable"
         BOOLEAN is_invite_minting_enabled "admin switch over sponsored invites"
+        TIMESTAMPTZ assist_quota_reset_at "nullable, resets UTC-day assist quotas"
         TIMESTAMPTZ created_at
     }
 
@@ -712,6 +713,8 @@ Only a verified `place` produces an archive and an event draft. A `geolocate` ru
 The run stores search notes, an optional next check and candidates in `assist_runs.result_summary`. A candidate needs an explicit `rejection_reason` to count as ruled out. The run can carry these exclusions alongside a verified place without adding them to the proof or the draft.
 
 When visual proof fails, a provider can return `none` with an unverified candidate, proposed landmarks and a `proof_retry_until` deadline. Until then, only the author can start a new run that reuses the original archive and provider analysis. This run counts toward the same mode and instance quotas. The candidate and notes stay available after the deadline.
+
+An admin can reset an analyst's daily `geolocate` and `prove` quotas for the current UTC day via `POST /admin/users/{id}/assist-quota/reset`. Resetting stamps `users.assist_quota_reset_at` so runs created before that timestamp no longer count toward the analyst's personal daily allowance, while preserving all `assist_runs` rows, telemetry, and instance-wide daily or monthly caps.
 
 ### OSA 0.5.0 lossless extensions
 

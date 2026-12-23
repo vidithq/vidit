@@ -22,6 +22,7 @@ from app.models.invite_code import InviteCode
 from app.models.user import User
 from app.schemas.admin import AdminInviteCodeRead, AdminInviteRedeemerRead, InviteCodeStatus
 from app.schemas.user import AuthorRef
+from app.services.assist_reads import user_assist_quota_reads
 from app.services.audit import log_admin_event
 from app.services.bluesky_api import resolve_handle_best_effort
 from app.services.pagination import keyset_before
@@ -157,6 +158,7 @@ def _redeemer_reads(db: Session, users: list[User]) -> dict[uuid.UUID, AdminInvi
     by_status: dict[tuple[uuid.UUID, str], int] = {
         (owner_id, status_value): count for owner_id, status_value, count in event_rows
     }
+    assist_quotas = user_assist_quota_reads(db, users)
 
     return {
         u.id: AdminInviteRedeemerRead(
@@ -168,6 +170,7 @@ def _redeemer_reads(db: Session, users: list[User]) -> dict[uuid.UUID, AdminInvi
             bluesky_handle=u.bluesky_handle,
             bluesky_did=u.bluesky_did,
             is_invite_minting_enabled=u.is_invite_minting_enabled,
+            assist_quota=assist_quotas.get(u.id),
             archives_imported=archives.get(u.id, 0),
             bot_detection_count=(
                 (bot_by_handle.get(u.x_handle.lower(), 0) if u.x_handle else 0)

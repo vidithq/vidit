@@ -88,6 +88,8 @@ from app.services.assist_reads import (
     run_outcome,
     stored_source_media,
     user_can_use_assist,
+    user_daily_runs_filter,
+    utc_day_window,
     viewer_can_read_runs,
     visible_runs,
 )
@@ -181,11 +183,6 @@ class _PreparedAssistInput:
     source_media: tuple[_PreparedMedia, ...] = ()
 
 
-def _utc_day_window(now: datetime) -> tuple[datetime, datetime]:
-    day_start = now.astimezone(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
-    return day_start, day_start + timedelta(days=1)
-
-
 def _utc_month_start(now: datetime) -> datetime:
     return now.astimezone(UTC).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
 
@@ -220,11 +217,11 @@ def _monthly_budget_exhausted(db: Session, now: datetime) -> bool:
 
 
 def _user_quota(db: Session, user: User, now: datetime) -> AssistQuotaRead:
-    day_start, resets_at = _utc_day_window(now)
+    day_start, resets_at = utc_day_window(now)
     # Failed runs remain counted against daily limits (no quota refund on failure).
     rows = (
         db.query(AssistRun.mode, func.count(AssistRun.id))
-        .filter(AssistRun.user_id == user.id, AssistRun.created_at >= day_start)
+        .filter(AssistRun.user_id == user.id, user_daily_runs_filter(user, day_start))
         .group_by(AssistRun.mode)
         .all()
     )
@@ -254,7 +251,7 @@ def get_config(db: Session, user: User | None) -> AssistConfigRead:
 
 
 def _enforce_quotas(db: Session, *, user: User, mode: AssistMode, now: datetime) -> None:
-    day_start, _resets_at = _utc_day_window(now)
+    day_start, _resets_at = utc_day_window(now)
 
     if _monthly_budget_exhausted(db, now):
         raise AssistQuotaExceededError(
@@ -277,7 +274,7 @@ def _enforce_quotas(db: Session, *, user: User, mode: AssistMode, now: datetime)
             .filter(
                 AssistRun.user_id == user.id,
                 AssistRun.mode == mode,
-                AssistRun.created_at >= day_start,
+                user_daily_runs_filter(user, day_start),
             )
             .scalar()
             or 0
@@ -1979,7 +1976,7 @@ def serialize_admin_assist_runs(rows: list[AssistRun]) -> list[AdminAssistRunSum
 def admin_assist_stats(db: Session, *, days: int = 30) -> AdminAssistStatsRead:
     """Aggregate live, UTC-day, UTC-month, and rolling-window assist telemetry for admins."""
     now = datetime.now(UTC)
-    day_start, _resets_at = _utc_day_window(now)
+    day_start, _resets_at = utc_day_window(now)
     month_start = _utc_month_start(now)
     window_start = day_start - timedelta(days=days - 1)
     prev_window_start = window_start - timedelta(days=days)

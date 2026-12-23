@@ -27,6 +27,14 @@ function summarizeTarget(target: Record<string, unknown> | null | undefined): st
   if (typeof target.bluesky_handle === "string") parts.push(`@${target.bluesky_handle}`);
   if (typeof target.resolution === "string") parts.push(`verdict: ${target.resolution}`);
   if (typeof target.deleted_events === "number") parts.push(`${target.deleted_events} drafts`);
+  if (
+    typeof target.geolocate_cleared === "number" ||
+    typeof target.prove_cleared === "number"
+  ) {
+    const geo = typeof target.geolocate_cleared === "number" ? target.geolocate_cleared : 0;
+    const prove = typeof target.prove_cleared === "number" ? target.prove_cleared : 0;
+    parts.push(`${geo} geolocate, ${prove} prove cleared`);
+  }
   if (typeof target.analysts_notified === "number") {
     parts.push(`${target.analysts_notified} notified`);
   }

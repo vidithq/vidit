@@ -68,6 +68,7 @@ def test_every_admin_route_refuses_a_regular_user(regular_user, method, path):
         ("DELETE", "/api/v1/admin/invite-codes/{id}", None),
         ("DELETE", "/api/v1/admin/users/{id}/draft-events", None),
         ("POST", "/api/v1/admin/users/{id}/restore", None),
+        ("POST", "/api/v1/admin/users/{id}/assist-quota/reset", "user_not_found"),
         ("DELETE", "/api/v1/admin/users/{id}", "user_not_found"),
         ("DELETE", "/api/v1/admin/events/{id}", "event_not_found"),
     ],
@@ -1329,3 +1330,169 @@ def test_admin_audit_log_and_reports_open_only(admin_user, regular_user, db):
     open_items = open_resp.json()["items"]
     assert all(item["resolved_at"] is None for item in open_items)
     assert any(item["details"] == "Open one" for item in open_items)
+
+
+def test_reset_user_assist_quota_clears_daily_usage_and_keeps_runs(
+    admin_user, regular_user, db, monkeypatch
+):
+    from app.errors import AssistQuotaExceededError
+    from app.models.assist_run import AssistRun
+    from app.services import assist as assist_service
+
+    monkeypatch.setattr(settings, "geolocation_assist_url", "http://ubi.local")
+    monkeypatch.setattr(settings, "geolocation_assist_secret", "secret")
+    monkeypatch.setattr(settings, "geolocation_assist_allowed_usernames", "")
+    monkeypatch.setattr(settings, "geolocation_assist_daily_geolocate_limit", 2)
+    monkeypatch.setattr(settings, "geolocation_assist_daily_prove_limit", 10)
+    monkeypatch.setattr(settings, "geolocation_assist_global_daily_cap", 0)
+    monkeypatch.setattr(settings, "geolocation_assist_monthly_budget_usd", 0.0)
+
+    now = datetime.now(UTC)
+    db.add_all(
+        [
+            AssistRun(
+                user_id=regular_user.id,
+                mode="geolocate",
+                status="succeeded",
+                outcome="place",
+                source_kind="link",
+                created_at=now - timedelta(minutes=10),
+            ),
+            AssistRun(
+                user_id=regular_user.id,
+                mode="geolocate",
+                status="failed",
+                source_kind="link",
+                created_at=now - timedelta(minutes=5),
+            ),
+            AssistRun(
+                user_id=regular_user.id,
+                mode="prove",
+                status="succeeded",
+                outcome="place",
+                source_kind="link",
+                created_at=now - timedelta(minutes=2),
+            ),
+            # Yesterday's run should never count toward today's cleared totals.
+            AssistRun(
+                user_id=regular_user.id,
+                mode="geolocate",
+                status="succeeded",
+                outcome="place",
+                source_kind="link",
+                created_at=now - timedelta(days=2),
+            ),
+        ]
+    )
+    db.commit()
+
+    # Before reset, the analyst is blocked at 2/2 geolocate.
+    with pytest.raises(AssistQuotaExceededError):
+        assist_service.check_can_start_run(db, user=regular_user, mode="geolocate")
+
+    admin_headers = login_as(client, admin_user)
+    search_before = client.get(
+        f"/api/v1/admin/users?q={regular_user.username}", headers=admin_headers
+    )
+    assert search_before.status_code == 200
+    assert search_before.json()[0]["assist_quota"] == {
+        "geolocate_used": 2,
+        "geolocate_limit": 2,
+        "prove_used": 1,
+        "prove_limit": 10,
+    }
+
+    reset_resp = client.post(
+        f"/api/v1/admin/users/{regular_user.id}/assist-quota/reset",
+        headers=admin_headers,
+    )
+    assert reset_resp.status_code == 200, reset_resp.text
+    body = reset_resp.json()
+    assert body["user_id"] == str(regular_user.id)
+    assert body["username"] == regular_user.username
+    assert body["geolocate_cleared"] == 2
+    assert body["prove_cleared"] == 1
+    assert body["reset_at"] is not None
+
+    event = audit_row(db, admin_user, "assist_quota_reset")
+    assert event.target["user_id"] == str(regular_user.id)
+    assert event.target["geolocate_cleared"] == 2
+    assert event.target["prove_cleared"] == 1
+
+    # Past runs remain intact in the database.
+    assert db.query(AssistRun).filter(AssistRun.user_id == regular_user.id).count() == 4
+
+    # Admin search and /assist/config both reflect 0/limit now.
+    search_after = client.get(
+        f"/api/v1/admin/users?q={regular_user.username}", headers=admin_headers
+    )
+    assert search_after.json()[0]["assist_quota"] == {
+        "geolocate_used": 0,
+        "geolocate_limit": 2,
+        "prove_used": 0,
+        "prove_limit": 10,
+    }
+
+    db.refresh(regular_user)
+    assist_service.check_can_start_run(db, user=regular_user, mode="geolocate")
+    client.cookies.clear()
+    config_after = client.get("/api/v1/assist/config", headers=login_as(client, regular_user))
+    assert config_after.status_code == 200
+    assert config_after.json()["quota"]["geolocate_used"] == 0
+    assert config_after.json()["quota"]["prove_used"] == 0
+
+    # A new run created after the reset counts against the fresh allowance.
+    db.add(
+        AssistRun(
+            user_id=regular_user.id,
+            mode="geolocate",
+            status="succeeded",
+            outcome="place",
+            source_kind="link",
+            created_at=datetime.now(UTC) + timedelta(seconds=1),
+        )
+    )
+    db.commit()
+    config_next = client.get("/api/v1/assist/config", headers=login_as(client, regular_user))
+    assert config_next.json()["quota"]["geolocate_used"] == 1
+
+    # Instance-wide global daily cap still applies after a per-user reset.
+    monkeypatch.setattr(settings, "geolocation_assist_global_daily_cap", 4)
+    with pytest.raises(AssistQuotaExceededError):
+        assist_service.check_can_start_run(db, user=regular_user, mode="geolocate")
+
+
+def test_reset_user_assist_quota_ignores_prior_day_reset_and_404s_soft_deleted(
+    admin_user, regular_user, db
+):
+    from app.models.assist_run import AssistRun
+
+    now = datetime.now(UTC)
+    regular_user.assist_quota_reset_at = now - timedelta(days=2)
+    db.add(
+        AssistRun(
+            user_id=regular_user.id,
+            mode="prove",
+            status="succeeded",
+            outcome="place",
+            source_kind="link",
+            created_at=now,
+        )
+    )
+    db.commit()
+
+    headers = login_as(client, admin_user)
+    # A reset from an earlier UTC day does not hide today's run.
+    search_resp = client.get(f"/api/v1/admin/users?q={regular_user.username}", headers=headers)
+    assert search_resp.json()[0]["assist_quota"]["prove_used"] == 1
+
+    # Soft-deleting the user causes quota reset to 404.
+    assert (
+        client.delete(f"/api/v1/admin/users/{regular_user.id}", headers=headers).status_code == 200
+    )
+    resp = client.post(
+        f"/api/v1/admin/users/{regular_user.id}/assist-quota/reset",
+        headers=headers,
+    )
+    assert resp.status_code == 404
+    assert resp.json()["detail"]["code"] == "user_not_found"

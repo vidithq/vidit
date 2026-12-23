@@ -86,6 +86,7 @@ describe("<OnboardingPanel>", () => {
       "Hard delete",
     ]);
     expect(screen.queryByText("Can mint invite codes")).toBeNull();
+    expect(screen.queryByText("Assist daily limits")).toBeNull();
   });
 
   it("restores a soft-deleted account from the confirm dialog", async () => {

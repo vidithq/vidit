@@ -38,6 +38,7 @@ class User(Base):
     is_invite_minting_enabled: Mapped[bool] = mapped_column(
         Boolean, default=True, server_default=text("true")
     )
+    assist_quota_reset_at: Mapped[datetime | None]
 
     events = relationship("Event", back_populates="owner", foreign_keys="Event.owner_id")
     sponsor = relationship(

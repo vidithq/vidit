@@ -17,6 +17,7 @@ from app.models.approval import EventApproval
 from app.models.archive_import_job import ArchiveImportJob
 from app.models.assist_run import AssistRun
 from app.models.audit_log import (
+    ACTION_ASSIST_QUOTA_RESET,
     ACTION_BLUESKY_HANDLE_CLEARED,
     ACTION_BLUESKY_HANDLE_LINKED,
     ACTION_DRAFT_EVENTS_PURGED,
@@ -63,6 +64,7 @@ from app.models.upload import Upload
 from app.models.user import User
 from app.schemas.admin import (
     AdminActivityDayBucketRead,
+    AdminAssistQuotaResetResponse,
     AdminAuditLogRead,
     AdminBotAnalystStatRead,
     AdminDetectionStatsRead,
@@ -73,11 +75,13 @@ from app.schemas.admin import (
     AdminPipelineHealthRead,
     AdminPurgeDraftsResponse,
     AdminUserDeleteResponse,
+    AdminUserRead,
     AdminUserRestoreResponse,
     AdminUserUpdate,
     SourceOutcome,
 )
 from app.services import api_tokens, geolocator_credit
+from app.services.assist_reads import user_assist_quota_reads, user_daily_quota_counts
 from app.services.audit import log_admin_event
 from app.services.bluesky_api import resolve_handle_best_effort
 from app.services.events.sources import cited_head_ids, delete_orphan_sources, hand_over_citations
@@ -258,6 +262,50 @@ def update_user(
         raise XHandleConflictError("X handle already linked to another user") from exc
     db.refresh(user)
     return user
+
+
+def serialize_users(db: Session, users: list[User]) -> list[AdminUserRead]:
+    """Serialize ``users`` for admin responses, attaching each analyst's current Assist quota."""
+    quotas = user_assist_quota_reads(db, users)
+    return [
+        AdminUserRead.model_validate(u).model_copy(update={"assist_quota": quotas.get(u.id)})
+        for u in users
+    ]
+
+
+def serialize_user(db: Session, user: User) -> AdminUserRead:
+    return serialize_users(db, [user])[0]
+
+
+def reset_assist_quota(
+    db: Session,
+    *,
+    actor_id: uuid.UUID,
+    user_id: uuid.UUID,
+) -> AdminAssistQuotaResetResponse:
+    """Reset ``user_id``'s daily geolocation assist quotas for the current UTC day."""
+    user = lock_row(db, User, User.id == user_id).first()
+    if user is None or user.deleted_at is not None:
+        raise UserNotFoundError("User not found")
+
+    now = datetime.now(UTC)
+    geolocate_cleared, prove_cleared = user_daily_quota_counts(db, [user], now=now)[user.id]
+    user.assist_quota_reset_at = now
+    result = AdminAssistQuotaResetResponse(
+        user_id=user.id,
+        username=user.username,
+        geolocate_cleared=geolocate_cleared,
+        prove_cleared=prove_cleared,
+        reset_at=now,
+    )
+    log_admin_event(
+        db,
+        actor_id=actor_id,
+        action=ACTION_ASSIST_QUOTA_RESET,
+        target=result.model_dump(mode="json"),
+    )
+    db.commit()
+    return result
 
 
 def soft_delete_event(
