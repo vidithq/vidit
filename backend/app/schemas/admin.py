@@ -1,7 +1,7 @@
 import re
 import uuid
 from datetime import datetime
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -341,23 +341,69 @@ class AdminDetectionStatsRead(BaseModel):
     pending_missing_source_url: int
 
 
+class AdminNamedCountRead(BaseModel):
+    """One (key, count) bucket for admin breakdown bars."""
+
+    key: str
+    count: int
+
+
 class AdminAssistRunSummaryRead(BaseModel):
-    """One recent geolocation assist run in the admin monitoring panel (includes spend)."""
+    """One geolocation assist run in the admin console (includes spend and error)."""
 
     id: uuid.UUID
     mode: Literal["geolocate", "prove"]
     status: Literal["queued", "running", "succeeded", "failed", "cancelled"]
     outcome: Literal["place", "area", "none"] | None = None
+    source_kind: Literal["link", "upload", "osa", "source"] = "link"
     title: str | None = None
     author_username: str
     cost_usd: float | None = None
     duration_s: float | None = None
     published_event_id: uuid.UUID | None = None
+    error_message: str | None = None
     created_at: datetime
 
 
+class AdminAssistDayBucketRead(BaseModel):
+    """One UTC day of assist run volume, outcomes, spend, and performance."""
+
+    date: str
+    total_runs: int
+    place_runs: int
+    area_runs: int
+    none_runs: int
+    failed_runs: int
+    cancelled_runs: int
+    spend_usd: float
+    avg_cost_usd: float | None = None
+    avg_duration_s: float | None = None
+
+
+class AdminAssistAnalystStatRead(BaseModel):
+    """Per-analyst assist usage, outcomes, and spend over the selected window."""
+
+    username: str
+    run_count: int
+    geolocate_runs: int
+    prove_runs: int
+    place_runs: int
+    failed_runs: int
+    published_runs: int
+    spend_usd: float
+    avg_duration_s: float | None = None
+
+
+class AdminAssistErrorStatRead(BaseModel):
+    """Grouped failure reason across failed assist runs in the selected window."""
+
+    message: str
+    count: int
+    last_seen_at: datetime
+
+
 class AdminAssistStatsRead(BaseModel):
-    """Operational telemetry and spend monitoring for geolocation assist (admin-only)."""
+    """Operational telemetry, trends, spend, performance, and errors for geolocation assist."""
 
     enabled: bool
     allowed_usernames: list[str]
@@ -379,4 +425,125 @@ class AdminAssistStatsRead(BaseModel):
     month_cancelled_runs: int
     month_spend_usd: float
     month_avg_cost_usd: float | None = None
+    month_projected_spend_usd: float = 0.0
+    window_days: int = 30
+    period_total_runs: int = 0
+    period_geolocate_runs: int = 0
+    period_prove_runs: int = 0
+    period_place_runs: int = 0
+    period_area_runs: int = 0
+    period_none_runs: int = 0
+    period_failed_runs: int = 0
+    period_cancelled_runs: int = 0
+    period_published_runs: int = 0
+    period_spend_usd: float = 0.0
+    period_avg_cost_usd: float | None = None
+    period_avg_duration_s: float | None = None
+    period_median_duration_s: float | None = None
+    period_p90_duration_s: float | None = None
+    period_place_rate: float | None = None
+    period_failure_rate: float | None = None
+    prev_period_total_runs: int = 0
+    prev_period_spend_usd: float = 0.0
+    prev_period_avg_cost_usd: float | None = None
+    prev_period_median_duration_s: float | None = None
+    prev_period_place_rate: float | None = None
+    prev_period_failure_rate: float | None = None
+    daily_series: list[AdminAssistDayBucketRead] = []
+    top_analysts: list[AdminAssistAnalystStatRead] = []
+    by_source_kind: list[AdminNamedCountRead] = []
+    top_errors: list[AdminAssistErrorStatRead] = []
     recent_runs: list[AdminAssistRunSummaryRead]
+
+
+class AdminActivityDayBucketRead(BaseModel):
+    """One UTC day of instance-wide publishing, drafts, sources, bots, assist runs, and signups."""
+
+    date: str
+    geolocated_events: int
+    draft_events: int
+    assist_runs: int
+    new_users: int
+    new_sources: int = 0
+    bot_mentions: int = 0
+    x_bot_mentions: int = 0
+    bluesky_bot_mentions: int = 0
+
+
+class AdminBotAnalystStatRead(BaseModel):
+    """Per-handle bot usage summary over the selected window."""
+
+    handle: str
+    platform: Literal["x", "bluesky"]
+    mention_count: int
+    events_created: int
+
+
+class AdminPipelineHealthRead(BaseModel):
+    """Ingestion pipeline queues and last catch-up poll timestamps."""
+
+    x_bot_queued: int
+    x_bot_done_window: int
+    x_bot_failed_window: int
+    x_bot_last_polled_at: datetime | None = None
+    bluesky_bot_queued: int
+    bluesky_bot_done_window: int
+    bluesky_bot_failed_window: int
+    bluesky_bot_last_polled_at: datetime | None = None
+    archive_imports_active: int
+    archive_imports_done_window: int
+    archive_imports_failed_window: int
+
+
+class AdminOverviewRead(BaseModel):
+    """Instance-wide operational overview for the admin console."""
+
+    window_days: int
+    total_users: int
+    active_users: int
+    new_users: int
+    prev_new_users: int
+    total_geolocated_events: int
+    period_geolocated_events: int
+    prev_period_geolocated_events: int
+    total_draft_events: int
+    period_draft_events: int
+    prev_period_draft_events: int = 0
+    period_closed_drafts: int = 0
+    total_cases: int
+    period_cases: int = 0
+    total_sites: int
+    period_sites: int = 0
+    total_sources: int
+    period_sources: int = 0
+    prev_period_sources: int = 0
+    draft_sources: int = 0
+    total_approvals: int = 0
+    period_approvals: int = 0
+    prev_period_approvals: int = 0
+    period_bot_mentions: int = 0
+    prev_period_bot_mentions: int = 0
+    period_bot_events_created: int = 0
+    period_bot_unique_analysts: int = 0
+    open_reports: int
+    total_reports: int
+    active_invite_codes: int
+    redeemed_invite_codes: int
+    analysts_with_geolocations: int
+    daily_activity: list[AdminActivityDayBucketRead]
+    events_by_origin: list[AdminNamedCountRead]
+    bot_outcomes: list[AdminNamedCountRead] = []
+    top_bot_analysts: list[AdminBotAnalystStatRead] = []
+    sources_by_capture_device: list[AdminNamedCountRead] = []
+    pipelines: AdminPipelineHealthRead
+    detection_stats: AdminDetectionStatsRead
+
+
+class AdminAuditLogRead(BaseModel):
+    """One entry from ``audit_log`` for the admin activity trail."""
+
+    id: uuid.UUID
+    action: str
+    actor_username: str | None = None
+    target: dict[str, Any] | None = None
+    created_at: datetime

@@ -40,7 +40,6 @@ Update `docs/*.md` when architecture, invariants, or decisions change; CI enforc
 
 ## UI work
 
-- For a new surface or layout change, show 2 to 3 variants on the same preview and wait for the maintainer's pick.
 - Start new views from the nearest existing surface; ask before diverging.
 - Cut redundant labels, counts, and subtitles that restate visible UI.
 - End a UI task with a running preview seeded with realistic data and clickable links for each affected surface.

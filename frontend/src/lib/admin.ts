@@ -122,8 +122,13 @@ export type ContentReportList = components["schemas"]["ContentReportList"];
 export type ContentReportResolution =
   components["schemas"]["ContentReportUpdate"]["resolution"];
 
-export function reportsPath(page: number, perPage: number): string {
-  return `/admin/reports?page=${page}&per_page=${perPage}`;
+export function reportsPath(
+  page: number,
+  perPage: number,
+  options?: { openOnly?: boolean },
+): string {
+  const open = options?.openOnly ? "&open_only=true" : "";
+  return `/admin/reports?page=${page}&per_page=${perPage}${open}`;
 }
 
 export function resolveReport(
@@ -151,10 +156,6 @@ export function setEventModeration(
     body: JSON.stringify(body),
   });
 }
-
-/** Machine-extraction quality signal (admin-only). Definitions live on the
- *  backend `AdminDetectionStatsRead` schema. */
-export type DetectionStats = components["schemas"]["AdminDetectionStatsRead"];
 
 /** The first UUID in `text`: a pasted ID alone or inside a link (`/events/{id}/v2`). */
 export function idIn(text: string): string | null {
@@ -201,6 +202,44 @@ export function setTakedown<K extends TakedownKind>(
 
 export type AdminMaintenanceResult = components["schemas"]["AdminMaintenanceResponse"];
 export type AssistStats = components["schemas"]["AdminAssistStatsRead"];
+export type AssistRunSummary = components["schemas"]["AdminAssistRunSummaryRead"];
+export type AdminOverview = components["schemas"]["AdminOverviewRead"];
+export type AdminAuditLogEntry = components["schemas"]["AdminAuditLogRead"];
+export type AdminWindowDays = 7 | 30 | 90;
+
+export function adminOverviewPath(days: AdminWindowDays): string {
+  return `/admin/overview?days=${days}`;
+}
+
+export function adminAssistStatsPath(days: AdminWindowDays): string {
+  return `/admin/assist-stats?days=${days}`;
+}
+
+export interface AdminAssistRunsFilter {
+  status?: "active" | "succeeded" | "failed" | "cancelled" | "";
+  mode?: "geolocate" | "prove" | "";
+  outcome?: "place" | "area" | "none" | "";
+  author?: string;
+}
+
+export function adminAssistRunsPath(
+  cursor: string | null,
+  filter?: AdminAssistRunsFilter,
+): string {
+  const params = new URLSearchParams({ limit: "30" });
+  if (filter?.status) params.set("status", filter.status);
+  if (filter?.mode) params.set("mode", filter.mode);
+  if (filter?.outcome) params.set("outcome", filter.outcome);
+  if (filter?.author?.trim()) params.set("author", filter.author.trim());
+  return withCursor(`/admin/assist-runs?${params.toString()}`, cursor);
+}
+
+export function adminAuditLogPath(
+  cursor: string | null,
+  scope: "admin" | "all" = "admin",
+): string {
+  return withCursor(`/admin/audit-log?limit=20&scope=${scope}`, cursor);
+}
 
 export function sendCompletionDigests(): Promise<AdminMaintenanceResult> {
   return apiFetch<AdminMaintenanceResult>("/admin/maintenance/send-completion-digests", {

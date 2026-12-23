@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import calendar
 import io
 import json
 import logging
@@ -10,6 +11,7 @@ import re
 import tempfile
 import uuid
 import zipfile
+from collections import defaultdict
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -44,7 +46,14 @@ from app.models.event import LAT_MAX, LAT_MIN, LNG_MAX, LNG_MIN, ORIGIN_ASSIST, 
 from app.models.source import Source
 from app.models.upload import Upload
 from app.models.user import User
-from app.schemas.admin import AdminAssistRunSummaryRead, AdminAssistStatsRead
+from app.schemas.admin import (
+    AdminAssistAnalystStatRead,
+    AdminAssistDayBucketRead,
+    AdminAssistErrorStatRead,
+    AdminAssistRunSummaryRead,
+    AdminAssistStatsRead,
+    AdminNamedCountRead,
+)
 from app.schemas.assist import (
     ASSIST_CONTEXT_MAX_LENGTH,
     ASSIST_MAX_MEDIA,
@@ -105,6 +114,7 @@ from app.services.osa.package import (
     ParsedOsaInput,
     iter_osa_zip,
 )
+from app.services.pagination import keyset_before
 from app.services.row_locks import lock_row
 from app.services.storage import (
     STAGING_KEY_PREFIX,
@@ -1883,11 +1893,96 @@ def get_run_osa_bytes(
     return data, f"assist-{run.id}.osa.zip"
 
 
-def admin_assist_stats(db: Session) -> AdminAssistStatsRead:
-    """Aggregate live, UTC-day, and UTC-month geolocation assist counts and spend for admins."""
+def _percentile(sorted_values: list[float], fraction: float) -> float | None:
+    if not sorted_values:
+        return None
+    if len(sorted_values) == 1:
+        return round(sorted_values[0], 1)
+    idx = (len(sorted_values) - 1) * fraction
+    lo = math.floor(idx)
+    hi = math.ceil(idx)
+    if lo == hi:
+        return round(sorted_values[lo], 1)
+    return round(sorted_values[lo] + (sorted_values[hi] - sorted_values[lo]) * (idx - lo), 1)
+
+
+def _normalize_error_message(raw: str | None) -> str:
+    if not raw or not raw.strip():
+        return "Unknown error"
+    collapsed = " ".join(raw.split())
+    return collapsed[:160]
+
+
+def _serialize_admin_assist_run(row: AssistRun) -> AdminAssistRunSummaryRead:
+    return AdminAssistRunSummaryRead(
+        id=row.id,
+        mode=row.mode,
+        status=row.status,
+        outcome=run_outcome(row),
+        source_kind=row.source_kind,
+        title=row.title,
+        author_username=row.user.username if row.user is not None else "unknown",
+        cost_usd=round(float(row.cost_usd), 4) if row.cost_usd is not None else None,
+        duration_s=row.duration_s,
+        published_event_id=row.published_event_id,
+        error_message=row.error_message,
+        created_at=row.created_at,
+    )
+
+
+def list_admin_assist_runs(
+    db: Session,
+    *,
+    limit: int,
+    cursor: tuple[datetime, uuid.UUID] | None = None,
+    status: str | None = None,
+    mode: str | None = None,
+    outcome: str | None = None,
+    author: str | None = None,
+) -> list[AssistRun]:
+    """Keyset-paged assist runs across all accounts, newest first."""
+    query = db.query(AssistRun).options(joinedload(AssistRun.user))
+    if status == "active":
+        query = query.filter(AssistRun.status.in_(_ACTIVE_STATUSES))
+    elif status is not None:
+        query = query.filter(AssistRun.status == status)
+    if mode is not None:
+        query = query.filter(AssistRun.mode == mode)
+    if outcome is not None:
+        if outcome == "none":
+            query = query.filter(
+                AssistRun.status == "succeeded",
+                (AssistRun.outcome == "none")
+                | ((AssistRun.mode == "prove") & (AssistRun.outcome == "area")),
+            )
+        elif outcome == "area":
+            query = query.filter(
+                AssistRun.status == "succeeded",
+                AssistRun.mode == "geolocate",
+                AssistRun.outcome == "area",
+            )
+        else:
+            query = query.filter(AssistRun.status == "succeeded", AssistRun.outcome == outcome)
+    if author and author.strip():
+        query = query.filter(
+            AssistRun.user.has(User.username.icontains(author.strip(), autoescape=True))
+        )
+    if cursor is not None:
+        query = query.filter(keyset_before((AssistRun.created_at, AssistRun.id), cursor))
+    return query.order_by(AssistRun.created_at.desc(), AssistRun.id.desc()).limit(limit + 1).all()
+
+
+def serialize_admin_assist_runs(rows: list[AssistRun]) -> list[AdminAssistRunSummaryRead]:
+    return [_serialize_admin_assist_run(row) for row in rows]
+
+
+def admin_assist_stats(db: Session, *, days: int = 30) -> AdminAssistStatsRead:
+    """Aggregate live, UTC-day, UTC-month, and rolling-window assist telemetry for admins."""
     now = datetime.now(UTC)
     day_start, _resets_at = _utc_day_window(now)
     month_start = _utc_month_start(now)
+    window_start = day_start - timedelta(days=days - 1)
+    prev_window_start = window_start - timedelta(days=days)
 
     active_runs = (
         db.query(func.count(AssistRun.id)).filter(AssistRun.status.in_(_ACTIVE_STATUSES)).scalar()
@@ -1958,6 +2053,240 @@ def admin_assist_stats(db: Session) -> AdminAssistStatsRead:
         month_spend += float(spend or 0.0)
         month_costed += int(costed or 0)
 
+    # Single read across the current and previous windows for series, percentiles, analysts, errors.
+    window_rows = (
+        db.query(
+            AssistRun.mode,
+            AssistRun.status,
+            AssistRun.outcome,
+            AssistRun.source_kind,
+            AssistRun.cost_usd,
+            AssistRun.duration_s,
+            AssistRun.published_event_id,
+            AssistRun.error_message,
+            AssistRun.created_at,
+            User.username,
+        )
+        .outerjoin(User, AssistRun.user_id == User.id)
+        .filter(AssistRun.created_at >= prev_window_start)
+        .all()
+    )
+
+    daily_raw: dict[str, dict[str, Any]] = {}
+    for offset in range(days):
+        day_key = (window_start + timedelta(days=offset)).date().isoformat()
+        daily_raw[day_key] = {
+            "total": 0,
+            "place": 0,
+            "area": 0,
+            "none": 0,
+            "failed": 0,
+            "cancelled": 0,
+            "spend": 0.0,
+            "costed": 0,
+            "dur_sum": 0.0,
+            "dur_count": 0,
+        }
+
+    period_total = 0
+    period_geolocate = 0
+    period_prove = 0
+    period_place = 0
+    period_area = 0
+    period_none = 0
+    period_failed = 0
+    period_cancelled = 0
+    period_published = 0
+    period_spend = 0.0
+    period_costed = 0
+    period_durations: list[float] = []
+
+    prev_total = 0
+    prev_place = 0
+    prev_area = 0
+    prev_none = 0
+    prev_failed = 0
+    prev_spend = 0.0
+    prev_costed = 0
+    prev_durations: list[float] = []
+
+    analyst_acc: dict[str, dict[str, Any]] = defaultdict(
+        lambda: {
+            "run_count": 0,
+            "geolocate_runs": 0,
+            "prove_runs": 0,
+            "place_runs": 0,
+            "failed_runs": 0,
+            "published_runs": 0,
+            "spend_usd": 0.0,
+            "dur_sum": 0.0,
+            "dur_count": 0,
+        }
+    )
+    source_kind_counts: dict[str, int] = defaultdict(int)
+    error_acc: dict[str, dict[str, Any]] = {}
+
+    for (
+        mode,
+        status_val,
+        outcome,
+        source_kind,
+        cost_usd,
+        duration_s,
+        published_event_id,
+        error_message,
+        created_at,
+        username,
+    ) in window_rows:
+        norm_outcome = "none" if mode == "prove" and outcome == "area" else outcome
+        if created_at < window_start:
+            prev_total += 1
+            if status_val == "succeeded":
+                if norm_outcome == "place":
+                    prev_place += 1
+                elif norm_outcome == "area":
+                    prev_area += 1
+                else:
+                    prev_none += 1
+            elif status_val == "failed":
+                prev_failed += 1
+            if cost_usd is not None:
+                prev_spend += float(cost_usd)
+                prev_costed += 1
+            if duration_s is not None and duration_s >= 0:
+                prev_durations.append(float(duration_s))
+            continue
+
+        period_total += 1
+        if mode == "geolocate":
+            period_geolocate += 1
+        elif mode == "prove":
+            period_prove += 1
+        if published_event_id is not None:
+            period_published += 1
+        source_kind_counts[source_kind] += 1
+
+        day_key = created_at.astimezone(UTC).date().isoformat()
+        bucket = daily_raw.get(day_key)
+        if bucket is not None:
+            bucket["total"] += 1
+
+        analyst_name = username or "unknown"
+        astat = analyst_acc[analyst_name]
+        astat["run_count"] += 1
+        if mode == "geolocate":
+            astat["geolocate_runs"] += 1
+        elif mode == "prove":
+            astat["prove_runs"] += 1
+        if published_event_id is not None:
+            astat["published_runs"] += 1
+
+        if status_val == "succeeded":
+            if norm_outcome == "place":
+                period_place += 1
+                astat["place_runs"] += 1
+                if bucket is not None:
+                    bucket["place"] += 1
+            elif norm_outcome == "area":
+                period_area += 1
+                if bucket is not None:
+                    bucket["area"] += 1
+            else:
+                period_none += 1
+                if bucket is not None:
+                    bucket["none"] += 1
+        elif status_val == "failed":
+            period_failed += 1
+            astat["failed_runs"] += 1
+            if bucket is not None:
+                bucket["failed"] += 1
+            err_key = _normalize_error_message(error_message)
+            existing = error_acc.get(err_key)
+            if existing is None:
+                error_acc[err_key] = {"count": 1, "last_seen_at": created_at}
+            else:
+                existing["count"] += 1
+                if created_at > existing["last_seen_at"]:
+                    existing["last_seen_at"] = created_at
+        elif status_val == "cancelled":
+            period_cancelled += 1
+            if bucket is not None:
+                bucket["cancelled"] += 1
+
+        if cost_usd is not None:
+            cost_val = float(cost_usd)
+            period_spend += cost_val
+            period_costed += 1
+            astat["spend_usd"] += cost_val
+            if bucket is not None:
+                bucket["spend"] += cost_val
+                bucket["costed"] += 1
+
+        if duration_s is not None and duration_s >= 0:
+            dur_val = float(duration_s)
+            period_durations.append(dur_val)
+            astat["dur_sum"] += dur_val
+            astat["dur_count"] += 1
+            if bucket is not None:
+                bucket["dur_sum"] += dur_val
+                bucket["dur_count"] += 1
+
+    period_durations.sort()
+    prev_durations.sort()
+    period_finished = period_place + period_area + period_none + period_failed
+    prev_finished = prev_place + prev_area + prev_none + prev_failed
+
+    daily_series = [
+        AdminAssistDayBucketRead(
+            date=day_key,
+            total_runs=b["total"],
+            place_runs=b["place"],
+            area_runs=b["area"],
+            none_runs=b["none"],
+            failed_runs=b["failed"],
+            cancelled_runs=b["cancelled"],
+            spend_usd=round(b["spend"], 4),
+            avg_cost_usd=round(b["spend"] / b["costed"], 4) if b["costed"] > 0 else None,
+            avg_duration_s=round(b["dur_sum"] / b["dur_count"], 1) if b["dur_count"] > 0 else None,
+        )
+        for day_key, b in daily_raw.items()
+    ]
+
+    top_analysts = [
+        AdminAssistAnalystStatRead(
+            username=uname,
+            run_count=a["run_count"],
+            geolocate_runs=a["geolocate_runs"],
+            prove_runs=a["prove_runs"],
+            place_runs=a["place_runs"],
+            failed_runs=a["failed_runs"],
+            published_runs=a["published_runs"],
+            spend_usd=round(a["spend_usd"], 4),
+            avg_duration_s=round(a["dur_sum"] / a["dur_count"], 1) if a["dur_count"] > 0 else None,
+        )
+        for uname, a in sorted(
+            analyst_acc.items(),
+            key=lambda kv: (-kv[1]["run_count"], -kv[1]["spend_usd"], kv[0]),
+        )[:10]
+    ]
+
+    by_source_kind = [
+        AdminNamedCountRead(key=k, count=v)
+        for k, v in sorted(source_kind_counts.items(), key=lambda kv: (-kv[1], kv[0]))
+    ]
+
+    top_errors = [
+        AdminAssistErrorStatRead(
+            message=msg,
+            count=info["count"],
+            last_seen_at=info["last_seen_at"],
+        )
+        for msg, info in sorted(
+            error_acc.items(),
+            key=lambda kv: (-kv[1]["count"], -kv[1]["last_seen_at"].timestamp()),
+        )[:8]
+    ]
+
     recent_rows = (
         db.query(AssistRun)
         .options(joinedload(AssistRun.user))
@@ -1965,21 +2294,13 @@ def admin_assist_stats(db: Session) -> AdminAssistStatsRead:
         .limit(20)
         .all()
     )
-    recent = [
-        AdminAssistRunSummaryRead(
-            id=row.id,
-            mode=row.mode,
-            status=row.status,
-            outcome=run_outcome(row),
-            title=row.title,
-            author_username=row.user.username if row.user is not None else "unknown",
-            cost_usd=round(float(row.cost_usd), 4) if row.cost_usd is not None else None,
-            duration_s=row.duration_s,
-            published_event_id=row.published_event_id,
-            created_at=row.created_at,
-        )
-        for row in recent_rows
-    ]
+    recent = serialize_admin_assist_runs(recent_rows)
+
+    days_in_month = calendar.monthrange(now.year, now.month)[1]
+    elapsed_days = max((now - month_start).total_seconds() / 86400.0, 1.0)
+    projected_spend = (
+        round(month_spend * (days_in_month / elapsed_days), 2) if month_spend > 0 else 0.0
+    )
 
     budget = float(settings.geolocation_assist_monthly_budget_usd)
     return AdminAssistStatsRead(
@@ -2003,5 +2324,39 @@ def admin_assist_stats(db: Session) -> AdminAssistStatsRead:
         month_cancelled_runs=month_cancelled,
         month_spend_usd=round(month_spend, 4),
         month_avg_cost_usd=round(month_spend / month_costed, 4) if month_costed > 0 else None,
+        month_projected_spend_usd=projected_spend,
+        window_days=days,
+        period_total_runs=period_total,
+        period_geolocate_runs=period_geolocate,
+        period_prove_runs=period_prove,
+        period_place_runs=period_place,
+        period_area_runs=period_area,
+        period_none_runs=period_none,
+        period_failed_runs=period_failed,
+        period_cancelled_runs=period_cancelled,
+        period_published_runs=period_published,
+        period_spend_usd=round(period_spend, 4),
+        period_avg_cost_usd=round(period_spend / period_costed, 4) if period_costed > 0 else None,
+        period_avg_duration_s=(
+            round(sum(period_durations) / len(period_durations), 1) if period_durations else None
+        ),
+        period_median_duration_s=_percentile(period_durations, 0.5),
+        period_p90_duration_s=_percentile(period_durations, 0.9),
+        period_place_rate=round(period_place / period_finished, 4) if period_finished > 0 else None,
+        period_failure_rate=(
+            round(period_failed / period_finished, 4) if period_finished > 0 else None
+        ),
+        prev_period_total_runs=prev_total,
+        prev_period_spend_usd=round(prev_spend, 4),
+        prev_period_avg_cost_usd=round(prev_spend / prev_costed, 4) if prev_costed > 0 else None,
+        prev_period_median_duration_s=_percentile(prev_durations, 0.5),
+        prev_period_place_rate=round(prev_place / prev_finished, 4) if prev_finished > 0 else None,
+        prev_period_failure_rate=(
+            round(prev_failed / prev_finished, 4) if prev_finished > 0 else None
+        ),
+        daily_series=daily_series,
+        top_analysts=top_analysts,
+        by_source_kind=by_source_kind,
+        top_errors=top_errors,
         recent_runs=recent,
     )

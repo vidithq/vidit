@@ -1,5 +1,6 @@
 "use client";
 
+import { useCallback, useState } from "react";
 import Link from "next/link";
 
 import {
@@ -22,6 +23,7 @@ import { ConfirmButton } from "@/components/ui/ConfirmButton";
 import { LoadMoreRow } from "@/components/ui/LoadMoreRow";
 import { Pill } from "@/components/ui/Pill";
 import { SectionEyebrow } from "@/components/ui/SectionEyebrow";
+import { SegmentedControl } from "@/components/ui/SegmentedControl";
 import { LIST_TILE } from "@/components/ui/form-styles";
 import { TEXT_LINK } from "@/components/ui/styles";
 import { assistRunHref, eventHref, sourceHref } from "@/lib/routes";
@@ -201,13 +203,19 @@ function ReportRow({
 }
 
 // `/admin/reports` is offset-paged, so the walk's cursor is the next page number.
-const reportsPage = (cursor: string | null) =>
-  reportsPath(cursor === null ? 1 : Number(cursor), PER_PAGE);
 const reportRows = (list: ContentReportList) => list.items;
 const nextReportsPage = ({ items: list }: { items: ContentReportList }) =>
   list.page * list.per_page < list.total ? String(list.page + 1) : null;
 
 export function ReportsPanel() {
+  const [filter, setFilter] = useState<"all" | "open">("all");
+  const reportsPage = useCallback(
+    (cursor: string | null) =>
+      reportsPath(cursor === null ? 1 : Number(cursor), PER_PAGE, {
+        openOnly: filter === "open",
+      }),
+    [filter],
+  );
   const walk = useCursorList<ContentReport, ContentReportList>(
     reportsPage,
     reportRows,
@@ -219,22 +227,31 @@ export function ReportsPanel() {
 
   return (
     <Card as="section">
-      <header>
-        <SectionEyebrow title="Content reports" margin="none" />
-        <p className="text-xs text-neutral-500 mt-0.5">
-          Anyone can report an event, a case, a site, a source or an assist run,
-          signed in or not. Open reports come first. A report is resolved once: mark an event
-          or source graphic, withhold the reported item from every public read, or
-          dismiss the report. Nothing here is deleted, so the queue records what
-          was reported and what was decided.
-        </p>
+      <header className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <SectionEyebrow title="Content reports" margin="none" />
+          <p className="text-xs text-neutral-500 mt-0.5">
+            Open reports first. Mark an event or source graphic, withhold the item, or dismiss.
+          </p>
+        </div>
+        <SegmentedControl<"all" | "open">
+          aria-label="Filter reports"
+          value={filter}
+          onChange={setFilter}
+          options={[
+            { value: "all", label: "All" },
+            { value: "open", label: "Open only" },
+          ]}
+        />
       </header>
 
       {error && <ErrorNotice error={error} />}
       {loading && <PageLoading variant="compact" className="py-2" />}
 
       {!loading && !error && reports.length === 0 && (
-        <p className="text-xs text-neutral-500 py-2">No reports yet.</p>
+        <p className="text-xs text-neutral-500 py-2">
+          {filter === "open" ? "No open reports." : "No reports yet."}
+        </p>
       )}
 
       {reports.length > 0 && (
