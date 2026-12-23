@@ -47,7 +47,7 @@ export function PageShell({
   /** Takes the title's place on a form whose first field is the title (`EventShell`). `title`
    *  stays the page's `h1`, visually hidden. */
   titleField?: ReactNode;
-  /** Optional public guide route linked via a quiet book icon beside the title. */
+  /** Optional guide route linked via a quiet book icon beside the title. */
   guideHref?: string;
   /** Accessible label and tooltip for the guide icon link. Defaults to "Read the guide". */
   guideLabel?: string;

@@ -52,7 +52,7 @@ export function AssistLocationCard({
 }) {
   return (
     <section>
-      <SectionEyebrow title="Location" />
+      <SectionEyebrow title="Location" concept="assist_location" />
       <Card dense className="space-y-3">
         <ZoneEditor
           history={drawHistory}

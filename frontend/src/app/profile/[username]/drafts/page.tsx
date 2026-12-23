@@ -134,7 +134,7 @@ function DraftsReviewWorkspace() {
         back
         backFallback={backHref}
         title="Drafts"
-        guideHref="/guide/tour#statuses"
+        guideHref="/guide/submit#statuses"
         guideLabel="Drafts guide"
       >
         <ErrorNotice error={queueError} onRetry={refetchQueue} />
@@ -152,7 +152,7 @@ function DraftsReviewWorkspace() {
         back
         backFallback={backHref}
         title="Drafts"
-        guideHref="/guide/tour#statuses"
+        guideHref="/guide/submit#statuses"
         guideLabel="Drafts guide"
       >
         <EmptyState variant="boxed">{DRAFT_EMPTY.all}</EmptyState>
@@ -195,7 +195,7 @@ function DraftsReviewWorkspace() {
         back
         backFallback={backHref}
         title="Drafts"
-        guideHref="/guide/tour#statuses"
+        guideHref="/guide/submit#statuses"
         guideLabel="Drafts guide"
       >
         {queueBar}

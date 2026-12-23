@@ -1,10 +1,11 @@
+import { useEffect } from "react";
 import { render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { RECORD_SECTIONS } from "@/components/records/SectionHeader";
 import { FORM_INVALID_LABEL } from "@/components/ui/form-styles";
 
-import { EventLayout } from "./EventLayout";
+import { EventLayout, type EventTourTarget } from "./EventLayout";
 
 const slots = {
   sources: <div>sources row</div>,
@@ -13,6 +14,13 @@ const slots = {
 };
 
 const heading = (name: string) => screen.getByRole("heading", { name: new RegExp(`^${name}`) });
+
+function MountSpy({ onMount }: { onMount: () => void }) {
+  useEffect(() => {
+    onMount();
+  }, [onMount]);
+  return <div>mounted child</div>;
+}
 
 describe("EventLayout", () => {
   it("heads each section with its eyebrow from the one table", () => {
@@ -32,5 +40,34 @@ describe("EventLayout", () => {
     render(<EventLayout {...slots} proof={{ ...slots.proof, aside: <a href="/guide">Guide</a> }} />);
     expect(screen.getByRole("link", { name: "Guide" })).toBeInTheDocument();
     expect(heading("Proof").textContent).toBe("Proof");
+  });
+
+  it("keeps section children mounted when activeTourTarget toggles on and off", () => {
+    const mountSpies = {
+      sources: vi.fn(),
+      proof: vi.fn(),
+      location: vi.fn(),
+      details: vi.fn(),
+    };
+
+    const renderWithTarget = (activeTourTarget: EventTourTarget | null) => (
+      <EventLayout
+        sources={<MountSpy onMount={mountSpies.sources} />}
+        proof={{ content: <MountSpy onMount={mountSpies.proof} /> }}
+        location={{ content: <MountSpy onMount={mountSpies.location} /> }}
+        details={{ content: <MountSpy onMount={mountSpies.details} /> }}
+        activeTourTarget={activeTourTarget}
+      />
+    );
+
+    const { rerender } = render(renderWithTarget(null));
+    for (const target of ["sources", "location", "details", "proof", null] as const) {
+      rerender(renderWithTarget(target));
+    }
+
+    expect(mountSpies.sources).toHaveBeenCalledTimes(1);
+    expect(mountSpies.proof).toHaveBeenCalledTimes(1);
+    expect(mountSpies.location).toHaveBeenCalledTimes(1);
+    expect(mountSpies.details).toHaveBeenCalledTimes(1);
   });
 });

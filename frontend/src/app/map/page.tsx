@@ -1,8 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { Suspense, useEffect, useState, useCallback, useRef, useMemo } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useEffect, useState, useCallback, useRef, useMemo } from "react";
 import {
   POINT_ADDED_DATE,
   POINT_DRAFT_FLAG,
@@ -22,12 +21,9 @@ import { MapFilters } from "@/components/map/MapFilters";
 import { MapSidePanel } from "@/components/map/MapSidePanel";
 import { inWindow, showScope, splitShow, type FilterState } from "@/lib/filters";
 import { ErrorNotice } from "@/components/ui/ErrorNotice";
-import { WalkthroughCard, type WalkthroughStep } from "@/components/ui/Walkthrough";
 import { SitePanel, SitePreview } from "@/components/map/SitePanel";
-import { useAuth } from "@/contexts/AuthContext";
 import { useMapState } from "@/contexts/MapStateContext";
 import { useDebouncedEffect } from "@/hooks/useDebouncedEffect";
-import { useWalkthrough } from "@/hooks/useWalkthrough";
 import {
   sitePath,
   sitesAsOf,
@@ -47,59 +43,6 @@ const SiteLayers = dynamic(
 // window settles into one request.
 const SITES_DEBOUNCE_MS = 300;
 const WORLD_BBOX = toBboxParam(WORLD_BOUNDS);
-
-type MapTourTarget = "filters" | "basemap" | "inspect";
-
-const MAP_TOUR_STEPS: readonly WalkthroughStep<MapTourTarget>[] = [
-  {
-    target: "filters",
-    title: "Filters",
-    body: "Open Filters at the top left to narrow events and sites by conflict, dates, source kind, author, status, or approvals.",
-  },
-  {
-    target: "basemap",
-    title: "Basemap",
-    body: "Open Basemap at the bottom left to switch styles, toggle map layers, or enable daily satellite imagery and fire detections.",
-  },
-  {
-    target: "inspect",
-    title: "Coordinates and pins",
-    body: "Use Go to coordinates beside zoom to jump to any pair or Google Maps URL. Click any pin or site to read its proof.",
-  },
-];
-
-const MAP_TOUR_TARGETS = MAP_TOUR_STEPS.map((s) => s.target);
-
-function MapWalkthroughOverlay() {
-  const router = useRouter();
-  const searchParams = useSearchParams();
-  const { user } = useAuth();
-  const tourRequested = searchParams.get("tour") === "1";
-
-  const tour = useWalkthrough({
-    tourId: "map",
-    userId: user?.id ?? null,
-    targets: MAP_TOUR_TARGETS,
-    autoOpen: false,
-    requested: tourRequested && !!user,
-    onClearRequest: () => router.replace("/map", { scroll: false }),
-  });
-
-  if (!user || tour.activeStep === null) return null;
-
-  return (
-    <WalkthroughCard
-      steps={MAP_TOUR_STEPS}
-      step={tour.activeStep}
-      label="Map walkthrough"
-      guideHref="/guide/tour#map-and-search"
-      guideLabel="Read the map guide"
-      onPrev={tour.prev}
-      onNext={tour.next}
-      onDismiss={tour.dismiss}
-    />
-  );
-}
 
 /** The points filters of a filter state: every filter but the Show pick and the date windows,
  *  which apply in memory. */
@@ -358,10 +301,6 @@ export default function HomePage() {
       ) : sitesShown && selectedSiteId ? (
         <SitePanel resource={siteDetail} onClose={() => setSelectedSiteId(null)} />
       ) : null}
-
-      <Suspense fallback={null}>
-        <MapWalkthroughOverlay />
-      </Suspense>
     </div>
   );
 }

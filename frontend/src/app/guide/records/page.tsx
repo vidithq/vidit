@@ -1,19 +1,17 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ActionIcon, buttonClasses } from "@/components/ui/Button";
 import { PageShell } from "@/components/ui/PageShell";
 import { Card } from "@/components/ui/Card";
 import { NumberedSteps, type NumberedStep } from "@/components/ui/NumberedSteps";
+import { Pill } from "@/components/ui/Pill";
 import { TEXT_LINK } from "@/components/ui/styles";
 import { newCaseHref } from "@/lib/cases";
-import { NEW_SOURCE_HREF } from "@/lib/routes";
+import { GUIDE_ROUTES, NEW_SOURCE_HREF } from "@/lib/routes";
 import { NEW_SITE_HREF } from "@/lib/sites";
 import { staticPageMetadata } from "../../_og/metadata";
-import { Shot } from "../../_shots/Shot";
 
 // Signed-in guide explaining how Sources, Events, Sites, and Cases work together (`proxy.ts` and
-// `guide/layout.tsx`). Section ids (`#sources`, `#sites`, `#cases`) are stable anchors linked from
-// forms and other guides.
+// `guide/layout.tsx`). Section ids (`#overview`, `#sources`, `#sites`, `#cases`) are contract.
 
 const TITLE = "Sources, Sites, and Cases";
 const DESCRIPTION =
@@ -26,10 +24,29 @@ export const metadata: Metadata = staticPageMetadata({
 });
 
 const SECTION = "text-sm font-medium text-neutral-200 max-sm:scroll-mt-16";
+const SUBHEADING = "text-sm font-medium text-neutral-100";
 const BODY = "text-sm text-neutral-300 leading-relaxed";
 const NOTE = "text-[13px] leading-relaxed text-neutral-400";
 const LIST = `list-disc space-y-1.5 pl-4 ${NOTE}`;
 const TERM = "text-neutral-100";
+
+const SITE_REQUIRED_ITEMS = ["Name", "Kind", "Contour", "Capture date", "A link"];
+
+const SITE_PERMISSIONS = [
+  {
+    role: "Site owner",
+    actions: "Edits the site Name, Kind, and Contour (creating a new version with history).",
+  },
+  {
+    role: "Any signed-in analyst",
+    actions:
+      "Files newer dated satellite captures on the site. Only the filer can remove a source they filed that has no contour tied to it.",
+  },
+  {
+    role: "Event owner",
+    actions: "Links or unlinks their own geolocations to the site with an observed effect.",
+  },
+] as const;
 
 const CASE_STEPS: NumberedStep[] = [
   {
@@ -40,18 +57,17 @@ const CASE_STEPS: NumberedStep[] = [
         <Link href={newCaseHref()} className={TEXT_LINK}>
           New case
         </Link>
-        , click <span className={TERM}>Add to case</span> on an event page, or select multiple rows
-        in{" "}
+        , click <span className={TERM}>Add to case</span> on an event page, or select rows in{" "}
         <Link href="/search" className={TEXT_LINK}>
           Search
-        </Link>
-        .
+        </Link>{" "}
+        after filtering to <span className={TERM}>Events</span> (non-closed, credited to you).
       </>
     ),
   },
   {
     title: "Add events and supporting sources",
-    body: "Events sort by date and appear together on one coverage map.",
+    body: "Add any geolocated or draft event credited to you (closed events are ineligible). Events sort chronologically on one coverage map.",
   },
   {
     title: "Share or export",
@@ -61,7 +77,7 @@ const CASE_STEPS: NumberedStep[] = [
 
 export default function RecordsGuidePage() {
   return (
-    <PageShell title={TITLE} column="wide" back backFallback="/guide">
+    <PageShell title={TITLE} column="wide" back backFallback={GUIDE_ROUTES.hub}>
       <Card as="section">
         <h2 id="overview" className={SECTION}>
           How the four records connect
@@ -238,29 +254,56 @@ export default function RecordsGuidePage() {
       </Card>
 
       <Card as="section">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 id="sites" className={SECTION}>
-            Sites
-          </h2>
-          <Link href={`${NEW_SITE_HREF}?tour=1`} className={buttonClasses("secondary")}>
-            <ActionIcon action="play" />
-            Interactive site tutorial
-          </Link>
-        </div>
+        <h2 id="sites" className={SECTION}>
+          Sites
+        </h2>
         <p className={BODY}>
           A <span className={TERM}>Site</span> tracks a physical location over time with dated
           satellite imagery. Open{" "}
           <Link href={NEW_SITE_HREF} className={TEXT_LINK}>
             New site
           </Link>{" "}
-          to start one.
+          to create one; five items are required.
         </p>
-        <Shot page="records" id="site-new">
-          <p className={NOTE}>
-            Vidit records when a site was last seen on dated imagery; it never claims whether a site
-            is active today.
-          </p>
-        </Shot>
+        <div className="flex flex-wrap gap-1.5">
+          {SITE_REQUIRED_ITEMS.map((item) => (
+            <Pill key={item} tone="neutral">
+              {item}
+            </Pill>
+          ))}
+        </div>
+        <ul className={LIST}>
+          <li>
+            <span className={TERM}>Timeline and contours:</span> the site page plots the current
+            contour over dashed earlier contours alongside dated satellite captures and linked event
+            effects. Overlapping contours prompt a confirmation check when publishing.
+          </li>
+          <li>
+            <span className={TERM}>Last-seen honesty:</span> Vidit records when a site was last
+            observed on dated imagery; it never claims whether a site is active today.
+          </li>
+        </ul>
+        <h3 className={SUBHEADING}>Who can update a site</h3>
+        <div className="overflow-x-auto">
+          <table className="w-full border-collapse text-left text-[13px]">
+            <thead>
+              <tr className="border-b border-neutral-800 text-neutral-400">
+                <th className="py-2 pr-4 font-medium">Role</th>
+                <th className="py-2 font-medium">Allowed actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-neutral-800/70">
+              {SITE_PERMISSIONS.map(({ role, actions }) => (
+                <tr key={role}>
+                  <td className="py-2 pr-4 align-top font-medium text-neutral-100 whitespace-nowrap">
+                    {role}
+                  </td>
+                  <td className="py-2 align-top text-neutral-400">{actions}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </Card>
 
       <Card as="section">

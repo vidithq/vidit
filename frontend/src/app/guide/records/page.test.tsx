@@ -1,10 +1,9 @@
-import { render, screen, within } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("next/navigation", () => import("@/test/navigationStub"));
 
 import RecordsGuidePage from "./page";
-import SHOTS from "../../_shots/shots.json";
 
 describe("/guide/records", () => {
   it("renders the overview, sources, sites, and cases sections behind stable anchors", () => {
@@ -16,28 +15,20 @@ describe("/guide/records", () => {
     for (const id of ["overview", "sources", "sites", "cases"]) {
       expect(container.querySelector(`h2#${id}`)).not.toBeNull();
     }
+    for (const item of ["Name", "Kind", "Contour", "Capture date", "A link"]) {
+      expect(screen.getByText(item)).toBeInTheDocument();
+    }
+    expect(screen.getByText("Site owner")).toBeInTheDocument();
+    expect(screen.getByText("Any signed-in analyst")).toBeInTheDocument();
+    expect(screen.getByText("Event owner")).toBeInTheDocument();
   });
 
-  it("links the creation routes for events, sources, sites, and cases", () => {
+  it("links the creation routes for sources, sites, cases, and search without a site tour link", () => {
     const { container } = render(<RecordsGuidePage />);
 
-    for (const href of [
-      "/sources/new",
-      "/sites/new",
-      "/sites/new?tour=1",
-      "/cases/new",
-      "/search",
-    ]) {
+    for (const href of ["/sources/new", "/sites/new", "/cases/new", "/search"]) {
       expect(container.querySelector(`a[href="${href}"]`)).not.toBeNull();
     }
-  });
-
-  it("numbers the new site screenshot from shots.json", () => {
-    render(<RecordsGuidePage />);
-
-    const shot = SHOTS.records["site-new"];
-    const figure = screen.getByAltText(shot.alt).closest("figure")!;
-    const legend = within(figure).getAllByRole("listitem").map((li) => li.textContent);
-    expect(legend).toEqual(shot.markers.map(({ name, note }, i) => `${i + 1}${name}${note}`));
+    expect(container.querySelector('a[href="/sites/new?tour=1"]')).toBeNull();
   });
 });

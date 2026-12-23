@@ -28,6 +28,16 @@ export function useWalkthrough<Target extends string>({
   const seen = useTourSeen(tourId, userId);
   const [step, setStep] = useState<number | null>(null);
   const [dismissed, setDismissed] = useState(false);
+  const [prevRequested, setPrevRequested] = useState(requested);
+
+  // A new explicit `?tour=1` request on an already-mounted page clears an earlier dismissal.
+  if (requested !== prevRequested) {
+    setPrevRequested(requested);
+    if (requested) {
+      setDismissed(false);
+      setStep(0);
+    }
+  }
 
   const shouldAutoOpen = step === null && !dismissed && (requested || (autoOpen && !seen));
   const activeStep = step ?? (shouldAutoOpen ? 0 : null);

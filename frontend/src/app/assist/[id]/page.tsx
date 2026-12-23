@@ -52,6 +52,7 @@ import {
   assistHref,
   assistRunHref,
   eventEditHref,
+  GUIDE_ROUTES,
   submitHref,
 } from "@/lib/routes";
 import type { Conflict, Tag } from "@/types";
@@ -285,6 +286,8 @@ export default function AssistRunPage() {
       column="wide"
       headerSide={null}
       title={title}
+      guideHref={user ? `${GUIDE_ROUTES.assist}#outcomes` : undefined}
+      guideLabel="Assist outcomes guide"
       subtitle={
         <RecordSubtitle
           byline={<AuthorByline author={run.author} avatar />}

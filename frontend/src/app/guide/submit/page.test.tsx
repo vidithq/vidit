@@ -1,24 +1,33 @@
-import { render, screen, within } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("next/navigation", () => import("@/test/navigationStub"));
 
 import SubmitGuidePage from "./page";
-import SHOTS from "../../_shots/shots.json";
 
 describe("/guide/submit", () => {
-  it("renders the preparation, step-by-step, and post-publish sections", () => {
+  it("renders the preparation, statuses, and post-publish sections", () => {
     const { container } = render(<SubmitGuidePage />);
 
     expect(
-      screen.getByRole("heading", { name: "Publish your first geolocation" }),
+      screen.getByRole("heading", { name: "Publish and review drafts" }),
     ).toBeInTheDocument();
-    for (const id of ["prepare", "steps", "after-publish"]) {
+    for (const id of ["prepare", "statuses", "after-publish"]) {
       expect(container.querySelector(`h2#${id}`)).not.toBeNull();
+    }
+    for (const required of [
+      "Title",
+      "Source file",
+      "Source URL",
+      "Coordinates",
+      "Conflict",
+      "Proof",
+    ]) {
+      expect(screen.getByText(required)).toBeInTheDocument();
     }
   });
 
-  it("links the submit form, methodology, import, and records guides", () => {
+  it("links the submit form, interactive tutorial, methodology, import, records, and tour guides", () => {
     const { container } = render(<SubmitGuidePage />);
 
     for (const href of [
@@ -27,19 +36,9 @@ describe("/guide/submit", () => {
       "/methodology",
       "/import",
       "/guide/records#sources",
-      "/guide/records#sites",
       "/guide/tour#working-with-others",
     ]) {
       expect(container.querySelector(`a[href="${href}"]`)).not.toBeNull();
     }
-  });
-
-  it("numbers the submit form screenshot from shots.json", () => {
-    render(<SubmitGuidePage />);
-
-    const shot = SHOTS.submit.form;
-    const figure = screen.getByAltText(shot.alt).closest("figure")!;
-    const legend = within(figure).getAllByRole("listitem").map((li) => li.textContent);
-    expect(legend).toEqual(shot.markers.map(({ name, note }, i) => `${i + 1}${name}${note}`));
   });
 });

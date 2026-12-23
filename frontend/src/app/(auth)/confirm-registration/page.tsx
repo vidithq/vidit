@@ -13,7 +13,7 @@ import { TEXT_LINK } from "@/components/ui/styles";
 import { PageLoading } from "@/components/ui/PageShell";
 import { CONFIRMATION_TOKEN_MINUTES } from "@/lib/api-constants";
 import { formatMinutes } from "@/lib/format";
-import { submitHref } from "@/lib/routes";
+import { GUIDE_ROUTES, submitHref } from "@/lib/routes";
 
 type State = "confirming" | "success" | "invalid" | "unanswered";
 type DisplayState = State | "signed_in";
@@ -83,17 +83,21 @@ function ConfirmInner() {
       {displayState === "success" && (
         <>
           <p className="text-xs text-neutral-400">
-            Welcome to Vidit. Bring the geolocations you already posted on X
-            onto the map, or start with a short tour of the site.
+            Welcome to Vidit. Explore the map, submit your first geolocation, or
+            start with the Guides.
           </p>
           <div className="flex flex-col gap-2">
-            <Link href={submitHref("bulk")} className={buttonClasses("primary", { fullWidth: true })}>
-              <ActionIcon action="import" />
-              Import your X archive
+            <Link href="/map" className={buttonClasses("primary", { fullWidth: true })}>
+              <ActionIcon action="map" />
+              Explore the map
             </Link>
-            <Link href="/guide" className={buttonClasses("secondary", { fullWidth: true })}>
+            <Link href={submitHref()} className={buttonClasses("secondary", { fullWidth: true })}>
+              <ActionIcon action="publish" />
+              Publish a geolocation
+            </Link>
+            <Link href={GUIDE_ROUTES.hub} className={buttonClasses("secondary", { fullWidth: true })}>
               <ActionIcon action="guide" />
-              Read Getting started
+              Open Guides
             </Link>
           </div>
         </>
@@ -109,9 +113,9 @@ function ConfirmInner() {
               <ActionIcon action="map" />
               Open map
             </Link>
-            <Link href="/guide" className={buttonClasses("secondary", { fullWidth: true })}>
+            <Link href={GUIDE_ROUTES.hub} className={buttonClasses("secondary", { fullWidth: true })}>
               <ActionIcon action="guide" />
-              Read Getting started
+              Open Guides
             </Link>
           </div>
         </>

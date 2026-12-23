@@ -1,23 +1,14 @@
 import type { Metadata } from "next";
-import Link from "next/link";
-import { Bot, Crosshair, Import, Layers, type LucideIcon } from "lucide-react";
-import { ActionIcon, buttonClasses } from "@/components/ui/Button";
 import { PageShell } from "@/components/ui/PageShell";
-import { Card } from "@/components/ui/Card";
-import { IconTile } from "@/components/ui/IconTile";
-import { STEP_NUMBER } from "@/components/ui/NumberedSteps";
-import { SectionEyebrow } from "@/components/ui/SectionEyebrow";
-import { submitHref } from "@/lib/routes";
-import { NEW_SITE_HREF } from "@/lib/sites";
 import { staticPageMetadata } from "../_og/metadata";
+import { GuideHubContent } from "./GuideHubContent";
 
 // Signed-in Guides hub (gated by `proxy.ts` and `guide/layout.tsx`), linked from the rail, the
-// registration email, and the post-registration screen. Each guide appears once across Start here
-// and More workflows.
+// registration email, and the post-registration screen.
 
 const TITLE = "Guides";
 const DESCRIPTION =
-  "Learn how to use Vidit: tour the interface, publish your first geolocation, build a proof, import from X, Bluesky or OSA, run Assist, and organize Sources, Sites and Cases.";
+  "Learn how to use Vidit: orient yourself in the interface, build a proof, publish and review drafts, import existing work, run Assist, and organize Sources, Sites, and Cases.";
 
 export const metadata: Metadata = staticPageMetadata({
   path: "/guide",
@@ -25,107 +16,10 @@ export const metadata: Metadata = staticPageMetadata({
   description: DESCRIPTION,
 });
 
-const glyph = (Icon: LucideIcon) => <Icon size={13} strokeWidth={1.8} />;
-
-const START_HERE = [
-  {
-    step: 1,
-    href: "/guide/tour",
-    title: "Tour Vidit",
-    note: "Layout, map layers, event pages, statuses, and approvals.",
-  },
-  {
-    step: 2,
-    href: "/guide/submit",
-    title: "Publish a geolocation",
-    note: "Checklist from raw footage and archived links to version 1.",
-  },
-  {
-    step: 3,
-    href: "/methodology",
-    title: "Build a proof",
-    note: "Match fixed visual anchors between footage and satellite imagery.",
-  },
-] as const;
-
-const WORKFLOWS = [
-  {
-    href: "/import",
-    icon: Import,
-    title: "Import existing work",
-    note: "Bring in posts from X or Bluesky, upload an X archive, or import OSA files.",
-  },
-  {
-    href: "/bot",
-    icon: Bot,
-    title: "Use @ViditBot on X",
-    note: "Tag the bot under a post on X to save a draft or start an Assist run.",
-  },
-  {
-    href: "/guide/assist",
-    icon: Crosshair,
-    title: "Run Assist on footage",
-    note: "Import a post link to investigate footage or test candidate coordinates.",
-  },
-  {
-    href: "/guide/records",
-    icon: Layers,
-    title: "Sources, Sites, and Cases",
-    note: "Reuse evidence across events, track a site over time, or assemble a case.",
-  },
-] as const;
-
-const INTERACTIVE_TOURS = [
-  { href: "/map?tour=1", label: "Map" },
-  { href: `${submitHref("single")}&tour=1`, label: "Submit a geolocation" },
-  { href: "/assist?tour=1", label: "Assist" },
-  { href: `${NEW_SITE_HREF}?tour=1`, label: "New site" },
-] as const;
-
 export default function GuideHubPage() {
   return (
     <PageShell title={TITLE} column="wide">
-      <Card as="section">
-        <SectionEyebrow title="Start here" margin="none" />
-        <div className="grid gap-3 sm:grid-cols-3">
-          {START_HERE.map(({ step, href, title, note }) => (
-            <IconTile
-              key={href}
-              href={href}
-              icon={<span className={STEP_NUMBER}>{step}</span>}
-              title={title}
-              note={note}
-            />
-          ))}
-        </div>
-      </Card>
-
-      <Card as="section">
-        <SectionEyebrow title="More workflows" margin="none" />
-        <div className="grid gap-3 sm:grid-cols-2">
-          {WORKFLOWS.map(({ href, icon, title, note }) => (
-            <IconTile
-              key={href}
-              href={href}
-              icon={glyph(icon)}
-              title={title}
-              note={note}
-            />
-          ))}
-        </div>
-      </Card>
-
-      <Card as="section">
-        <SectionEyebrow title="Interactive tutorials" margin="none" />
-        <div className="flex flex-wrap gap-2">
-          {INTERACTIVE_TOURS.map(({ href, label }) => (
-            <Link key={href} href={href} className={buttonClasses("secondary")}>
-              <ActionIcon action="play" />
-              {label}
-            </Link>
-          ))}
-        </div>
-      </Card>
+      <GuideHubContent />
     </PageShell>
   );
 }

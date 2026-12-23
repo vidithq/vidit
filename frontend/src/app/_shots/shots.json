@@ -10,27 +10,13 @@
       "markers": [
         { "target": "aside a[href=\"/map\"]", "place": "right", "name": "Map", "note": "Every published event and tracked site." },
         { "target": "aside a[href=\"/submit\"]", "place": "right", "name": "Submit", "note": "Publish a geolocation, source, site, or case, or import existing work." },
-        { "target": "aside a[href=\"/assist\"]", "place": "right", "name": "Assist", "note": "Investigate footage or test candidate coordinates." },
+        { "target": "aside a[href=\"/assist\"]", "place": "right", "name": "Assist", "note": "Investigate footage or test coordinates (when enabled on this instance)." },
         { "target": "aside a[href=\"/feed\"]", "place": "right", "name": "Feed", "note": "Recent geolocations, drafts, and Assist runs." },
         { "target": "aside a[href=\"/search\"]", "place": "right", "name": "Search", "note": "Events, sites, cases, sources, and analysts." },
         { "target": "aside a[href=\"/guide\"]", "place": "right", "name": "Guides", "note": "Walkthroughs, methodology, and interactive tutorials." },
         { "target": "aside a[href^=\"/profile/\"]", "place": "right", "name": "Profile", "note": "Your public portfolio and Drafts queue." },
         { "target": "aside a[href=\"/notifications\"]", "place": "right", "name": "Notifications", "note": "Approval requests, co-geolocator invites, and alerts." },
-        { "target": "aside a[href=\"/settings\"]", "place": "right", "name": "Settings", "note": "Profile, linked handles, API tokens, and display preferences." }
-      ]
-    },
-    "map-layers": {
-      "file": "map-layers.webp",
-      "route": "/map",
-      "viewport": { "width": 1440, "height": 900 },
-      "clip": { "x": 56, "y": 140, "width": 1080, "height": 760 },
-      "dpr": 1,
-      "alt": "The map with the basemap, layers, and satellite overlays panel open, numbered",
-      "markers": [
-        { "target": "role=button[name=\"Basemap\"]", "place": "right", "name": "Basemap", "note": "Opens style presets, map layers, and satellite overlays." },
-        { "target": "role=group[name=\"Vidit basemaps\"]", "place": "right", "name": "Presets", "note": "Auto, Dark, Light, Streets, Terrain, and Satellite 2016." },
-        { "target": "role=switch[name=\"Roads\"]", "place": "right", "name": "Layers", "note": "Roads, buildings, military areas, airports, relief, and borders." },
-        { "target": "role=switch[name=\"Daily satellite imagery\"]", "place": "right", "name": "Overlays", "note": "Coordinate grid, daily satellite imagery, and fire detections." }
+        { "target": "aside a[href=\"/settings\"]", "place": "right", "name": "Settings", "note": "Account details, invites, API tokens, display, notifications, and password." }
       ]
     },
     "event": {
@@ -48,7 +34,7 @@
         { "target": "text=\"Details\"", "place": "left", "name": "Details", "note": "Status, dates, armed conflict, and tags." },
         { "target": "text=\"Proof\"", "place": "left", "name": "Proof", "note": "Visual comparison and matching notes." },
         { "target": "role=button[name=/^v\\d/]", "place": "left", "name": "Versions", "note": "Switch to an earlier version or open full history." },
-        { "target": "role=button[name=/report/i]", "place": "right", "name": "Share and report", "note": "Copy a stable link, export OSA, or report an issue." },
+        { "target": "role=button[name=/report/i]", "place": "right", "name": "Report", "note": "Flag an issue for admin review. Use the Share icon beside it to copy a link or export OSA." },
         { "target": "section[aria-label=\"Approvals\"] li", "place": "left", "name": "Approvals", "note": "Analysts who stand behind the current version." }
       ]
     },
@@ -63,74 +49,6 @@
       "markers": [
         { "target": "section[aria-label=\"Approvals\"] li", "place": "left", "name": "Approval stamps", "note": "Analysts who back the current version." },
         { "target": "section[aria-label=\"Approvals\"] >> role=button[name=\"Approve\"]", "place": "right", "name": "Approve", "note": "Adds your stamp to the current version after confirmation." }
-      ]
-    }
-  },
-  "import": {
-    "submit-modes": {
-      "file": "submit-modes.webp",
-      "route": "/submit",
-      "session": "signed-in",
-      "viewport": { "width": 1440, "height": 1240 },
-      "clip": { "x": 96, "y": 24, "width": 1248, "height": 412 },
-      "dpr": 1,
-      "alt": "The Import row of the Submit chooser, signed in, with OSA file, Bulk import, and From a social post numbered",
-      "markers": [
-        { "target": "role=group[name=\"Submission mode\"] >> role=link[name=/^OSA file/]", "place": "top-left", "name": "OSA file", "note": "Import a .osa.json or .osa.zip package from Azimut or another tool." },
-        { "target": "role=group[name=\"Submission mode\"] >> role=link[name=/^Bulk import/]", "place": "top-left", "name": "Bulk import", "note": "Upload your X archive to recover past geolocations as drafts." },
-        { "target": "role=group[name=\"Submission mode\"] >> role=link[name=/^From a social post/]", "place": "top-left", "name": "From a social post", "note": "Paste one of your own X or Bluesky posts." }
-      ]
-    }
-  },
-  "submit": {
-    "form": {
-      "file": "form.webp",
-      "route": "/submit?mode=single",
-      "session": "signed-in",
-      "viewport": { "width": 1440, "height": 1040 },
-      "clip": { "x": 72, "y": 16, "width": 1320, "height": 960 },
-      "dpr": 1,
-      "alt": "The manual geolocation submit form, signed in, with its sections numbered",
-      "markers": [
-        { "target": "role=heading[name=/^Sources/]", "place": "left", "name": "Sources", "note": "Upload raw footage or attach an existing source, paste public URLs (never your own post), and click Archive to save snapshots." },
-        { "target": "role=heading[name=\"Location\"]", "place": "right", "name": "Location", "note": "Enter decimal coordinates or click the map on the ground target, not where the camera stood." },
-        { "target": "role=heading[name=\"Details\"]", "place": "left", "name": "Details", "note": "Set Event date (UTC) when established, choose Conflict, add Tags, and link a Site if relevant." },
-        { "target": "role=heading[name=\"Proof\"]", "place": "left", "name": "Proof", "note": "Attach an annotated comparison image and a brief matching explanation." },
-        { "target": "role=button[name=\"Publish geolocation\"]", "place": "left", "name": "Publish geolocation", "note": "Click twice to confirm version 1." }
-      ]
-    }
-  },
-  "assist": {
-    "workspace": {
-      "file": "workspace.webp",
-      "route": "/assist",
-      "session": "signed-in",
-      "viewport": { "width": 1440, "height": 1020 },
-      "clip": { "x": 72, "y": 16, "width": 1320, "height": 960 },
-      "dpr": 1,
-      "alt": "The Assist workspace, signed in, with Source, Context, Location, and Start numbered",
-      "markers": [
-        { "target": "text=\"Source\"", "place": "left", "name": "Source", "note": "Paste a link from an X, public Telegram, TikTok, or Facebook post and click Import. Drag across detected cuts on videos to focus on one scene." },
-        { "target": "text=\"Context\"", "place": "left", "name": "Context", "note": "Add rough region, date, camera direction, or visible clues (up to 3,000 characters)." },
-        { "target": "text=\"Location\"", "place": "left", "name": "Location", "note": "Draw a Polygon or Radius for Geolocate, or switch to Target location to test a coordinate in Prove mode." },
-        { "target": "role=button[name=\"Start geolocation\"]", "place": "left", "name": "Start geolocation", "note": "Confirm media, clips, and daily quota before starting the run." }
-      ]
-    }
-  },
-  "records": {
-    "site-new": {
-      "file": "site-new.webp",
-      "route": "/sites/new",
-      "session": "signed-in",
-      "viewport": { "width": 1440, "height": 980 },
-      "clip": { "x": 72, "y": 16, "width": 1320, "height": 920 },
-      "dpr": 1,
-      "alt": "The New site form, signed in, with Name, Sources, Location contour map, and Details numbered",
-      "markers": [
-        { "target": "role=textbox[name=\"Name\"]", "place": "left", "name": "Name", "note": "Short factual name for the site. Earlier names stay readable in History." },
-        { "target": "role=heading[name=/^Sources/]", "place": "left", "name": "Sources", "note": "First dated satellite capture (UTC) with its full provider permalink and a factual note." },
-        { "target": "role=heading[name=\"Location\"]", "place": "left", "name": "Location", "note": "Trace the boundary polygon on the map. Overlapping sites are flagged, and older contours stay visible in History." },
-        { "target": "role=heading[name=\"Details\"]", "place": "left", "name": "Details", "note": "Choose Kind and click Publish site. Any analyst can file newer captures afterward." }
       ]
     }
   }

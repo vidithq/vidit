@@ -396,7 +396,7 @@ export function EventEditForm({
       <EventFormShell
         form={form}
         title={title}
-        guideHref={editingPublished ? "/guide/submit" : "/guide/tour#statuses"}
+        guideHref={editingPublished ? "/guide/submit" : "/guide/submit#statuses"}
         guideLabel={editingPublished ? "Publish geolocation guide" : "Drafts guide"}
         // Invitations go out on a geolocated row only, or with the publish. Mirrors backend
         // geolocator_credit._require_published; change both.

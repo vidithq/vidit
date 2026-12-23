@@ -1,19 +1,21 @@
-import { render, screen, within } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("next/navigation", () => import("@/test/navigationStub"));
 
 import AssistGuidePage from "./page";
-import SHOTS from "../../_shots/shots.json";
 
 describe("/guide/assist", () => {
-  it("renders the overview, workspace steps, outcomes, and bot sections", () => {
+  it("renders the overview, workspace steps, outcomes, and next steps sections", () => {
     const { container } = render(<AssistGuidePage />);
 
     expect(screen.getByRole("heading", { name: "Run Assist on footage" })).toBeInTheDocument();
     for (const id of ["overview", "workspace", "outcomes", "bot"]) {
       expect(container.querySelector(`h2#${id}`)).not.toBeNull();
     }
+    expect(screen.getByText(/Public immediately:/)).toBeInTheDocument();
+    expect(screen.getByText(/00:00 UTC/)).toBeInTheDocument();
+    expect(screen.getByText(/Open in Submit/)).toBeInTheDocument();
   });
 
   it("links /assist, the interactive tutorial, the bot guide, the submit guide, and privacy policy", () => {
@@ -21,16 +23,6 @@ describe("/guide/assist", () => {
 
     for (const href of ["/assist", "/assist?tour=1", "/bot#assist", "/guide/submit", "/privacy"]) {
       expect(container.querySelector(`a[href="${href}"]`)).not.toBeNull();
-    }
-  });
-
-  it("numbers the Assist screenshots from shots.json", () => {
-    render(<AssistGuidePage />);
-
-    for (const shot of Object.values(SHOTS.assist)) {
-      const figure = screen.getByAltText(shot.alt).closest("figure")!;
-      const legend = within(figure).getAllByRole("listitem").map((li) => li.textContent);
-      expect(legend).toEqual(shot.markers.map(({ name, note }, i) => `${i + 1}${name}${note}`));
     }
   });
 });

@@ -1,7 +1,7 @@
 "use client";
 
-import { Suspense, useEffect, useId, useRef, useState } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useId, useState } from "react";
+import { useRouter } from "next/navigation";
 
 import { siteItem } from "@/components/items";
 import { PUBLISHING_LABEL, usePublishAction } from "@/components/records/PublishActions";
@@ -16,11 +16,6 @@ import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { IncompleteFormAnnouncer } from "@/components/ui/IncompleteFormAnnouncer";
 import { Item } from "@/components/ui/Item";
 import { PageColumns, PageLoading } from "@/components/ui/PageShell";
-import {
-  WalkthroughCard,
-  walkthroughSpotlightClass,
-  type WalkthroughStep,
-} from "@/components/ui/Walkthrough";
 import { SiteKindCard, SiteNameField } from "@/components/sites/SiteFormFields";
 import {
   SiteSourceEditor,
@@ -32,7 +27,7 @@ import { useMapState } from "@/contexts/MapStateContext";
 import { useDebouncedEffect } from "@/hooks/useDebouncedEffect";
 import { useMutation } from "@/hooks/useMutation";
 import { useRequireAuth } from "@/hooks/useRequireAuth";
-import { useWalkthrough } from "@/hooks/useWalkthrough";
+import { GUIDE_ROUTES } from "@/lib/routes";
 import { CONTOUR_REQUIREMENT, EMPTY_DRAW, drawReady, zoneFromVertices } from "@/lib/siteZone";
 import {
   checkOverlaps,
@@ -45,33 +40,6 @@ import { sourceName, sourceWriteError } from "@/lib/sources";
 
 /** Probe for duplicates once the drawing rests. */
 const OVERLAP_DEBOUNCE_MS = 500;
-
-type SiteTourTarget = "name" | "sources" | "location" | "details";
-
-const SITE_TOUR_STEPS: readonly WalkthroughStep<SiteTourTarget>[] = [
-  {
-    target: "name",
-    title: "Name",
-    body: "Give the site a short factual name. Earlier names stay readable in History.",
-  },
-  {
-    target: "sources",
-    title: "Sources",
-    body: "File the first dated satellite capture (UTC) with a full provider permalink and a factual note.",
-  },
-  {
-    target: "location",
-    title: "Location",
-    body: "Trace the boundary polygon on the map. Overlapping sites are flagged, and older contours stay visible in History.",
-  },
-  {
-    target: "details",
-    title: "Details",
-    body: "Choose Kind, then click Publish site. Any analyst can file newer captures afterward.",
-  },
-];
-
-const SITE_TOUR_TARGETS = SITE_TOUR_STEPS.map((s) => s.target);
 
 function percent(share: number): string {
   return `${Math.round(share * 100)}%`;
@@ -86,17 +54,8 @@ function percent(share: number): string {
  * shares. One `POST /sites` writes it all.
  */
 export default function NewSitePage() {
-  return (
-    <Suspense fallback={<PageLoading />}>
-      <NewSitePageBody />
-    </Suspense>
-  );
-}
-
-function NewSitePageBody() {
   const formId = useId();
   const router = useRouter();
-  const searchParams = useSearchParams();
   const { user, loading } = useRequireAuth();
   const { viewState } = useMapState();
   const history = useDrawHistory(EMPTY_DRAW);
@@ -109,29 +68,6 @@ function NewSitePageBody() {
   });
   const [confirmingPublish, setConfirmingPublish] = useState(false);
   const [attempt, setAttempt] = useState(0);
-  const sourcesRef = useRef<HTMLDivElement>(null);
-  const locationRef = useRef<HTMLDivElement>(null);
-  const detailsRef = useRef<HTMLDivElement>(null);
-  const tourRequested = searchParams.get("tour") === "1";
-
-  const tour = useWalkthrough({
-    tourId: "site",
-    userId: user?.id ?? null,
-    targets: SITE_TOUR_TARGETS,
-    autoOpen: !!user && !loading,
-    requested: tourRequested,
-    onClearRequest: () => router.replace("/sites/new", { scroll: false }),
-  });
-
-  useEffect(() => {
-    if (tour.activeTarget === "sources") {
-      sourcesRef.current?.scrollIntoView?.({ behavior: "smooth", block: "center" });
-    } else if (tour.activeTarget === "location") {
-      locationRef.current?.scrollIntoView?.({ behavior: "smooth", block: "center" });
-    } else if (tour.activeTarget === "details") {
-      detailsRef.current?.scrollIntoView?.({ behavior: "smooth", block: "center" });
-    }
-  }, [tour.activeTarget]);
 
   const zone = drawReady(history.state) ? zoneFromVertices(history.state.vertices) : null;
   const zoneKey = zone ? JSON.stringify(zone.coordinates) : "";
@@ -209,12 +145,10 @@ function NewSitePageBody() {
     <>
       <RecordShell
         title="New site"
-        guideHref="/guide/records#sites"
+        guideHref={`${GUIDE_ROUTES.records}#sites`}
         guideLabel="Sites guide"
         titleField={
-          <div className={walkthroughSpotlightClass(tour.activeTarget, "name") ? `m-1 ${walkthroughSpotlightClass(tour.activeTarget, "name")}` : undefined}>
-            <SiteNameField value={name} onChange={setName} invalid={flagged && !name.trim()} form={formId} />
-          </div>
+          <SiteNameField value={name} onChange={setName} invalid={flagged && !name.trim()} form={formId} />
         }
         backFallback="/map"
         actions={{
@@ -243,58 +177,40 @@ function NewSitePageBody() {
       >
         <PageColumns
           main={
-            <div ref={sourcesRef} className={walkthroughSpotlightClass(tour.activeTarget, "sources")}>
-              <SourcesRow count={1} invalid={flagged && source.missing.length > 0}>
-                <SiteSourceEditor state={source} flagged={flagged} name={sourceName(0)} />
-              </SourcesRow>
-            </div>
+            <SourcesRow count={1} invalid={flagged && source.missing.length > 0}>
+              <SiteSourceEditor state={source} flagged={flagged} name={sourceName(0)} />
+            </SourcesRow>
           }
           side={
             <>
-              <div ref={locationRef} className={walkthroughSpotlightClass(tour.activeTarget, "location")}>
-                <SectionHeader
-                  name="location"
-                  concept="site_location"
-                  besideScroller
-                  slot={{
-                    invalid: flagged && !zone,
-                    content: (
-                      <ZoneEditor
-                        label="Contour"
-                        history={history}
-                        center={{ lat: viewState.latitude, lng: viewState.longitude, zoom: viewState.zoom }}
-                        invalid={flagged && !zone}
-                      />
-                    ),
-                  }}
-                />
-              </div>
-              <div ref={detailsRef} className={walkthroughSpotlightClass(tour.activeTarget, "details")}>
-                <SectionHeader
-                  name="details"
-                  concept="site_details"
-                  slot={{
-                    invalid: flagged && !kind,
-                    content: <SiteKindCard value={kind} onChange={setKind} invalid={flagged && !kind} />,
-                  }}
-                />
-              </div>
+              <SectionHeader
+                name="location"
+                concept="site_location"
+                besideScroller
+                slot={{
+                  invalid: flagged && !zone,
+                  content: (
+                    <ZoneEditor
+                      label="Contour"
+                      history={history}
+                      center={{ lat: viewState.latitude, lng: viewState.longitude, zoom: viewState.zoom }}
+                      invalid={flagged && !zone}
+                    />
+                  ),
+                }}
+              />
+              <SectionHeader
+                name="details"
+                concept="site_details"
+                slot={{
+                  invalid: flagged && !kind,
+                  content: <SiteKindCard value={kind} onChange={setKind} invalid={flagged && !kind} />,
+                }}
+              />
             </>
           }
         />
       </RecordShell>
-      {tour.activeStep !== null && (
-        <WalkthroughCard
-          steps={SITE_TOUR_STEPS}
-          step={tour.activeStep}
-          label="New site walkthrough"
-          guideHref="/guide/records#sites"
-          guideLabel="Read the Sites guide"
-          onPrev={tour.prev}
-          onNext={tour.next}
-          onDismiss={tour.dismiss}
-        />
-      )}
       {confirmingPublish && hasWarnings && (
         <ConfirmDialog
           title={

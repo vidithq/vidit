@@ -224,9 +224,6 @@ export function ImportArchivePanel({ username, shell }: { username: string; shel
             <ShieldCheck size={14} strokeWidth={1.8} className="text-neutral-500" />
             Even if you skip the trim, your browser keeps only your posts and their media before uploading; DMs, email, and phone never leave your device.
           </span>
-          <Link href="/import#archive" className={TEXT_LINK}>
-            Import guide
-          </Link>
           <OutboundLink
             href={X_ARCHIVE_HELP}
             className={`inline-flex items-center gap-1 ${TEXT_LINK}`}

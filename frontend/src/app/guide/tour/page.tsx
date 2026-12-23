@@ -1,22 +1,19 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import Link from "next/link";
-import { ActionIcon, buttonClasses } from "@/components/ui/Button";
 import { PageShell } from "@/components/ui/PageShell";
 import { Card } from "@/components/ui/Card";
-import { NumberedSteps } from "@/components/ui/NumberedSteps";
 import { TEXT_LINK } from "@/components/ui/styles";
-import { StatusBadge } from "@/components/event/StatusBadge";
-import type { EventStatus } from "@/types";
+import { GUIDE_ROUTES } from "@/lib/routes";
 import { staticPageMetadata } from "../../_og/metadata";
 import { Shot } from "../../_shots/Shot";
 
-// Signed-in product tour (gated by `proxy.ts` and `guide/layout.tsx`). Section ids are contract:
-// other pages and guides link to `#layout`, `#map-and-search`, `#statuses`, and `#working-with-others`.
+// Signed-in product orientation (gated by `proxy.ts` and `guide/layout.tsx`).
+// Section ids (`#layout`, `#visibility`, `#reading-an-event`, `#working-with-others`) are contract.
 
-const TITLE = "Find your way around Vidit";
+const TITLE = "How Vidit works";
 const DESCRIPTION =
-  "Tour Vidit: the navigation rail, map layers and search, reading an event, statuses, and peer approvals.";
+  "Orient yourself on Vidit: the navigation rail, visibility and OPSEC, reading an event page, and peer approvals.";
 
 export const metadata: Metadata = staticPageMetadata({
   path: "/guide/tour",
@@ -25,137 +22,109 @@ export const metadata: Metadata = staticPageMetadata({
 });
 
 const SECTIONS = {
-  layout: { title: "The layout" },
-  "map-and-search": { title: "The map and search" },
+  layout: { title: "The navigation rail" },
+  visibility: { title: "Visibility and OPSEC" },
   "reading-an-event": { title: "Reading an event" },
-  statuses: { title: "The statuses" },
   "working-with-others": { title: "Approvals and co-geolocators" },
 } as const;
 
 type SectionId = keyof typeof SECTIONS;
 
 const HEADING = "text-sm font-medium text-neutral-200 max-sm:scroll-mt-16";
-const SUBHEADING = "text-sm font-medium text-neutral-100";
 const BODY = "text-sm text-neutral-300 leading-relaxed";
 const NOTE = "text-[13px] leading-relaxed text-neutral-400";
+const LIST = `list-disc space-y-1.5 pl-4 ${NOTE}`;
+const TERM = "text-neutral-100";
 
 function Section({
   id,
   lead,
-  action,
   children,
 }: {
   id: SectionId;
   lead?: ReactNode;
-  action?: ReactNode;
   children: ReactNode;
 }) {
   return (
     <Card as="section">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 id={id} className={HEADING}>
-          {SECTIONS[id].title}
-        </h2>
-        {action}
-      </div>
+      <h2 id={id} className={HEADING}>
+        {SECTIONS[id].title}
+      </h2>
       {lead && <p className={BODY}>{lead}</p>}
       {children}
     </Card>
   );
 }
 
-const STATUSES: { status: EventStatus; note: ReactNode }[] = [
-  { status: "geolocated", note: "Published and vouched for by an analyst." },
-  { status: "draft", note: "Imported entry awaiting its owner's review before publishing." },
-  { status: "closed", note: "Discarded draft or retracted geolocation with a public reason." },
-];
-
-const DETECTION_STEPS = [
-  {
-    title: "Import creates a draft",
-    body: "The draft lands in your Drafts queue on your profile.",
-  },
-  {
-    title: "Review the details",
-    body: "Check the coordinates, source, proof, and date.",
-  },
-  {
-    title: "Publish",
-    body: "Click Publish geolocation to make it public under your name.",
-  },
-];
-
 const COLLABORATION = [
   { title: "Request approval", note: "Ask another analyst to review the current version." },
-  { title: "Co-geolocators", note: "Invite contributors so every byline credits them once accepted." },
+  {
+    title: "Co-geolocators",
+    note: "Invite contributors so every byline credits them once accepted.",
+  },
 ];
 
 export default function GuideTourPage() {
   return (
-    <PageShell title={TITLE} column="wide" back backFallback="/guide">
-      <Section id="layout" lead="The navigation rail on the left edge gives access to every surface.">
-        <Shot page="guide" id="layout" />
-      </Section>
-
+    <PageShell title={TITLE} column="wide" back backFallback={GUIDE_ROUTES.hub}>
       <Section
-        id="map-and-search"
-        lead={
-          <>
-            Explore published events and tracked sites on the{" "}
+        id="layout"
+        lead="The navigation rail on the left edge opens every surface on Vidit."
+      >
+        <Shot page="guide" id="layout">
+          <p className={NOTE}>
+            Use{" "}
             <Link href="/map" className={TEXT_LINK}>
               Map
             </Link>{" "}
-            or filter and select them in{" "}
+            to explore published events and sites with Basemap layers, Filters, and Go to
+            coordinates, or use{" "}
             <Link href="/search" className={TEXT_LINK}>
               Search
-            </Link>
-            .
-          </>
-        }
-        action={
-          <Link href="/map?tour=1" className={buttonClasses("secondary")}>
-            <ActionIcon action="play" />
-            Interactive map tutorial
-          </Link>
-        }
-      >
-        <Shot page="guide" id="map-layers">
-          <p className={NOTE}>
-            Use <span className="text-neutral-100">Go to coordinates</span> beside Basemap to jump
-            to any coordinate pair or Google Maps link. In Search, filter by conflict, dates,
-            author, status, or approvals, and select multiple events to open a Case.
+            </Link>{" "}
+            to filter across records. Inline <span className={TERM}>?</span> icons explain every
+            control in place.
           </p>
         </Shot>
+      </Section>
+
+      <Section
+        id="visibility"
+        lead="Vidit is a public archive by design. Know what becomes visible before you submit."
+      >
+        <ul className={LIST}>
+          <li>
+            <span className={TERM}>Public immediately:</span> published geolocations, sources,
+            sites, and cases are public without an account. Imported drafts also appear in the
+            public Feed and at their URL while awaiting review, and Assist runs are public as soon
+            as they start (with media and context sent to external AI model providers).
+          </li>
+          <li>
+            <span className={TERM}>Preserved files:</span> Vidit strips EXIF metadata from uploaded
+            media and stores a SHA-256 hash so files remain verifiable even if the original post
+            disappears.
+          </li>
+          <li>
+            <span className={TERM}>Account identity:</span> accounts can be pseudonymous. Linking
+            an X or Bluesky handle for bot and archive imports is handled by an administrator and
+            shown read-only in Settings.
+          </li>
+        </ul>
       </Section>
 
       <Section
         id="reading-an-event"
         lead={
           <>
-            Every event page follows the same layout. See{" "}
-            <Link href="/methodology" className={TEXT_LINK}>
+            Every geolocation page uses the same structure. Read{" "}
+            <Link href={GUIDE_ROUTES.methodology} className={TEXT_LINK}>
               Building a proof
             </Link>{" "}
-            for how visual matches are structured.
+            for how visual matches are constructed.
           </>
         }
       >
         <Shot page="guide" id="event" />
-      </Section>
-
-      <Section id="statuses" lead="Each event carries one status.">
-        <dl className="grid items-center gap-x-4 gap-y-3 sm:grid-cols-[auto_1fr]">
-          {STATUSES.map(({ status, note }) => (
-            <div key={status} className="contents">
-              <dt>
-                <StatusBadge status={status} />
-              </dt>
-              <dd className={NOTE}>{note}</dd>
-            </div>
-          ))}
-        </dl>
-        <h3 className={SUBHEADING}>From draft to geolocation</h3>
-        <NumberedSteps steps={DETECTION_STEPS} />
       </Section>
 
       <Section

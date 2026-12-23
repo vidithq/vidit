@@ -56,7 +56,7 @@ import {
   duplicateMatchesHeading,
   useDuplicateProbe,
 } from "@/components/event-form/fields/DuplicateProbe";
-import { eventHref, submitHref, type SubmitMode } from "@/lib/routes";
+import { eventHref, GUIDE_ROUTES, submitHref, type SubmitMode } from "@/lib/routes";
 
 // The page's paths, differing only in where the work starts: `single` is one geolocation by hand,
 // `xpost` reads one of your own X posts into a detection you review, `bulk` backfills an
@@ -67,7 +67,7 @@ const SUBMIT_TOUR_STEPS: readonly WalkthroughStep<EventTourTarget>[] = [
   {
     target: "sources",
     title: "Sources",
-    body: "Upload raw footage or attach an existing source, add its public URLs (never your own post), and click Archive to save snapshots.",
+    body: "Upload raw footage or attach an existing source, add its public URLs (never your own post), and use Archive to save and paste a Wayback snapshot.",
   },
   {
     target: "location",
@@ -82,7 +82,7 @@ const SUBMIT_TOUR_STEPS: readonly WalkthroughStep<EventTourTarget>[] = [
   {
     target: "proof",
     title: "Proof",
-    body: "Add an annotated comparison image and short explanation, then click Publish geolocation twice to confirm version 1.",
+    body: "Add an annotated comparison image and short explanation, then click Publish geolocation to confirm version 1.",
   },
 ];
 
@@ -263,7 +263,7 @@ function SubmitForm() {
     tourId: "submit",
     userId: user?.id ?? null,
     targets: SUBMIT_TOUR_TARGETS,
-    autoOpen: mode === "single" && stored.ready && !handoffNotice && !form.fields.title,
+    autoOpen: false,
     requested: mode === "single" && tourRequested,
     onClearRequest: () => router.replace(submitHref("single"), { scroll: false }),
   });
@@ -338,7 +338,7 @@ function SubmitForm() {
         <EventFormShell
           form={form}
           title="Submit"
-          guideHref="/guide/submit"
+          guideHref={GUIDE_ROUTES.submit}
           guideLabel="Publish geolocation guide"
           byline={geolocators.byline}
           onBack={backToChooser}
@@ -351,7 +351,7 @@ function SubmitForm() {
             steps={SUBMIT_TOUR_STEPS}
             step={submitTour.activeStep}
             label="Submit walkthrough"
-            guideHref="/guide/submit"
+            guideHref={GUIDE_ROUTES.submit}
             guideLabel="Read the full submit guide"
             onPrev={submitTour.prev}
             onNext={submitTour.next}
@@ -462,7 +462,11 @@ function SubmitForm() {
   }
 
   const importGuideHref =
-    mode === "osa" ? "/import#osa" : mode === "bulk" ? "/import#archive" : "/import#paste";
+    mode === "osa"
+      ? `${GUIDE_ROUTES.import}#osa`
+      : mode === "bulk"
+        ? `${GUIDE_ROUTES.import}#archive`
+        : `${GUIDE_ROUTES.import}#paste`;
   // All import entries take the chooser's shell, their submit pinned like the form's publishes.
   const importShell: ImportShell = ({ actions, body, column }) => (
     <PageShell
@@ -484,7 +488,7 @@ function SubmitForm() {
   return (
     <PageShell
       title="Submit"
-      guideHref="/guide"
+      guideHref={GUIDE_ROUTES.hub}
       guideLabel="Guides"
       column="wide"
     >

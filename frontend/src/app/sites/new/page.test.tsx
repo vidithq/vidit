@@ -181,21 +181,13 @@ describe("NewSitePage", () => {
     await waitFor(() => expect(createSite).toHaveBeenCalledTimes(1));
   });
 
-  it("opens the interactive site walkthrough on first visit and steps through all four sections", () => {
-    window.localStorage.clear();
+  it("links the Sites guide without auto-opening a walkthrough overlay", () => {
     render(<NewSitePage />);
 
-    expect(screen.getByRole("region", { name: "New site walkthrough" })).toBeInTheDocument();
-    expect(screen.getByText("Step 1 of 4")).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole("button", { name: "Next" }));
-    expect(screen.getByText("Step 2 of 4")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Next" }));
-    expect(screen.getByText("Step 3 of 4")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Next" }));
-    expect(screen.getByText("Step 4 of 4")).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole("button", { name: "Done" }));
-    expect(screen.queryByRole("region", { name: "New site walkthrough" })).toBeNull();
+    expect(screen.getByRole("link", { name: "Sites guide" })).toHaveAttribute(
+      "href",
+      "/guide/records#sites",
+    );
+    expect(screen.queryByRole("region", { name: /walkthrough/i })).toBeNull();
   });
 });

@@ -8,24 +8,24 @@ import SHOTS from "../../_shots/shots.json";
 
 const ANCHORS = [
   "layout",
-  "map-and-search",
+  "visibility",
   "reading-an-event",
-  "statuses",
   "working-with-others",
 ];
 
 describe("/guide/tour", () => {
-  it("holds the tour sections in order, each behind a stable anchor", () => {
+  it("holds the orientation sections in order, each behind a stable anchor", () => {
     const { container } = render(<GuideTourPage />);
 
+    expect(screen.getByRole("heading", { name: "How Vidit works" })).toBeInTheDocument();
     const ids = Array.from(container.querySelectorAll("h2[id]")).map((h) => h.id);
     expect(ids).toEqual(ANCHORS);
   });
 
-  it("links the map, search, map tutorial, and methodology guide", () => {
+  it("links the map, search, and methodology guide", () => {
     const { container } = render(<GuideTourPage />);
 
-    for (const href of ["/map", "/search", "/map?tour=1", "/methodology"]) {
+    for (const href of ["/map", "/search", "/methodology"]) {
       expect(container.querySelector(`a[href="${href}"]`)).not.toBeNull();
     }
   });

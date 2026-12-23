@@ -311,8 +311,8 @@ function SearchPageBody() {
   return (
     <PageShell
       title="Search"
-      guideHref={user ? "/guide/tour#map-and-search" : undefined}
-      guideLabel="Search guide"
+      guideHref={user ? "/guide/tour#layout" : undefined}
+      guideLabel="Navigation and search guide"
       titleField={
         <Input
           type="search"

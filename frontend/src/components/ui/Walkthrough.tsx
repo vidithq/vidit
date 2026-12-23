@@ -1,6 +1,6 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 import Link from "next/link";
 import { BookOpen } from "lucide-react";
 import { Button } from "./Button";
@@ -26,10 +26,16 @@ export function walkthroughSpotlightClass(activeTarget: string | null, target: s
     : WALKTHROUGH_DIM_CLASS;
 }
 
+function isEditableElement(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  const tag = target.tagName;
+  return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target.isContentEditable;
+}
+
 /**
  * Floating interactive tutorial card shared across onboarding walkthroughs. Sits in a fixed
  * elevated overlay over the page so advancing steps never shifts the underlying layout while
- * non-targeted surfaces soften behind it.
+ * non-targeted surfaces soften behind it. Supports Escape to dismiss and Left/Right arrows to step.
  */
 export function WalkthroughCard<Target extends string>({
   steps,
@@ -55,6 +61,27 @@ export function WalkthroughCard<Target extends string>({
 }) {
   const current = steps[step];
   const isLast = step === steps.length - 1;
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        onDismiss();
+        return;
+      }
+      if (isEditableElement(event.target)) return;
+      if (event.key === "ArrowLeft" && step > 0) {
+        event.preventDefault();
+        onPrev();
+      } else if (event.key === "ArrowRight") {
+        event.preventDefault();
+        if (isLast) onDismiss();
+        else onNext();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [step, isLast, onPrev, onNext, onDismiss]);
 
   return (
     <section

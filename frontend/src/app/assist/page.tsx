@@ -50,7 +50,8 @@ import {
 import { cleanNumber, coordinatePair, inBounds, pairInputs } from "@/lib/coordinates";
 import { cn } from "@/lib/cn";
 import { missingSummary } from "@/lib/eventMeta";
-import { assistRunHref } from "@/lib/routes";
+import { useHelpHidden } from "@/lib/helpPreference";
+import { assistRunHref, GUIDE_ROUTES } from "@/lib/routes";
 import {
   EMPTY_DRAW,
   drawFromZone,
@@ -251,17 +252,13 @@ function AssistWorkspace() {
     user && enabled ? assistRunsPath({ author: user.username, limit: 5 }) : null,
   );
 
+  const helpHidden = useHelpHidden();
+
   const tour = useWalkthrough({
     tourId: "assist",
     userId,
     targets: ASSIST_TOUR_TARGETS,
-    autoOpen:
-      !recentRunsLoading &&
-      recentRuns !== null &&
-      recentRuns.length === 0 &&
-      !fromRunId &&
-      !prefillPair &&
-      !searchParams.get("source_url"),
+    autoOpen: false,
     requested: tourRequested,
     onTargetEnter: (target) => {
       if (target === "location") setLocationOpen(true);
@@ -281,6 +278,7 @@ function AssistWorkspace() {
       !authLoading &&
       !configLoading &&
       enabled &&
+      !helpHidden &&
       hasMultiShotVideo &&
       tour.activeStep === null,
     requested: false,
@@ -396,7 +394,7 @@ function AssistWorkspace() {
     <PageShell
       column="wide"
       title="Assist"
-      guideHref="/guide/assist"
+      guideHref={GUIDE_ROUTES.assist}
       guideLabel="Assist guide"
       stickyActions={
         <div className={walkthroughSpotlightClass(spotlightTarget, "start")}>
@@ -444,7 +442,7 @@ function AssistWorkspace() {
 
       <div ref={contextSectionRef} className={walkthroughSpotlightClass(spotlightTarget, "context")}>
         <section>
-          <SectionEyebrow title="Context" />
+          <SectionEyebrow title="Context" concept="assist_context" />
           <Card dense>
             <Textarea
               aria-label="Context notes"
@@ -460,7 +458,11 @@ function AssistWorkspace() {
 
       <div ref={locationSectionRef} className={walkthroughSpotlightClass(spotlightTarget, "location")}>
         {!locationOpen ? (
-          <SectionEyebrow title="Location" toggle={{ open: false, onToggle: () => setLocationOpen(true) }} />
+          <SectionEyebrow
+            title="Location"
+            concept="assist_location"
+            toggle={{ open: false, onToggle: () => setLocationOpen(true) }}
+          />
         ) : (
           <AssistLocationCard
             shape={shape}
@@ -487,7 +489,7 @@ function AssistWorkspace() {
           steps={ASSIST_TOUR_STEPS}
           step={tour.activeStep}
           label="Assist walkthrough"
-          guideHref="/guide/assist"
+          guideHref={GUIDE_ROUTES.assist}
           guideLabel="Read the full Assist guide"
           onPrev={tour.prev}
           onNext={tour.next}
@@ -500,7 +502,7 @@ function AssistWorkspace() {
           steps={ASSIST_SHOTS_STEPS}
           step={shotsTour.activeStep}
           label="Video shots walkthrough"
-          guideHref="/guide/assist"
+          guideHref={GUIDE_ROUTES.assist}
           guideLabel="Read the Assist guide"
           onPrev={shotsTour.prev}
           onNext={shotsTour.next}

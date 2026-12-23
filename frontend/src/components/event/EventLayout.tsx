@@ -17,7 +17,11 @@ export interface EventLayoutSlots {
   sites?: ReactNode;
 }
 
-/** Two-column body grid of `EventShell` pinning Sources, Proof, Location, Details, and Sites. */
+/**
+ * Two-column body grid of `EventShell` pinning Sources, Proof, Location, Details, and Sites.
+ * Keeps a stable element tree when `activeTourTarget` toggles so opening or closing a tour never
+ * unmounts child inputs or MapLibre map instances.
+ */
 export function EventLayout({
   sources,
   proof,
@@ -47,40 +51,26 @@ export function EventLayout({
     <PageColumns
       main={
         <>
-          {activeTourTarget ? (
-            <div ref={sourcesRef} className={walkthroughSpotlightClass(activeTourTarget, "sources")}>
-              {sources}
-            </div>
-          ) : (
-            sources
-          )}
-          {proof &&
-            (activeTourTarget ? (
-              <div ref={proofRef} className={walkthroughSpotlightClass(activeTourTarget, "proof")}>
-                <SectionHeader name="proof" slot={proof} />
-              </div>
-            ) : (
+          <div ref={sourcesRef} className={walkthroughSpotlightClass(activeTourTarget, "sources") || undefined}>
+            {sources}
+          </div>
+          {proof && (
+            <div ref={proofRef} className={walkthroughSpotlightClass(activeTourTarget, "proof") || undefined}>
               <SectionHeader name="proof" slot={proof} />
-            ))}
+            </div>
+          )}
         </>
       }
       side={
         <>
-          {location &&
-            (activeTourTarget ? (
-              <div ref={locationRef} className={walkthroughSpotlightClass(activeTourTarget, "location")}>
-                <SectionHeader name="location" slot={location} besideScroller />
-              </div>
-            ) : (
+          {location && (
+            <div ref={locationRef} className={walkthroughSpotlightClass(activeTourTarget, "location") || undefined}>
               <SectionHeader name="location" slot={location} besideScroller />
-            ))}
-          {activeTourTarget ? (
-            <div ref={detailsRef} className={walkthroughSpotlightClass(activeTourTarget, "details")}>
-              <SectionHeader name="details" slot={details} besideScroller={!location} />
             </div>
-          ) : (
-            <SectionHeader name="details" slot={details} besideScroller={!location} />
           )}
+          <div ref={detailsRef} className={walkthroughSpotlightClass(activeTourTarget, "details") || undefined}>
+            <SectionHeader name="details" slot={details} besideScroller={!location} />
+          </div>
           {sites && (
             <div className={activeTourTarget ? WALKTHROUGH_DIM_CLASS : undefined}>{sites}</div>
           )}
