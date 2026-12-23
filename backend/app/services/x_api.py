@@ -1,17 +1,21 @@
-"""Paid X API v2 client: the bot's mentions read and reply write.
+"""Paid X API v2 client: mentions read, filtered stream, recent search, and reply write.
 
-Only the bot pipeline (``services/bot``) uses it; the post read every import
-shares is ``tweet_ingest.x_post``. Two calls, no SDK, because each is billed
+Only the bot pipeline (``services/bot``, ``services/x_stream``) uses it; the post read
+every import shares is ``tweet_ingest.x_post``. No SDK, because each call is billed
 per resource:
 
 * ``GET /2/users/:id/mentions``: billed per post read. ``since_id`` keeps runs
   incremental.
+* ``GET /2/tweets/search/stream`` and ``/rules``: real-time filtered stream billed
+  only for posts matching active rules.
+* ``GET /2/tweets/search/recent``: billed per post returned, used for linked-author
+  catch-up when the filtered stream is active.
 * ``POST /2/tweets``: billed per reply. Every bot reply answers a post that
   tags the bot, which X bills as a summoned reply at one rate with or
   without a URL (unlike ordinary posts carrying a URL).
 
-Reads use the app-only bearer token. Posting uses OAuth 1.0a user context
-(static credentials, no refresh flow).
+Reads and stream rules use the app-only bearer token. Posting uses OAuth 1.0a user
+context (static credentials, no refresh flow).
 """
 
 from __future__ import annotations
@@ -22,6 +26,7 @@ import hmac
 import logging
 import secrets
 import time
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from urllib.parse import quote
 
@@ -39,6 +44,24 @@ _USER_AGENT = "vidit-bot/1.0"
 _MENTIONS_PAGE_SIZE = 100
 _MENTIONS_MAX_PAGES = 10
 
+# X's recent search endpoint covers the trailing 7 days and rejects an older ``since_id``
+# with 400. Drop a real snowflake ``since_id`` older than 6d23h so recovery stays seamless.
+_TWITTER_EPOCH_MS = 1_288_834_974_657
+_RECENT_SEARCH_WINDOW_MS = (7 * 86_400 - 3_600) * 1000
+_REAL_SNOWFLAKE_MIN_MS = 1_600_000_000_000
+
+STREAM_URL = f"{API_BASE}/tweets/search/stream"
+STREAM_RULES_URL = f"{API_BASE}/tweets/search/stream/rules"
+STREAM_PARAMS: dict[str, str] = {
+    "tweet.fields": (
+        "created_at,author_id,conversation_id,in_reply_to_user_id,"
+        "referenced_tweets,entities,attachments,note_tweet"
+    ),
+    "expansions": "attachments.media_keys,author_id",
+    "media.fields": "type,url,variants",
+    "user.fields": "username",
+}
+
 
 class XApiError(RuntimeError):
     """The paid X API call failed: transport, auth, or unexpected schema."""
@@ -46,7 +69,7 @@ class XApiError(RuntimeError):
 
 @dataclass(frozen=True)
 class Mention:
-    """One tweet mentioning the bot, as read from the timeline or the webhook."""
+    """One tweet mentioning the bot, as read from the timeline, stream, or webhook."""
 
     tweet_id: str
     author_id: str
@@ -57,6 +80,17 @@ class Mention:
     # Read by ``bot._tag_is_inherited``: X inserts inherited mentions into
     # replies. ``None`` means not a reply, so every mention is typed.
     in_reply_to_status_id: str | None = None
+    # Root post id of the conversation thread; used by the filtered stream viral guard.
+    conversation_id: str | None = None
+
+
+@dataclass(frozen=True)
+class StreamRule:
+    """One X API v2 filtered stream rule."""
+
+    id: str
+    value: str
+    tag: str | None = None
 
 
 def _json_request(
@@ -113,29 +147,76 @@ def referenced_post_id(tweet: dict[str, object], kind: str) -> str | None:
     return None
 
 
-def fetch_mentions(
-    *,
-    user_id: str,
-    bearer_token: str,
-    since_id: str | None = None,
-    client: httpx.Client | None = None,
-) -> list[Mention]:
-    """Every mention of the bot account newer than ``since_id``, oldest first.
+def _handles_from_includes(includes: object) -> dict[str, str]:
+    users = includes.get("users") if isinstance(includes, dict) else None
+    handle_by_id: dict[str, str] = {}
+    if isinstance(users, list):
+        for user in users:
+            if not isinstance(user, dict):
+                continue
+            uid, username = user.get("id"), user.get("username")
+            if isinstance(uid, str) and isinstance(username, str):
+                handle_by_id[uid] = username.lower()
+    return handle_by_id
 
-    Paginates up to ``_MENTIONS_MAX_PAGES``. ``expansions=author_id`` avoids a
-    billed user lookup. Oldest-first lets the caller advance its cursor safely
-    after a mid-batch failure.
-    """
-    url = f"{API_BASE}/users/{user_id}/mentions"
+
+def _tweet_to_mention(tweet: object, handle_by_id: dict[str, str]) -> Mention | None:
+    if not isinstance(tweet, dict):
+        return None
+    tweet_id = tweet.get("id")
+    author_id = tweet.get("author_id")
+    # A dropped mention leaves no ledger trace, so log schema surprises.
+    # Non-numeric ids would break the sort and cursor cast.
+    if (
+        not isinstance(tweet_id, str)
+        or not tweet_id.isascii()
+        or not tweet_id.isdigit()
+        or not isinstance(author_id, str)
+    ):
+        logger.warning("Dropping malformed mention entry: %r", tweet)
+        return None
+    handle = handle_by_id.get(author_id)
+    if handle is None:
+        logger.warning(
+            "Dropping mention %s: author %s missing from includes",
+            tweet_id,
+            author_id,
+        )
+        return None
+    note = tweet.get("note_tweet")
+    full_text = note.get("text") if isinstance(note, dict) else None
+    text = full_text if isinstance(full_text, str) else tweet.get("text")
+    reply_to = tweet.get("in_reply_to_user_id")
+    conversation_id = tweet.get("conversation_id")
+    return Mention(
+        tweet_id=tweet_id,
+        author_id=author_id,
+        author_handle=handle,
+        text=text if isinstance(text, str) else "",
+        in_reply_to_user_id=reply_to if isinstance(reply_to, str) else None,
+        in_reply_to_status_id=referenced_post_id(tweet, "replied_to"),
+        conversation_id=(
+            conversation_id
+            if isinstance(conversation_id, str)
+            and conversation_id.isascii()
+            and conversation_id.isdigit()
+            else None
+        ),
+    )
+
+
+def _paginated_mentions(
+    url: str,
+    *,
+    base_params: dict[str, str],
+    bearer_token: str,
+    since_id: str | None,
+    client: httpx.Client | None,
+) -> list[Mention]:
     mentions: list[Mention] = []
     pagination_token: str | None = None
     for _ in range(_MENTIONS_MAX_PAGES):
-        params: dict[str, str] = {
-            "max_results": str(_MENTIONS_PAGE_SIZE),
-            "expansions": "author_id",
-            "user.fields": "username",
-            "tweet.fields": "in_reply_to_user_id,referenced_tweets",
-        }
+        params = dict(base_params)
         if since_id is not None:
             params["since_id"] = since_id
         if pagination_token is not None:
@@ -150,51 +231,12 @@ def fetch_mentions(
         )
 
         data = body.get("data")
-        includes = body.get("includes")
-        users = includes.get("users") if isinstance(includes, dict) else None
-        handle_by_id: dict[str, str] = {}
-        if isinstance(users, list):
-            for user in users:
-                if not isinstance(user, dict):
-                    continue
-                uid, username = user.get("id"), user.get("username")
-                if isinstance(uid, str) and isinstance(username, str):
-                    handle_by_id[uid] = username.lower()
+        handle_by_id = _handles_from_includes(body.get("includes"))
         if isinstance(data, list):
             for tweet in data:
-                if not isinstance(tweet, dict):
-                    continue
-                tweet_id = tweet.get("id")
-                author_id = tweet.get("author_id")
-                text = tweet.get("text")
-                # A dropped mention leaves no ledger trace, so log schema
-                # surprises. Non-numeric ids would break the sort and cursor cast.
-                if (
-                    not isinstance(tweet_id, str)
-                    or not tweet_id.isdigit()
-                    or not isinstance(author_id, str)
-                ):
-                    logger.warning("Dropping malformed mention entry: %r", tweet)
-                    continue
-                handle = handle_by_id.get(author_id)
-                if handle is None:
-                    logger.warning(
-                        "Dropping mention %s: author %s missing from includes",
-                        tweet_id,
-                        author_id,
-                    )
-                    continue
-                reply_to = tweet.get("in_reply_to_user_id")
-                mentions.append(
-                    Mention(
-                        tweet_id=tweet_id,
-                        author_id=author_id,
-                        author_handle=handle,
-                        text=text if isinstance(text, str) else "",
-                        in_reply_to_user_id=reply_to if isinstance(reply_to, str) else None,
-                        in_reply_to_status_id=referenced_post_id(tweet, "replied_to"),
-                    )
-                )
+                mention = _tweet_to_mention(tweet, handle_by_id)
+                if mention is not None:
+                    mentions.append(mention)
         meta = body.get("meta")
         next_token = meta.get("next_token") if isinstance(meta, dict) else None
         if not isinstance(next_token, str) or not next_token:
@@ -209,6 +251,159 @@ def fetch_mentions(
 
     mentions.sort(key=lambda m: int(m.tweet_id))
     return mentions
+
+
+def fetch_mentions(
+    *,
+    user_id: str,
+    bearer_token: str,
+    since_id: str | None = None,
+    client: httpx.Client | None = None,
+) -> list[Mention]:
+    """Every mention of the bot account newer than ``since_id``, oldest first.
+
+    Paginates up to ``_MENTIONS_MAX_PAGES``. ``expansions=author_id`` avoids a
+    billed user lookup. Oldest-first lets the caller advance its cursor safely
+    after a mid-batch failure.
+    """
+    return _paginated_mentions(
+        f"{API_BASE}/users/{user_id}/mentions",
+        base_params={
+            "max_results": str(_MENTIONS_PAGE_SIZE),
+            "expansions": "author_id",
+            "user.fields": "username",
+            "tweet.fields": "in_reply_to_user_id,referenced_tweets,conversation_id,note_tweet",
+        },
+        bearer_token=bearer_token,
+        since_id=since_id,
+        client=client,
+    )
+
+
+def _since_id_within_recent_window(since_id: str, *, now_ms: int | None = None) -> bool:
+    """Whether ``since_id`` fits inside X's 7-day recent search window."""
+    if not since_id.isascii() or not since_id.isdigit():
+        return False
+    ts_ms = (int(since_id) >> 22) + _TWITTER_EPOCH_MS
+    current_ms = int(time.time() * 1000) if now_ms is None else now_ms
+    if ts_ms < _REAL_SNOWFLAKE_MIN_MS or ts_ms > current_ms + 3_600_000:
+        return True
+    return (current_ms - ts_ms) <= _RECENT_SEARCH_WINDOW_MS
+
+
+def search_recent_mentions(
+    *,
+    query: str,
+    bearer_token: str,
+    since_id: str | None = None,
+    client: httpx.Client | None = None,
+) -> list[Mention]:
+    """Recent posts matching ``query`` newer than ``since_id``, oldest first."""
+    effective_since = (
+        since_id if since_id is not None and _since_id_within_recent_window(since_id) else None
+    )
+    return _paginated_mentions(
+        f"{API_BASE}/tweets/search/recent",
+        base_params={
+            "query": query,
+            "max_results": str(_MENTIONS_PAGE_SIZE),
+            "expansions": "author_id",
+            "user.fields": "username",
+            "tweet.fields": "in_reply_to_user_id,referenced_tweets,conversation_id,note_tweet",
+        },
+        bearer_token=bearer_token,
+        since_id=effective_since,
+        client=client,
+    )
+
+
+def _parse_rules(data: object) -> list[StreamRule]:
+    rules: list[StreamRule] = []
+    if not isinstance(data, list):
+        return rules
+    for entry in data:
+        if not isinstance(entry, dict):
+            continue
+        rule_id = entry.get("id")
+        value = entry.get("value")
+        tag = entry.get("tag")
+        if isinstance(rule_id, str) and isinstance(value, str):
+            rules.append(
+                StreamRule(id=rule_id, value=value, tag=tag if isinstance(tag, str) else None)
+            )
+    return rules
+
+
+def list_stream_rules(
+    *,
+    bearer_token: str,
+    client: httpx.Client | None = None,
+) -> list[StreamRule]:
+    """Return every active rule configured on the X filtered stream."""
+    body = _json_request(
+        "GET",
+        STREAM_RULES_URL,
+        headers={"Authorization": f"Bearer {bearer_token}", "User-Agent": _USER_AGENT},
+        ok_statuses=(200,),
+        client=client,
+    )
+    return _parse_rules(body.get("data"))
+
+
+def update_stream_rules(
+    *,
+    bearer_token: str,
+    add: Sequence[tuple[str, str]] = (),
+    delete_ids: Sequence[str] = (),
+    dry_run: bool = False,
+    client: httpx.Client | None = None,
+) -> list[StreamRule]:
+    """Delete and add rules on the X filtered stream; return any created rules.
+
+    Deletes run before adds so replacing a batch never briefly exceeds the rule cap.
+    """
+    headers = {"Authorization": f"Bearer {bearer_token}", "User-Agent": _USER_AGENT}
+    params = {"dry_run": "true"} if dry_run else None
+    if delete_ids:
+        body = _json_request(
+            "POST",
+            STREAM_RULES_URL,
+            headers=headers,
+            params=params,
+            json_body={"delete": {"ids": list(delete_ids)}},
+            ok_statuses=(200, 201),
+            client=client,
+        )
+        if body.get("errors"):
+            raise XApiError(f"stream rule delete errors: {body['errors']!r}")
+    if not add:
+        return []
+    body = _json_request(
+        "POST",
+        STREAM_RULES_URL,
+        headers=headers,
+        params=params,
+        json_body={"add": [{"value": value, "tag": tag} for value, tag in add]},
+        ok_statuses=(200, 201),
+        client=client,
+    )
+    if body.get("errors"):
+        raise XApiError(f"stream rule add errors: {body['errors']!r}")
+    return _parse_rules(body.get("data"))
+
+
+def parse_stream_event(payload: dict[str, object]) -> tuple[Mention | None, tuple[str, ...]]:
+    """Parse one NDJSON filtered stream event into ``(mention, matching_rule_tags)``."""
+    data = payload.get("data")
+    handle_by_id = _handles_from_includes(payload.get("includes"))
+    mention = _tweet_to_mention(data, handle_by_id)
+    matching = payload.get("matching_rules")
+    tags: list[str] = []
+    if isinstance(matching, list):
+        for rule in matching:
+            if isinstance(rule, dict) and isinstance(rule.get("tag"), str):
+                tags.append(rule["tag"])
+    return mention, tuple(tags)
 
 
 # OAuth 1.0a (HMAC-SHA1): the reply write's user context.

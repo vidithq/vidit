@@ -292,3 +292,29 @@ def test_archive_worker_loop_forwards_stop_event(monkeypatch):
     worker._archive_worker_loop(stop)
 
     assert seen_stops == [stop]
+
+
+def test_run_worker_starts_x_stream_thread_when_enabled(idle, monkeypatch):
+    stream_started = threading.Event()
+    stop = threading.Event()
+
+    def fake_stream(stop_event: threading.Event) -> None:
+        stream_started.set()
+        stop_event.wait(timeout=2.0)
+
+    def fast_emails(_db) -> int:
+        if stream_started.is_set():
+            stop.set()
+        return 1
+
+    monkeypatch.setattr(worker.settings, "x_stream_enabled", True)
+    monkeypatch.setattr(worker.bot, "is_configured", lambda: True)
+    monkeypatch.setattr(worker.bot, "catch_up_due", lambda _db: False)
+    monkeypatch.setattr(worker.x_stream, "run_stream_loop", fake_stream)
+    monkeypatch.setattr(worker, "SessionLocal", _DummySession)
+    monkeypatch.setattr(worker, "_IDLE_SLEEP_SECONDS", 0.01)
+    monkeypatch.setattr(worker, "drain_notification_emails", fast_emails)
+
+    worker.run_worker(once=False, stop=stop)
+
+    assert stream_started.is_set()

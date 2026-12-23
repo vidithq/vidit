@@ -1018,6 +1018,73 @@ def test_reply_budget_cap_skips_reply_but_detection_still_lands(db, linked_owner
     assert outcome.created_event_count == 1
 
 
+def test_inherited_reply_under_ledgered_parent_skips_parent_fetch(db, linked_owner):
+    # Once the parent is already in bot_mentions, a prefix-only reply settles as inherited
+    # with zero billed X API reads.
+    _run(db, [TAGGED_ID])
+    fetched: list[str] = []
+    outcome, _, posted = _run(
+        db,
+        [OWN_FOLLOW_UP_ID],
+        parent_of={OWN_FOLLOW_UP_ID: TAGGED_ID},
+        fetched=fetched,
+    )
+
+    assert outcome.outcomes["inherited"] == 1
+    assert fetched == []
+    assert posted == []
+
+
+def test_no_account_reply_cap_is_isolated_from_linked_reply_budget(db, linked_owner, monkeypatch):
+    # Spending the no_account hourly ceiling never starves linked analysts' replies.
+    monkeypatch.setattr(settings, "bot_max_no_account_replies_per_hour", 0)
+    monkeypatch.setattr(settings, "bot_max_replies_per_hour", 1)
+
+    unlinked_id = "9100000000000000099"
+    fetched: list[str] = []
+
+    def read_handler(_req: httpx.Request) -> httpx.Response:
+        return mentions_response(
+            [
+                {"id": unlinked_id, "author_id": "u_unlinked", "text": _text(TAGGED_ID)},
+                {"id": TAGGED_ID, "author_id": "u1", "text": _text(TAGGED_ID)},
+            ],
+            {"u_unlinked": "stranger_one", "u1": HANDLE},
+        )
+
+    extra_posts = {
+        **POSTS,
+        unlinked_id: x_post_response(
+            unlinked_id, "stranger_one", _text(TAGGED_ID), links=_SOURCE_LINKS
+        ),
+    }
+
+    def _record_fetch(req: httpx.Request) -> httpx.Response | None:
+        fetched.append(req.url.params.get("ids", ""))
+        return None
+
+    posted: list[dict[str, object]] = []
+    try:
+        with (
+            ingest_client(extra_posts, route=_record_fetch) as syn,
+            httpx.Client(transport=httpx.MockTransport(read_handler)) as read,
+            write_client(posted) as write,
+        ):
+            outcome = _pass(db, ingest_client=syn, x_read_client=read, x_write_client=write)
+
+        assert outcome.outcomes["no_account"] == 1
+        assert outcome.outcomes["created"] == 1
+        assert len(posted) == 1
+        assert posted[0]["reply"] == {"in_reply_to_tweet_id": TAGGED_ID}
+        # Unlinked author skipped chasing SOURCE_ID (only TAGGED_ID chased it).
+        assert fetched.count(SOURCE_ID) == 1
+    finally:
+        db.query(BotMention).filter(BotMention.mention_post_id == int(unlinked_id)).delete(
+            synchronize_session=False
+        )
+        db.commit()
+
+
 @pytest.fixture
 def _stub_cdn(monkeypatch):
     """Serve any fetched media as a tiny mp4 so the branch runs offline."""

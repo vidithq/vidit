@@ -128,11 +128,14 @@ def _climb_to_coords(
     return climbed, truncated
 
 
-def acquire_from_post(post: TweetRecord, *, client: httpx.Client | None = None) -> AcquiredThread:
+def acquire_from_post(
+    post: TweetRecord, *, client: httpx.Client | None = None, chase: bool = True
+) -> AcquiredThread:
     """The acquisition over a post already read: same-author posts above it, then the chase.
 
     Split from :func:`acquire_thread` so the paste settles whose post it is before anything
-    more is fetched.
+    more is fetched. Pass ``chase=False`` when only coordinate presence is needed (for
+    example an unlinked bot author), skipping billed source chases.
     """
     truncated = False
     if _is_bare_tag(post):
@@ -143,18 +146,27 @@ def acquire_from_post(post: TweetRecord, *, client: httpx.Client | None = None) 
         except TweetFetchFailed:
             parent, truncated = None, True
         above = [parent] if parent is not None else []
-    records = chase_thread([*above, post], client=client)
+    thread = [*above, post]
+    records = chase_thread(thread, client=client) if chase else thread
     return AcquiredThread(records=records, truncated=truncated)
 
 
 def acquire_thread(
-    tweet_id: str, *, handle: str, client: httpx.Client | None = None
+    tweet_id: str,
+    *,
+    handle: str,
+    client: httpx.Client | None = None,
+    chase: bool = True,
 ) -> AcquiredThread:
     """The post ``tweet_id`` plus the same author's posts above it, chased.
 
     The post itself raises what ``fetch_post`` raises; the rest is fail-soft.
     """
-    return acquire_from_post(record_by_id(tweet_id, handle=handle, client=client), client=client)
+    return acquire_from_post(
+        record_by_id(tweet_id, handle=handle, client=client),
+        client=client,
+        chase=chase,
+    )
 
 
 def read_pasted_post(url: str, *, client: httpx.Client | None = None) -> TweetRecord:

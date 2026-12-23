@@ -137,6 +137,10 @@ class Settings(BaseSettings):
     # Whether the X Account Activity webhook is live in this deployment. While
     # false, a mention the catch-up queues raises no gap warning.
     x_webhook_enabled: bool = False
+    # Whether the X API v2 filtered stream runs in the worker. When true, the
+    # worker streams linked and guarded public mentions in real time and limits
+    # catch-up pulls to linked accounts via recent search instead of /mentions.
+    x_stream_enabled: bool = False
     # Billed-spend ceilings on replies. Anyone can tag the bot and each reply is
     # billed, so the window posts at most this many replies (success + failure),
     # in total and per author; past a ceiling the detection still lands but the
@@ -144,6 +148,9 @@ class Settings(BaseSettings):
     # ledger, not per pass (the worker drains every few seconds).
     bot_max_replies_per_hour: int = 40
     bot_max_replies_per_author_per_hour: int = 10
+    # Separate trailing-hour ceiling for one-time ``no_account`` replies so a
+    # burst of non-linked mentions cannot spend the linked-analyst reply budget.
+    bot_max_no_account_replies_per_hour: int = 10
 
     # Bluesky bot (docs/ingestion.md). Polling mentions and posting replies require
     # both the bot handle and an App Password; leaving both empty disables the bot.

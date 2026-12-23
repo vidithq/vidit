@@ -58,6 +58,7 @@ from app.services.x_api import (
     XApiError,
     fetch_mentions,
     post_reply,
+    search_recent_mentions,
 )
 
 logger = logging.getLogger(__name__)
@@ -190,10 +191,12 @@ class GestureBudget:
     """Windowed spend tracker for billed replies.
 
     Seeded from the ledger's trailing hour (:meth:`from_ledger`), so caps
-    survive restarts and span passes.
+    survive restarts and span passes. ``no_account`` replies track their own
+    ceiling so bursts from unlinked users never spend linked analysts' budget.
     """
 
     replies_posted: int = 0
+    no_account_replies_posted: int = 0
     _replies_by_author: dict[str, int] = dataclasses.field(default_factory=dict)
 
     @classmethod
@@ -201,13 +204,16 @@ class GestureBudget:
         """A budget pre-charged with the trailing window's ledgered replies."""
         cutoff = datetime.now(UTC) - _GESTURE_WINDOW
         budget = cls()
-        for handle, count in (
-            db.query(BotMention.author_x_handle, func.count())
+        for handle, outcome, count in (
+            db.query(BotMention.author_x_handle, BotMention.outcome, func.count())
             .filter(BotMention.reply_post_id.isnot(None), BotMention.processed_at >= cutoff)
-            .group_by(BotMention.author_x_handle)
+            .group_by(BotMention.author_x_handle, BotMention.outcome)
         ):
-            budget.replies_posted += count
-            budget._replies_by_author[handle] = count
+            if outcome == "no_account":
+                budget.no_account_replies_posted += count
+            else:
+                budget.replies_posted += count
+                budget._replies_by_author[handle] = budget._replies_by_author.get(handle, 0) + count
         return budget
 
     def reply_allowed(self, author_handle: str) -> bool:
@@ -217,9 +223,15 @@ class GestureBudget:
             < settings.bot_max_replies_per_author_per_hour
         )
 
+    def no_account_reply_allowed(self) -> bool:
+        return self.no_account_replies_posted < settings.bot_max_no_account_replies_per_hour
+
     def note_reply(self, author_handle: str) -> None:
         self.replies_posted += 1
         self._replies_by_author[author_handle] = self._replies_by_author.get(author_handle, 0) + 1
+
+    def note_no_account_reply(self) -> None:
+        self.no_account_replies_posted += 1
 
 
 @dataclass
@@ -274,12 +286,24 @@ def _settled_before_queue(mention: Mention) -> bool:
     )
 
 
-def _tag_is_inherited(mention: Mention, *, client: httpx.Client | None) -> bool:
+def _parent_in_ledger(db: Session, parent_id: str) -> bool:
+    """Whether ``parent_id`` is already in ``bot_mentions`` (so it carried a bot tag)."""
+    if not parent_id.isascii() or not parent_id.isdigit():
+        return False
+    numeric_id = int(parent_id)
+    if numeric_id > 2**63 - 1:
+        return False
+    return (
+        db.query(BotMention.id).filter(BotMention.mention_post_id == numeric_id).first() is not None
+    )
+
+
+def _tag_is_inherited(db: Session, mention: Mention, *, client: httpx.Client | None) -> bool:
     """Whether X wrote this mention's ``@ViditBot`` rather than its author.
 
     A mention that is not a reply, or whose tag sits past the prefix, is typed
-    (:func:`_tag_in_prefix_only`). Otherwise the parent decides: if it mentions
-    the bot, the tag was inherited.
+    (:func:`_tag_in_prefix_only`). Otherwise the ledger answers first with zero
+    X API reads; if the parent is not ledgered, the parent read decides.
 
     An inherited tag is ledgered ``inherited`` with no acquisition or reply. A
     parent that mentions no bot leaves the tag typed, so a bare ``@ViditBot``
@@ -288,6 +312,8 @@ def _tag_is_inherited(mention: Mention, *, client: httpx.Client | None) -> bool:
     parent_id = mention.in_reply_to_status_id
     if parent_id is None or not _tag_in_prefix_only(mention):
         return False
+    if _parent_in_ledger(db, parent_id):
+        return True
     return _parent_carries_tag(parent_id, mention.author_handle, client=client)
 
 
@@ -594,6 +620,7 @@ def _process_mention(
             mention.tweet_id,
             handle=mention.author_handle,
             client=ingest_client,
+            chase=owner is not None,
         )
     except TweetNotAccessible:
         # Deleted, protected, age-restricted or withheld posts (conflict footage
@@ -717,7 +744,7 @@ def _process_claimed(
     created: int = 0
     reply_id: str | None = None
     verdict: BotMentionOutcome
-    if _tag_is_inherited(mention, client=ingest_client):
+    if _tag_is_inherited(db, mention, client=ingest_client):
         # Unanswered, since a failure reply would refuse a tag nobody made.
         verdict = "inherited"
     else:
@@ -738,14 +765,17 @@ def _process_claimed(
             verdict, created, reply_id = "failed", 0, None
         else:
             text: str | None = None
+            can_reply = False
             if verdict in _ANSWERED_VERDICTS and owner is not None:
                 text = compose_failure_reply(failure_reason, mention_id=mention.tweet_id)
+                can_reply = budget.reply_allowed(mention.author_handle)
             elif verdict == "no_account" and _no_account_reply_due(db, mention.author_handle):
                 text = compose_no_account_reply(mention_id=mention.tweet_id)
+                can_reply = budget.no_account_reply_allowed()
             if (
                 text is not None
                 and mention.in_reply_to_user_id != settings.x_bot_user_id
-                and budget.reply_allowed(mention.author_handle)
+                and can_reply
             ):
                 # The ``in_reply_to_user_id`` guard breaks the loop where a courtesy
                 # answer to the bot's own reply (which auto-mentions it) earns another.
@@ -753,7 +783,10 @@ def _process_claimed(
     _finish(db, row_id, outcome=verdict, created_event_count=created, reply_post_id=reply_id)
     outcome.created_event_count += created
     if reply_id is not None:
-        budget.note_reply(mention.author_handle)
+        if verdict == "no_account":
+            budget.note_no_account_reply()
+        else:
+            budget.note_reply(mention.author_handle)
         outcome.replies_posted += 1
     outcome.outcomes[verdict] += 1
     return verdict
@@ -847,33 +880,62 @@ def enqueue_mentions(db: Session, mentions: list[Mention]) -> list[Mention]:
     return [m for m in mentions if int(m.tweet_id) in inserted]
 
 
-def catch_up(db: Session, *, x_read_client: httpx.Client | None = None) -> BotRunOutcome:
-    """Pull the mentions timeline since the stored cursor and queue the new ones: the net
-    behind the webhook, run by the worker once a day at :data:`CATCH_UP_SLOT`.
+def _fetch_linked_catch_up(
+    db: Session,
+    *,
+    since_id: int | None,
+    x_read_client: httpx.Client | None,
+) -> list[Mention]:
+    """Pull mentions from linked accounts via recent search so viral threads stay unbilled."""
+    from app.services.x_stream import build_linked_rules, linked_x_handles
 
-    The cursor advances to the newest mention returned once the enqueue has committed, so a
-    pull that fails reads the same mentions again. While the webhook is live
-    (``X_WEBHOOK_ENABLED``) a mention this pull queues fresh means the webhook missed it, so
-    a warning is logged (the gap detector).
+    queries = build_linked_rules(settings.x_bot_handle, linked_x_handles(db))
+    if not queries:
+        return []
+    by_id: dict[str, Mention] = {}
+    since_str = str(since_id) if since_id is not None else None
+    for query in queries:
+        for mention in search_recent_mentions(
+            query=query,
+            bearer_token=settings.x_bot_bearer_token,
+            since_id=since_str,
+            client=x_read_client,
+        ):
+            by_id.setdefault(mention.tweet_id, mention)
+    return sorted(by_id.values(), key=lambda m: int(m.tweet_id))
+
+
+def catch_up(db: Session, *, x_read_client: httpx.Client | None = None) -> BotRunOutcome:
+    """Pull missed mentions since the stored cursor and queue the new ones: the net
+    behind the webhook or filtered stream, run by the worker once a day at :data:`CATCH_UP_SLOT`.
+
+    When ``X_STREAM_ENABLED`` is true, pulls only linked accounts through recent search
+    (never ``/users/:id/mentions``) so viral threads muted on the stream are not re-billed.
     """
     if not is_configured():
         raise BotNotConfigured("X_BOT_BEARER_TOKEN and X_BOT_USER_ID must be set to run the bot")
     outcome = BotRunOutcome()
     pulled_at = datetime.now(UTC)
     since_id = _since_id(db)
-    mentions = fetch_mentions(
-        user_id=settings.x_bot_user_id,
-        bearer_token=settings.x_bot_bearer_token,
-        since_id=str(since_id) if since_id is not None else None,
-        client=x_read_client,
-    )
+    if settings.x_stream_enabled:
+        mentions = _fetch_linked_catch_up(db, since_id=since_id, x_read_client=x_read_client)
+    else:
+        mentions = fetch_mentions(
+            user_id=settings.x_bot_user_id,
+            bearer_token=settings.x_bot_bearer_token,
+            since_id=str(since_id) if since_id is not None else None,
+            client=x_read_client,
+        )
     outcome.mentions_seen = len(mentions)
     fresh = enqueue_mentions(db, mentions)
     outcome.queued = len(fresh)
     _advance_cursor(db, max((int(m.tweet_id) for m in mentions), default=since_id), pulled_at)
-    if settings.x_webhook_enabled:
+    if settings.x_webhook_enabled and not settings.x_stream_enabled:
         for mention in fresh:
             logger.warning("webhook gap: mention %s arrived via the catch-up", mention.tweet_id)
+    elif settings.x_stream_enabled:
+        for mention in fresh:
+            logger.warning("stream gap: mention %s arrived via linked catch-up", mention.tweet_id)
     return outcome
 
 
