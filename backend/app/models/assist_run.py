@@ -41,6 +41,8 @@ class AssistRun(Base):
     clip_ranges: Mapped[list[dict[str, Any]] | None] = mapped_column(JSONB)
     target_lat: Mapped[float | None] = mapped_column(Float)
     target_lng: Mapped[float | None] = mapped_column(Float)
+    dedup_key: Mapped[str | None] = mapped_column(String(64))
+    media_key: Mapped[str | None] = mapped_column(String(64))
     result_summary: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     steps: Mapped[list[dict[str, Any]] | None] = mapped_column(JSONB)
     metrics: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
@@ -69,4 +71,19 @@ class AssistRun(Base):
         literal_check("source_kind", AssistSourceKind, "ck_assist_runs_source_kind_valid"),
         Index("ix_assist_runs_user_id_created_at", "user_id", "created_at"),
         Index("ix_assist_runs_status_created_at", "status", "created_at"),
+        Index(
+            "ix_assist_runs_dedup_key",
+            "dedup_key",
+            postgresql_where=text("dedup_key IS NOT NULL"),
+        ),
+        Index(
+            "ix_assist_runs_media_key",
+            "media_key",
+            postgresql_where=text("media_key IS NOT NULL"),
+        ),
+        Index(
+            "ix_assist_runs_source_url",
+            "source_url",
+            postgresql_where=text("source_url IS NOT NULL"),
+        ),
     )

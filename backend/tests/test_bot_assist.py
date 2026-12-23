@@ -34,6 +34,8 @@ _TEST_MENTION_IDS = (
     "1867868222123456789",
     "1867868333123456789",
     "1867868444123456789",
+    "1867868555123456789",
+    "1867868666123456789",
 )
 
 
@@ -1051,3 +1053,194 @@ def test_mixed_photo_and_multi_shot_video_defers_without_staging_uploads(
     assert result.run_id is None
     assert result.shots_source_url == f"https://x.com/osint_feed/status/{parent_id}"
     assert db.query(Upload).filter(Upload.uploader_id == regular_user.id).count() == 0
+
+
+def test_x_bot_deduplicates_iso_mentions_and_keeps_distinct_notes_separate(
+    db, regular_user, second_user, monkeypatch
+):
+    _enable_assist(monkeypatch)
+    regular_user.x_handle = "analyst_one"
+    second_user.x_handle = "analyst_two"
+    db.commit()
+
+    parent_id = "1867867890123456789"
+    m1_id = "1867867999123456789"
+    m2_id = "1867868555123456789"
+    m3_id = "1867868666123456789"
+    m4_id = "1867868333123456789"
+
+    parent_record = TweetRecord(
+        tweet_id=parent_id,
+        handle="osint_feed",
+        text="Smoke rising from rail yard east of Pokrovsk.",
+        created_at="2024-12-14T09:42:11Z",
+        media=[
+            ParsedMedia(
+                kind="image",
+                remote_url="https://pbs.twimg.com/media/sample.jpg",
+                origin="op",
+            )
+        ],
+    )
+    records = {
+        parent_id: parent_record,
+        m1_id: TweetRecord(
+            tweet_id=m1_id,
+            handle="analyst_one",
+            text="@osint_feed @ViditBot",
+            created_at="2024-12-14T09:50:00Z",
+            in_reply_to_status_id=parent_id,
+        ),
+        m2_id: TweetRecord(
+            tweet_id=m2_id,
+            handle="analyst_two",
+            text="@osint_feed @ViditBot geolocate",
+            created_at="2024-12-14T09:51:00Z",
+            in_reply_to_status_id=parent_id,
+        ),
+        m3_id: TweetRecord(
+            tweet_id=m3_id,
+            handle="analyst_two",
+            text="@osint_feed @ViditBot geolocate near the northern bridge",
+            created_at="2024-12-14T09:52:00Z",
+            in_reply_to_status_id=parent_id,
+        ),
+        m4_id: TweetRecord(
+            tweet_id=m4_id,
+            handle="analyst_two",
+            text="@osint_feed @ViditBot",
+            created_at="2024-12-14T09:55:00Z",
+            in_reply_to_status_id=parent_id,
+        ),
+    }
+
+    submitted: list[dict[str, Any]] = []
+    replies: list[tuple[str, str]] = []
+    monkeypatch.setattr(bot_assist, "record_by_id", lambda tid, **_kw: records[tid])
+    monkeypatch.setattr(bot, "record_by_id", lambda tid, **_kw: records[tid])
+    monkeypatch.setattr(
+        bot_assist, "fetch_cdn_media", lambda _m, client=None: (TINY_JPEG, "image/jpeg")
+    )
+    monkeypatch.setattr(
+        assist_client,
+        "submit_job",
+        lambda req, _zip, **_kw: (
+            submitted.append(req)
+            or assist_client.ProviderSubmitResponse(
+                job_id=f"prov-bot-dedup-{len(submitted)}",
+                mode=req["mode"],
+                status="queued",
+                created_at=datetime.now(UTC),
+            )
+        ),
+    )
+    monkeypatch.setattr(
+        bot,
+        "post_reply",
+        lambda *, text, in_reply_to_tweet_id, **_kw: (
+            replies.append((in_reply_to_tweet_id, text)) or f"18678680000000000{len(replies):02d}"
+        ),
+    )
+
+    bot.enqueue_mentions(
+        db,
+        [
+            Mention(
+                tweet_id=m1_id,
+                author_id="41",
+                author_handle="analyst_one",
+                text=records[m1_id].text,
+                in_reply_to_status_id=parent_id,
+                in_reply_to_user_id="777",
+            ),
+            Mention(
+                tweet_id=m2_id,
+                author_id="42",
+                author_handle="analyst_two",
+                text=records[m2_id].text,
+                in_reply_to_status_id=parent_id,
+                in_reply_to_user_id="777",
+            ),
+            Mention(
+                tweet_id=m3_id,
+                author_id="42",
+                author_handle="analyst_two",
+                text=records[m3_id].text,
+                in_reply_to_status_id=parent_id,
+                in_reply_to_user_id="777",
+            ),
+        ],
+    )
+    outcome = bot.drain_mentions(db)
+    assert outcome.mentions_processed == 3
+    assert outcome.outcomes["created"] == 2
+    assert outcome.outcomes["skipped"] == 1
+    assert len(submitted) == 2
+
+    run1 = db.query(AssistRun).filter(AssistRun.user_id == regular_user.id).one()
+    run2 = db.query(AssistRun).filter(AssistRun.user_id == second_user.id).one()
+    assert replies[0] == (
+        m1_id,
+        f"✅ Public geolocation run started\n{settings.frontend_url.rstrip('/')}/assist/{run1.id}",
+    )
+    assert replies[1] == (
+        m2_id,
+        f"⚠ Geolocation run already in progress by {regular_user.username}\n"
+        f"{settings.frontend_url.rstrip('/')}/assist/{run1.id} (m{m2_id[-5:]})",
+    )
+    assert replies[2] == (
+        m3_id,
+        f"✅ Public geolocation run started\n"
+        f"⚠ {regular_user.username} already has a run in progress on this source "
+        f"(different context): {settings.frontend_url.rstrip('/')}/assist/{run1.id}\n"
+        f"Your run: {settings.frontend_url.rstrip('/')}/assist/{run2.id}",
+    )
+
+    # Mark run1 succeeded with place and verify the reused reply uses the completed copy.
+    run1.status = "succeeded"
+    run1.outcome = "place"
+    db.commit()
+
+    # Same author tagging again gets the own-run copy; another analyst gets the by-<author> copy.
+    own_m_id = "1867868111123456789"
+    records[own_m_id] = TweetRecord(
+        tweet_id=own_m_id,
+        handle="analyst_one",
+        text="@osint_feed @ViditBot",
+        created_at="2024-12-14T09:54:00Z",
+        in_reply_to_status_id=parent_id,
+    )
+    bot.enqueue_mentions(
+        db,
+        [
+            Mention(
+                tweet_id=own_m_id,
+                author_id="41",
+                author_handle="analyst_one",
+                text=records[own_m_id].text,
+                in_reply_to_status_id=parent_id,
+                in_reply_to_user_id="777",
+            ),
+            Mention(
+                tweet_id=m4_id,
+                author_id="42",
+                author_handle="analyst_two",
+                text=records[m4_id].text,
+                in_reply_to_status_id=parent_id,
+                in_reply_to_user_id="777",
+            ),
+        ],
+    )
+    outcome2 = bot.drain_mentions(db)
+    assert outcome2.outcomes["skipped"] == 2
+    assert len(submitted) == 2
+    assert replies[3] == (
+        own_m_id,
+        f"⚠ You already geolocated this source\n"
+        f"{settings.frontend_url.rstrip('/')}/assist/{run1.id} (m{own_m_id[-5:]})",
+    )
+    assert replies[4] == (
+        m4_id,
+        f"⚠ Already geolocated by {regular_user.username}\n"
+        f"{settings.frontend_url.rstrip('/')}/assist/{run1.id} (m{m4_id[-5:]})",
+    )

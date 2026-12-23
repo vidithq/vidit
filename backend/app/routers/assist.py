@@ -47,16 +47,30 @@ def detect_assist_shots(
     return assist_service.detect_shots(db, user=current_user, payload=body)
 
 
-@router.post("/runs", response_model=AssistRunRead, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/runs",
+    response_model=AssistRunRead,
+    status_code=status.HTTP_201_CREATED,
+    responses={
+        status.HTTP_200_OK: {
+            "model": AssistRunRead,
+            "description": "Existing active or verified assist run reused.",
+        }
+    },
+)
 @limiter.limit("10/minute")
 def create_assist_run(
     request: Request,
+    response: Response,
     body: AssistRunCreate,
     db: DB,
     current_user: CurrentUser,
 ) -> AssistRunRead:
     """Submit a geolocation assist run on files imported from X, Telegram, TikTok or Facebook post links."""
-    return assist_service.create_run(db, user=current_user, payload=body)
+    creation = assist_service.create_run_or_reuse(db, user=current_user, payload=body)
+    if creation.reused:
+        response.status_code = status.HTTP_200_OK
+    return creation.run
 
 
 @router.get("/runs", response_model=list[AssistRunListItem])

@@ -544,6 +544,8 @@ erDiagram
         UUID published_event_id FK "nullable, SET NULL"
         JSONB search_area "nullable"
         JSONB clip_ranges "nullable, start_s and end_s per clip"
+        VARCHAR dedup_key "nullable, SHA-256 of canonical inputs"
+        VARCHAR media_key "nullable, SHA-256 of sorted media digests"
         JSONB result_summary "nullable"
         JSONB steps "nullable"
         JSONB metrics "nullable"
@@ -715,6 +717,8 @@ The run stores search notes, an optional next check and candidates in `assist_ru
 When visual proof fails, a provider can return `none` with an unverified candidate, proposed landmarks and a `proof_retry_until` deadline. Until then, only the author can start a new run that reuses the original archive and provider analysis. This run counts toward the same mode and instance quotas. The candidate and notes stay available after the deadline.
 
 An admin can reset an analyst's daily `geolocate` and `prove` quotas for the current UTC day via `POST /admin/users/{id}/assist-quota/reset`. Resetting stamps `users.assist_quota_reset_at` so runs created before that timestamp no longer count toward the analyst's personal daily allowance, while preserving all `assist_runs` rows, telemetry, and instance-wide daily or monthly caps.
+
+`assist_runs.dedup_key` stores the SHA-256 hash of canonical submission inputs (mode, sorted media SHA-256 digests, normalized context with any leading bot source prefix stripped, search area, target, and clip ranges), and `assist_runs.media_key` stores the digest of the sorted media files alone. Under a PostgreSQL transaction advisory lock on `dedup_key`, `services/assist.py::create_run_or_reuse` reuses an existing unhidden run of a live account when it is active (within the stale timeout) or verified (`succeeded` with outcome `place`), returning HTTP `200` on `POST /assist/runs` without charging quota or submitting a duplicate job. When a new run starts with different parameters on the same media or post URL while an active or verified run exists, the creation response attaches `related_run` so the caller can warn the analyst and link the existing run.
 
 ### OSA 0.5.0 lossless extensions
 

@@ -87,6 +87,15 @@ describe("assist paths and routes", () => {
     expect(assistRunHref("550e8400-e29b-41d4-a716-446655440000")).toBe(
       "/assist/550e8400-e29b-41d4-a716-446655440000",
     );
+    expect(assistRunHref("550e8400-e29b-41d4-a716-446655440000", { reused: true })).toBe(
+      "/assist/550e8400-e29b-41d4-a716-446655440000?reused=1",
+    );
+    expect(
+      assistRunHref("550e8400-e29b-41d4-a716-446655440000", {
+        relatedRunId: "run-0",
+        relatedDiffs: ["clips", "context"],
+      }),
+    ).toBe("/assist/550e8400-e29b-41d4-a716-446655440000?related=run-0&diff=clips%2Ccontext");
   });
 });
 
@@ -186,8 +195,10 @@ describe("assist display and parsing helpers", () => {
 });
 
 describe("assist API calls and Submit handoff", () => {
-  it("posts a run as JSON", async () => {
-    apiMocks.apiFetch.mockResolvedValue({ id: "r1" });
+  it("posts a run as JSON and reports whether an existing run was reused", async () => {
+    apiMocks.apiSend.mockResolvedValueOnce(
+      new Response(JSON.stringify({ id: "r1" }), { status: 201 }),
+    );
     const linkPayload: AssistRunCreate = {
       mode: "geolocate",
       upload_id: "u1",
@@ -199,11 +210,18 @@ describe("assist API calls and Submit handoff", () => {
       clip_ranges: null,
     };
 
-    await createAssistRun(linkPayload);
-    expect(apiMocks.apiFetch).toHaveBeenCalledWith("/assist/runs", {
+    const created = await createAssistRun(linkPayload);
+    expect(created).toEqual({ run: { id: "r1" }, reused: false });
+    expect(apiMocks.apiSend).toHaveBeenCalledWith("/assist/runs", {
       method: "POST",
       body: JSON.stringify(linkPayload),
     });
+
+    apiMocks.apiSend.mockResolvedValueOnce(
+      new Response(JSON.stringify({ id: "r1" }), { status: 200 }),
+    );
+    const reused = await createAssistRun(linkPayload);
+    expect(reused).toEqual({ run: { id: "r1" }, reused: true });
   });
 
   it("downloads, parses, stages, and stores Submit handoff for a run", async () => {

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import calendar
+import hashlib
 import io
 import json
 import logging
@@ -12,7 +13,7 @@ import tempfile
 import uuid
 import zipfile
 from collections import defaultdict
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -20,7 +21,7 @@ from typing import Any
 
 import osa
 from botocore.exceptions import ClientError
-from sqlalchemy import func
+from sqlalchemy import case, func, or_, text
 from sqlalchemy.orm import Session, joinedload
 
 from app.config import settings
@@ -68,6 +69,7 @@ from app.schemas.assist import (
     AssistPointRead,
     AssistPolygonArea,
     AssistQuotaRead,
+    AssistRelatedRunRead,
     AssistResultSummary,
     AssistRunCreate,
     AssistRunListItem,
@@ -77,6 +79,7 @@ from app.schemas.assist import (
     AssistShotsRead,
     AssistShotsRequest,
     AssistStepRead,
+    AssistTarget,
 )
 from app.schemas.osa import OSA_MIME_PATTERN, OSA_SHA256_PATTERN
 from app.services import assist_client
@@ -172,7 +175,7 @@ class _PreparedMedia:
 
 @dataclass(frozen=True)
 class _PreparedAssistInput:
-    osa_zip_bytes: bytes
+    build_osa_zip: Callable[[], bytes]
     source_kind: AssistSourceKind
     source_url: str | None
     source_posted_at: datetime | None
@@ -181,6 +184,16 @@ class _PreparedAssistInput:
     thumbnail_bytes: bytes | None
     is_video: bool = False
     source_media: tuple[_PreparedMedia, ...] = ()
+    media_sha256s: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class AssistRunCreation:
+    run: AssistRunRead
+    reused: bool = False
+    reused_own_run: bool = False
+    related_run: AssistRelatedRunRead | None = None
+    related_own_run: bool = False
 
 
 def _utc_month_start(now: datetime) -> datetime:
@@ -290,13 +303,223 @@ def _enforce_quotas(db: Session, *, user: User, mode: AssistMode, now: datetime)
             )
 
 
-def check_can_start_run(db: Session, *, user: User, mode: AssistMode) -> None:
-    """Validate configuration, access, active-run guard, and daily/monthly caps before staging media."""
+def check_access(user: User) -> None:
+    """Validate assist configuration and account access."""
     if not is_configured():
         raise AssistNotConfiguredError("Geolocation assist is not configured on this instance.")
     if not user_can_use_assist(user):
         raise AssistAccessDeniedError("Geolocation assist is restricted on this instance.")
-    _enforce_quotas(db, user=user, mode=mode, now=datetime.now(UTC))
+
+
+_SOURCE_POST_PREFIX_RE = re.compile(r"^source post(?:\s+\(@[a-z0-9_]+\))?:\s*")
+
+
+def _normalize_context_for_dedup(cleaned_context: str | None) -> str | None:
+    if cleaned_context is None:
+        return None
+    normalized = " ".join(cleaned_context.split()).strip().lower()
+    normalized = _SOURCE_POST_PREFIX_RE.sub("", normalized).strip()
+    return normalized or None
+
+
+def _normalize_search_area_for_dedup(
+    area: AssistSearchArea | Mapping[str, Any] | None,
+) -> dict[str, Any] | None:
+    if area is None:
+        return None
+    if isinstance(area, Mapping):
+        kind = area.get("kind")
+        if kind == "circle":
+            lat = _finite_float(area.get("lat"))
+            lng = _finite_float(area.get("lng"))
+            radius_m = _finite_float(area.get("radius_m"))
+            if lat is None or lng is None or radius_m is None:
+                return None
+            return {
+                "kind": "circle",
+                "lat": round(lat, 5),
+                "lng": round(lng, 5),
+                "radius_m": round(radius_m, 1),
+            }
+        if kind == "polygon" and isinstance(area.get("coordinates"), list):
+            return {
+                "kind": "polygon",
+                "coordinates": [
+                    [[round(float(pos[0]), 5), round(float(pos[1]), 5)] for pos in ring]
+                    for ring in area["coordinates"]
+                    if isinstance(ring, list)
+                ],
+            }
+        return None
+    if area.kind == "circle":
+        return {
+            "kind": "circle",
+            "lat": round(area.lat, 5),
+            "lng": round(area.lng, 5),
+            "radius_m": round(area.radius_m, 1),
+        }
+    return {
+        "kind": "polygon",
+        "coordinates": [
+            [[round(pos[0], 5), round(pos[1], 5)] for pos in ring] for ring in area.coordinates
+        ],
+    }
+
+
+def _normalize_target_for_dedup(target: AssistTarget | None) -> dict[str, float] | None:
+    if target is None:
+        return None
+    return {"lat": round(target.lat, 5), "lng": round(target.lng, 5)}
+
+
+def _normalize_clip_ranges_for_dedup(
+    ranges: Sequence[AssistClipRange | Mapping[str, Any]] | None,
+) -> list[list[float]] | None:
+    if not ranges:
+        return None
+    normalized: list[list[float]] = []
+    for item in ranges:
+        if isinstance(item, Mapping):
+            start_s = _finite_float(item.get("start_s"))
+            end_s = _finite_float(item.get("end_s"))
+            if start_s is not None and end_s is not None:
+                normalized.append([round(start_s, 1), round(end_s, 1)])
+        else:
+            normalized.append([round(item.start_s, 1), round(item.end_s, 1)])
+    return normalized or None
+
+
+def _describe_run_differences(
+    *,
+    mode: AssistMode,
+    media_key: str | None,
+    cleaned_context: str | None,
+    search_area: AssistSearchArea | None,
+    target: AssistTarget | None,
+    clip_ranges: list[AssistClipRange] | None,
+    related: AssistRun,
+) -> list[str]:
+    diffs: list[str] = []
+    if mode != related.mode:
+        diffs.append("mode")
+    if media_key != related.media_key:
+        diffs.append("media")
+    if _normalize_clip_ranges_for_dedup(clip_ranges) != _normalize_clip_ranges_for_dedup(
+        related.clip_ranges
+    ):
+        diffs.append("clips")
+    if mode == related.mode:
+        if _normalize_search_area_for_dedup(search_area) != _normalize_search_area_for_dedup(
+            related.search_area
+        ):
+            diffs.append("search area")
+        related_target = (
+            {"lat": round(related.target_lat, 5), "lng": round(related.target_lng, 5)}
+            if related.target_lat is not None and related.target_lng is not None
+            else None
+        )
+        if _normalize_target_for_dedup(target) != related_target:
+            diffs.append("target")
+    if _normalize_context_for_dedup(cleaned_context) != _normalize_context_for_dedup(
+        related.context
+    ):
+        diffs.append("context")
+    return diffs
+
+
+def _compute_media_key(media_sha256s: tuple[str, ...]) -> str | None:
+    unique = sorted(set(media_sha256s))
+    if not unique:
+        return None
+    if len(unique) == 1:
+        return unique[0]
+    return hashlib.sha256(",".join(unique).encode("utf-8")).hexdigest()
+
+
+def _compute_dedup_key(
+    *,
+    mode: AssistMode,
+    media_sha256s: tuple[str, ...],
+    cleaned_context: str | None,
+    search_area: AssistSearchArea | None,
+    target: AssistTarget | None,
+    clip_ranges: list[AssistClipRange] | None,
+) -> str | None:
+    if not media_sha256s:
+        return None
+    canonical = {
+        "mode": mode,
+        "media": sorted(set(media_sha256s)),
+        "context": _normalize_context_for_dedup(cleaned_context),
+        "search_area": _normalize_search_area_for_dedup(search_area),
+        "target": _normalize_target_for_dedup(target),
+        "clip_ranges": _normalize_clip_ranges_for_dedup(clip_ranges),
+    }
+    encoded = json.dumps(canonical, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
+
+
+def _lock_dedup_key(db: Session, dedup_key: str) -> None:
+    bind = db.get_bind()
+    if bind is not None and bind.dialect.name == "postgresql":
+        lock_id = int.from_bytes(bytes.fromhex(dedup_key[:16]), "big", signed=True)
+        db.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": lock_id})
+
+
+def _reusable_run_criteria(now: datetime) -> tuple[Any, ...]:
+    active_cutoff = now - _STALE_RUN_TIMEOUT
+    return (
+        AssistRun.hidden_at.is_(None),
+        AssistRun.user.has(User.deleted_at.is_(None)),
+        or_(
+            (AssistRun.status == "succeeded") & (AssistRun.outcome == "place"),
+            AssistRun.status.in_(_ACTIVE_STATUSES)
+            & (func.coalesce(AssistRun.started_at, AssistRun.created_at) > active_cutoff),
+        ),
+    )
+
+
+def _find_reusable_run(db: Session, *, dedup_key: str, now: datetime) -> AssistRun | None:
+    """Return an active or verified-place public run matching ``dedup_key``, if any."""
+    return (
+        db.query(AssistRun)
+        .options(joinedload(AssistRun.user))
+        .filter(AssistRun.dedup_key == dedup_key, *_reusable_run_criteria(now))
+        .order_by(
+            case((AssistRun.status == "succeeded", 0), else_=1),
+            AssistRun.created_at.desc(),
+            AssistRun.id.desc(),
+        )
+        .first()
+    )
+
+
+def _find_related_source_run(
+    db: Session,
+    *,
+    media_key: str | None,
+    source_url: str | None,
+    now: datetime,
+) -> AssistRun | None:
+    """Return an active or verified-place public run on the same media or post URL, if any."""
+    source_filters = []
+    if media_key is not None:
+        source_filters.append(AssistRun.media_key == media_key)
+    if source_url is not None:
+        source_filters.append(AssistRun.source_url == source_url)
+    if not source_filters:
+        return None
+    return (
+        db.query(AssistRun)
+        .options(joinedload(AssistRun.user))
+        .filter(or_(*source_filters), *_reusable_run_criteria(now))
+        .order_by(
+            case((AssistRun.status == "succeeded", 0), else_=1),
+            AssistRun.created_at.desc(),
+            AssistRun.id.desc(),
+        )
+        .first()
+    )
 
 
 _CONTROL_AND_BIDI_RE = re.compile(
@@ -496,6 +719,7 @@ def _prepare_retry_input(
             thumb_bytes = None
 
     is_video = False
+    media_sha256s: tuple[str, ...] = ()
     source_media = tuple(
         _PreparedMedia(
             kind=entry["kind"],
@@ -509,13 +733,14 @@ def _prepare_retry_input(
     try:
         parsed_prev = osa_service.read_osa_zip_bytes(osa_zip_bytes)
         is_video = _osa_document_has_video(parsed_prev.document, parsed_prev.files)
+        media_sha256s = _extract_osa_media_sha256s(parsed_prev.document)
         if not source_media:
             source_media = _extract_osa_source_media(parsed_prev.document, parsed_prev.files)
     except (InvalidOsaDocumentError, InvalidOsaArchiveError, OsaArchiveTooLargeError):
         is_video = False
 
     return _PreparedAssistInput(
-        osa_zip_bytes=osa_zip_bytes,
+        build_osa_zip=lambda: osa_zip_bytes,
         source_kind=prev.source_kind,
         source_url=prev.source_url,
         source_posted_at=prev.source_posted_at,
@@ -524,6 +749,7 @@ def _prepare_retry_input(
         thumbnail_bytes=thumb_bytes,
         is_video=is_video,
         source_media=source_media,
+        media_sha256s=media_sha256s,
     )
 
 
@@ -630,7 +856,7 @@ def _prepare_link_input(
         raise AssistInvalidInputError(str(exc)) from exc
 
     return _PreparedAssistInput(
-        osa_zip_bytes=_build_zip_bytes(document, media_streams),
+        build_osa_zip=lambda: _build_zip_bytes(document, media_streams),
         source_kind="link",
         source_url=run_url,
         source_posted_at=first.source_posted_at,
@@ -639,7 +865,22 @@ def _prepare_link_input(
         thumbnail_bytes=thumb_bytes,
         is_video=any(upload.kind == "video" for upload in uploads.values()),
         source_media=tuple(source_media),
+        media_sha256s=tuple(sorted(media_streams.keys())),
     )
+
+
+def _extract_osa_media_sha256s(document: Mapping[str, Any]) -> tuple[str, ...]:
+    digests: set[str] = set()
+    for src in document.get("sources") or ():
+        if not isinstance(src, Mapping):
+            continue
+        media = src.get("media")
+        if not isinstance(media, Mapping):
+            continue
+        sha = media.get("sha256")
+        if isinstance(sha, str) and OSA_SHA256_PATTERN.fullmatch(sha.strip().lower()):
+            digests.add(sha.strip().lower())
+    return tuple(sorted(digests))
 
 
 def _check_media_limits(kinds: list[str]) -> None:
@@ -1006,17 +1247,14 @@ def retry_proof(db: Session, *, user: User, run_id: uuid.UUID) -> AssistRunRead:
     return create_run(db, user=user, payload=payload, proof_retry_of=prev.provider_job_id)
 
 
-def create_run(
+def create_run_or_reuse(
     db: Session,
     *,
     user: User,
     payload: AssistRunCreate,
     proof_retry_of: str | None = None,
-) -> AssistRunRead:
-    if not is_configured():
-        raise AssistNotConfiguredError("Geolocation assist is not configured on this instance.")
-    if not user_can_use_assist(user):
-        raise AssistAccessDeniedError("Geolocation assist is restricted on this instance.")
+) -> AssistRunCreation:
+    check_access(user)
     _validate_mode_inputs(payload)
 
     now = datetime.now(UTC)
@@ -1038,11 +1276,57 @@ def create_run(
         raise AssistInvalidInputError("clip_ranges is only supported for video media.")
 
     cleaned_context = _clean_context_text(payload.context)
+    media_key = _compute_media_key(prepared.media_sha256s)
+    dedup_key = _compute_dedup_key(
+        mode=payload.mode,
+        media_sha256s=prepared.media_sha256s,
+        cleaned_context=cleaned_context,
+        search_area=payload.search_area,
+        target=payload.target,
+        clip_ranges=payload.clip_ranges,
+    )
 
-    # Lock the user row to prevent concurrent submits from bypassing the active-run or daily caps.
+    # Lock order: dedup advisory lock first, user row lock second.
+    if dedup_key is not None:
+        _lock_dedup_key(db, dedup_key)
+        existing = _find_reusable_run(db, dedup_key=dedup_key, now=now)
+        if existing is not None:
+            return AssistRunCreation(
+                run=_to_run_read(db, existing, viewer=user),
+                reused=True,
+                reused_own_run=existing.user_id == user.id,
+            )
+
+    related_row = _find_related_source_run(
+        db, media_key=media_key, source_url=prepared.source_url, now=now
+    )
+    related_read = (
+        AssistRelatedRunRead(
+            id=related_row.id,
+            mode=related_row.mode,
+            status=related_row.status,
+            outcome=run_outcome(related_row),
+            author_username=related_row.user.username,
+            differences=_describe_run_differences(
+                mode=payload.mode,
+                media_key=media_key,
+                cleaned_context=cleaned_context,
+                search_area=payload.search_area,
+                target=payload.target,
+                clip_ranges=payload.clip_ranges,
+                related=related_row,
+            ),
+        )
+        if related_row is not None
+        else None
+    )
+    related_own_run = related_row is not None and related_row.user_id == user.id
+
+    # Lock the user row to prevent concurrent submits from bypassing daily caps.
     lock_row(db, User, User.id == user.id).first()
     _enforce_quotas(db, user=user, mode=payload.mode, now=now)
 
+    osa_zip_bytes = prepared.build_osa_zip()
     clip_ranges = (
         [r.model_dump(mode="json") for r in payload.clip_ranges]
         if payload.clip_ranges is not None
@@ -1055,7 +1339,7 @@ def create_run(
     storage = get_storage()
     # Route transitory input packages to S3_STAGING_BUCKET (7-day expiry, outside Object Lock).
     input_osa_key = f"{STAGING_KEY_PREFIX}assist/{run_id}/input.osa.zip"
-    store(storage, prepared.osa_zip_bytes, input_osa_key, "application/zip")
+    store(storage, osa_zip_bytes, input_osa_key, "application/zip")
     uploaded_keys.append(input_osa_key)
     if prepared.thumbnail_bytes is not None:
         thumbnail_key = f"assist/{run_id}/thumb.jpg"
@@ -1110,6 +1394,8 @@ def create_run(
         clip_ranges=clip_ranges,
         target_lat=payload.target.lat if payload.target is not None else None,
         target_lng=payload.target.lng if payload.target is not None else None,
+        dedup_key=dedup_key,
+        media_key=media_key,
         thumbnail_key=thumbnail_key,
         source_media=source_media or None,
     )
@@ -1135,7 +1421,7 @@ def create_run(
         provider_request["clip_ranges"] = clip_ranges
 
     try:
-        receipt = assist_client.submit_job(provider_request, prepared.osa_zip_bytes)
+        receipt = assist_client.submit_job(provider_request, osa_zip_bytes)
     except assist_client.AssistProviderBadRequestError as exc:
         db.delete(run)
         db.commit()
@@ -1154,7 +1440,25 @@ def create_run(
     db.commit()
     db.refresh(run)
     run.user = user
-    return _to_run_read(db, run, viewer=user)
+    run_read = _to_run_read(db, run, viewer=user)
+    if related_read is not None:
+        run_read = run_read.model_copy(update={"related_run": related_read})
+    return AssistRunCreation(
+        run=run_read,
+        reused=False,
+        related_run=related_read,
+        related_own_run=related_own_run,
+    )
+
+
+def create_run(
+    db: Session,
+    *,
+    user: User,
+    payload: AssistRunCreate,
+    proof_retry_of: str | None = None,
+) -> AssistRunRead:
+    return create_run_or_reuse(db, user=user, payload=payload, proof_retry_of=proof_retry_of).run
 
 
 def detect_shots(

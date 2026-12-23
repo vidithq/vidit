@@ -7,18 +7,22 @@ import logging
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import Literal
 
 import httpx
 from sqlalchemy.orm import Session
 
 from app.errors import AssistProviderError, CodedError
+from app.models.assist_run import AssistStatus
+from app.models.upload import Upload
 from app.models.user import User
 from app.schemas.assist import (
     ASSIST_CONTEXT_MAX_LENGTH,
     ASSIST_MAX_CLIP_RANGES,
     ASSIST_MAX_MEDIA,
     AssistClipRange,
+    AssistRelatedRunRead,
     AssistRunCreate,
     AssistTarget,
 )
@@ -82,6 +86,12 @@ class AssistMentionResult:
     """What an assist command led to. All empty: the author has no linked account."""
 
     run_id: str | None = None
+    reused: bool = False
+    reused_status: AssistStatus | None = None
+    reused_author: str | None = None
+    reused_own_run: bool = False
+    related_run: AssistRelatedRunRead | None = None
+    related_own_run: bool = False
     refusal: str | None = None
     shots_source_url: str | None = None
     """The footage post, when its video holds several shots and no run started."""
@@ -442,9 +452,9 @@ def handle_assist_mention(
     if command.clip_error is not None:
         return AssistMentionResult(refusal=command.clip_error)
 
-    # Check access, active run, daily quota, and monthly budget before fetching external media.
+    # Check configuration and access before fetching external media; quotas run after dedup.
     try:
-        assist_service.check_can_start_run(db, user=owner, mode=command.mode)
+        assist_service.check_access(owner)
     except CodedError as exc:
         return AssistMentionResult(refusal=str(exc))
 
@@ -484,7 +494,7 @@ def handle_assist_mention(
 
     source_url = post.source_url
     source_posted_at = x_status_posted_at(source_url)
-    staged_upload_ids = []
+    staged_uploads: list[Upload] = []
     for _item, raw_bytes, content_type in fetched_items:
         try:
             upload = uploads_service.stage_source_bytes(
@@ -496,9 +506,15 @@ def handle_assist_mention(
                 source_posted_at=source_posted_at,
             )
         except CodedError as exc:
+            if staged_uploads:
+                expired_at = datetime.now(UTC)
+                for staged in staged_uploads:
+                    staged.expires_at = expired_at
+                db.commit()
             return AssistMentionResult(refusal=str(exc))
-        staged_upload_ids.append(upload.id)
+        staged_uploads.append(upload)
 
+    staged_upload_ids = [staged.id for staged in staged_uploads]
     payload = AssistRunCreate(
         mode=command.mode,
         upload_id=staged_upload_ids[0],
@@ -509,7 +525,25 @@ def handle_assist_mention(
         clip_ranges=list(command.clip_ranges) or None,
     )
     try:
-        run = assist_service.create_run(db, user=owner, payload=payload)
+        creation = assist_service.create_run_or_reuse(db, user=owner, payload=payload)
     except CodedError as exc:
+        expired_at = datetime.now(UTC)
+        for staged in staged_uploads:
+            staged.expires_at = expired_at
+        db.commit()
         return AssistMentionResult(refusal=str(exc))
-    return AssistMentionResult(run_id=str(run.id), clip_ranges=command.clip_ranges)
+    if creation.reused:
+        expired_at = datetime.now(UTC)
+        for staged in staged_uploads:
+            staged.expires_at = expired_at
+        db.commit()
+    return AssistMentionResult(
+        run_id=str(creation.run.id),
+        reused=creation.reused,
+        reused_status=creation.run.status if creation.reused else None,
+        reused_author=creation.run.author.username if creation.reused else None,
+        reused_own_run=creation.reused_own_run,
+        related_run=creation.related_run,
+        related_own_run=creation.related_own_run,
+        clip_ranges=command.clip_ranges,
+    )

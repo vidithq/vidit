@@ -302,10 +302,16 @@ function AssistWorkspace() {
     {
       onError: assistErrorMessage,
       fallback: "Could not start the geolocation assist run.",
-      onSuccess: (created) => {
+      onSuccess: ({ run, reused }) => {
         setConfirmOpen(false);
         refreshConfig();
-        router.push(assistRunHref(created.id));
+        router.push(
+          assistRunHref(run.id, {
+            reused,
+            relatedRunId: reused ? null : (run.related_run?.id ?? null),
+            relatedDiffs: reused ? undefined : run.related_run?.differences,
+          }),
+        );
       },
     },
   );

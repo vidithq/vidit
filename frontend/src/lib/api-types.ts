@@ -4035,6 +4035,30 @@ export interface components {
              */
             resets_at: string;
         };
+        /** AssistRelatedRunRead */
+        AssistRelatedRunRead: {
+            /** Author Username */
+            author_username: string;
+            /** Differences */
+            differences?: string[];
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "geolocate" | "prove";
+            /** Outcome */
+            outcome?: ("place" | "area" | "none") | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "queued" | "running" | "succeeded" | "failed" | "cancelled";
+        };
         /** AssistResultSummary */
         AssistResultSummary: {
             area?: components["schemas"]["AssistAreaRead"] | null;
@@ -4233,6 +4257,7 @@ export interface components {
             proof_image_url?: string | null;
             /** Published Event Id */
             published_event_id?: string | null;
+            related_run?: components["schemas"]["AssistRelatedRunRead"] | null;
             result_summary?: components["schemas"]["AssistResultSummary"] | null;
             /** Search Area */
             search_area?: (components["schemas"]["AssistCircleArea"] | components["schemas"]["AssistPolygonArea"]) | null;
@@ -8713,6 +8738,15 @@ export interface operations {
             };
         };
         responses: {
+            /** @description Existing active or verified assist run reused. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssistRunRead"];
+                };
+            };
             /** @description Successful Response */
             201: {
                 headers: {
