@@ -172,7 +172,7 @@ def _fake_event(
         owner=owner,
         geolocators=geolocators or [],
         event_sources=[
-            SimpleNamespace(source=src, role=role, position=idx)
+            SimpleNamespace(source=src, role=role, clips=None, position=idx)
             for idx, (src, role) in enumerate(sources)
         ],
         created_at=_NOW,

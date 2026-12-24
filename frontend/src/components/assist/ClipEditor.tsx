@@ -7,8 +7,8 @@ import { FieldLabel } from "@/components/ui/FieldLabel";
 import { Input } from "@/components/ui/Input";
 import { RemoveButton } from "@/components/ui/RemoveButton";
 import { VideoPlayer } from "@/components/ui/VideoPlayer";
-import { ASSIST_MAX_CLIP_RANGES } from "@/lib/api-constants";
-import { formatTimecode } from "@/lib/assist";
+import { MAX_CLIPS_PER_SOURCE } from "@/lib/api-constants";
+import { formatTimecode } from "@/lib/clips";
 import { cn } from "@/lib/cn";
 
 export type Range = [number, number];
@@ -442,7 +442,7 @@ export function ClipEditor({
           action="add"
           variant="ghost"
           className="px-1"
-          disabled={!valid || clips.length >= ASSIST_MAX_CLIP_RANGES || (!gap && end - start < 0.15)}
+          disabled={!valid || clips.length >= MAX_CLIPS_PER_SOURCE || (!gap && end - start < 0.15)}
           onClick={addClip}
         >
           {gap ? "Add clip" : "Split clip"}

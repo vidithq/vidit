@@ -242,7 +242,8 @@ def build_event_read(geo: Event, *, viewer: User | None) -> EventRead:
     return EventRead(
         **_card_fields(geo),
         sources=[
-            build_source_read(es.source, role=es.role) for es in shown_event_sources(geo, viewer)
+            build_source_read(es.source, role=es.role, clips=es.clips)
+            for es in shown_event_sources(geo, viewer)
         ],
         proof=geo.proof,
         occurred_time=geo.occurred_time,

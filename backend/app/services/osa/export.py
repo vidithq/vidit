@@ -603,6 +603,10 @@ def _serialize_event(
         ref: dict[str, Any] = {"id": src_export_id}
         if es.role is not None:
             ref["role"] = es.role
+        if es.clips:
+            ref["clips"] = [
+                {"start_s": float(c["start_s"]), "end_s": float(c["end_s"])} for c in es.clips
+            ]
         ref[VERSION_NO_FIELD] = src.version_no
         cited_sources.append(ref)
 

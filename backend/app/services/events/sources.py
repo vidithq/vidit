@@ -54,6 +54,7 @@ from app.models.upload import Upload
 from app.models.user import User
 from app.schemas.source import (
     ArchivedLinkRead,
+    ClipRange,
     CoordsRead,
     SourceCreate,
     SourceLinkCreate,
@@ -99,6 +100,28 @@ SOURCE_RELATIONS = (
     selectinload(Source.head),
     selectinload(Source.owner),
 )
+
+
+def normalize_clips(
+    clips: Sequence[ClipRange | dict[str, Any]] | None,
+) -> list[dict[str, float]] | None:
+    """Serialize clip ranges to canonical millisecond-rounded dicts, or ``None`` when empty."""
+    if not clips:
+        return None
+    result: list[dict[str, float]] = []
+    for item in clips:
+        if isinstance(item, ClipRange):
+            start_s, end_s = item.start_s, item.end_s
+        else:
+            start_s, end_s = float(item["start_s"]), float(item["end_s"])
+        result.append({"start_s": round(start_s, 3), "end_s": round(end_s, 3)})
+    return result or None
+
+
+def _parse_clips(clips: Sequence[dict[str, Any]] | None) -> list[ClipRange] | None:
+    if not clips:
+        return None
+    return [ClipRange.model_validate(item) for item in clips]
 
 
 @dataclass(frozen=True)
@@ -370,6 +393,7 @@ def _hand_over_head(db: Session, head: Source, owner_id: uuid.UUID) -> None:
                     event_id=link.event_id,
                     source_id=duplicate.id,
                     role=link.role,
+                    clips=copy.deepcopy(link.clips),
                     position=link.position,
                 )
             )
@@ -517,6 +541,7 @@ def keep_cited_version(
                 event_id=link.event_id,
                 source_id=superseded.id,
                 role=link.role,
+                clips=copy.deepcopy(link.clips),
                 position=link.position,
             )
         )
@@ -603,6 +628,7 @@ def publish_citing_event_versions(
                     event_id=event_id,
                     source_id=head.id,
                     role=link.role,
+                    clips=copy.deepcopy(link.clips),
                     position=link.position,
                 )
             )
@@ -897,7 +923,7 @@ def _kept_plan(es: EventSource) -> PlannedSource:
     source = es.source
     shape = versions.point_shape(source.capture_position)
     return PlannedSource(
-        spec=SourceCreate(id=es.source_id, role=es.role),
+        spec=SourceCreate(id=es.source_id, role=es.role, clips=_parse_clips(es.clips)),
         title=source.title,
         capture_device=source.capture_device,
         captured_at=source.captured_at,
@@ -1233,9 +1259,18 @@ def apply_sources(
                 source = origin
             if p.stored_link is not None and action in ("keep", "write"):
                 p.stored_link.role = p.spec.role
+                p.stored_link.clips = normalize_clips(p.spec.clips)
                 p.stored_link.position = index
             else:
-                db.add(EventSource(event=geo, source=source, role=p.spec.role, position=index))
+                db.add(
+                    EventSource(
+                        event=geo,
+                        source=source,
+                        role=p.spec.role,
+                        clips=normalize_clips(p.spec.clips),
+                        position=index,
+                    )
+                )
             applied.append(source)
             if action in ("link", "keep"):
                 continue
@@ -1410,6 +1445,7 @@ def comparable(
                 "attached_source_id": str(item.attached.id) if item.attached is not None else None,
                 "title": item.title,
                 "role": item.spec.role,
+                "clips": normalize_clips(item.spec.clips),
                 "capture_device": item.capture_device,
                 "captured_at": _instant(item.captured_at),
                 "capture_position": point,
@@ -1436,6 +1472,7 @@ def comparable(
                 "attached_source_id": None,
                 "title": source.title,
                 "role": item.role,
+                "clips": normalize_clips(item.clips),
                 "capture_device": source.capture_device,
                 "captured_at": _instant(source.captured_at),
                 "capture_position": point,
@@ -1457,7 +1494,12 @@ def comparable(
     return entries
 
 
-def build_source_read(source: Source, *, role: SourceRole | None = None) -> SourceRead:
+def build_source_read(
+    source: Source,
+    *,
+    role: SourceRole | None = None,
+    clips: Sequence[dict[str, Any]] | None = None,
+) -> SourceRead:
     """One source's wire shape; the caller loads its links, tags and media (``SOURCE_LOAD``)."""
     point = versions.point_shape(source.capture_position)
     links: list[SourceLinkRead] = []
@@ -1483,6 +1525,7 @@ def build_source_read(source: Source, *, role: SourceRole | None = None) -> Sour
         id=source.id,
         title=source.title,
         role=role,
+        clips=_parse_clips(clips),
         capture_device=source.capture_device,
         captured_at=source.captured_at,
         capture_position=CoordsRead(**point) if point is not None else None,

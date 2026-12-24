@@ -1,18 +1,22 @@
+import math
 import uuid
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Self
 
 from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
     StringConstraints,
+    ValidationInfo,
+    field_validator,
     model_validator,
 )
 
 from app.core.constants import ImageryKind, ProviderGroup, SourceWarningCode
 from app.models.media import MediaKind, MediaRole
 from app.models.source import (
+    MAX_CLIPS_PER_SOURCE,
     SOURCE_TITLE_MAX_LENGTH,
     ArchiveProvider,
     CaptureDevice,
@@ -46,6 +50,40 @@ class CoordsCreate(BaseModel):
 
     lat: float
     lng: float
+
+
+class ClipRange(BaseModel):
+    """One time range inside a video or audio source, in seconds from the start."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    start_s: float = Field(ge=0)
+    end_s: float = Field(gt=0)
+
+    @field_validator("start_s", "end_s")
+    @classmethod
+    def _finite(cls, value: float, info: ValidationInfo) -> float:
+        if not math.isfinite(value):
+            raise ValueError(f"{info.field_name} must be finite")
+        return value
+
+    @model_validator(mode="after")
+    def _ordered_bounds(self) -> Self:
+        if self.end_s <= self.start_s:
+            raise ValueError("end_s must be greater than start_s")
+        return self
+
+
+def validate_ordered_clips(ranges: list[ClipRange] | None) -> list[ClipRange] | None:
+    """Validate that a list of clips is ordered and non-overlapping."""
+    if ranges is None:
+        return None
+    prev_end: float | None = None
+    for item in ranges:
+        if prev_end is not None and item.start_s < prev_end - 1e-3:
+            raise ValueError("clips must be ordered and non-overlapping")
+        prev_end = item.end_s
+    return ranges
 
 
 class SourceLinkCreate(BaseModel):
@@ -96,6 +134,9 @@ class SourceCreate(BaseModel):
         str, StringConstraints(strip_whitespace=True, max_length=SOURCE_TITLE_MAX_LENGTH)
     ] = ""
     role: SourceRole | None = None
+    clips: list[ClipRange] | None = Field(
+        default=None, min_length=1, max_length=MAX_CLIPS_PER_SOURCE
+    )
     capture_device: CaptureDevice | None = None
     captured_at: UtcDatetime | None = None
     capture_position: CoordsCreate | None = None
@@ -112,6 +153,11 @@ class SourceCreate(BaseModel):
     # Owner-owned ``v0`` draft source on this event that this citation replaces. Detached and
     # deleted only when it stays at ``version_no == 0`` and nothing else cites it.
     replaces_draft_source_id: uuid.UUID | None = None
+
+    @field_validator("clips")
+    @classmethod
+    def _ordered_clips(cls, ranges: list[ClipRange] | None) -> list[ClipRange] | None:
+        return validate_ordered_clips(ranges)
 
     @model_validator(mode="after")
     def _one_file(self) -> "SourceCreate":
@@ -158,6 +204,7 @@ class SourceRead(BaseModel):
     id: uuid.UUID
     title: str
     role: SourceRole | None
+    clips: list[ClipRange] | None = None
     capture_device: CaptureDevice | None
     captured_at: datetime | None
     capture_position: CoordsRead | None

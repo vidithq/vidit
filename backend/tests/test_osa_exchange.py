@@ -1838,3 +1838,38 @@ def test_osa_import_fallback_link_only_normalizes_and_guards_distinct_media(
     )
     assert ev3.event_sources[0].source_id not in {media_a_id, media_b_id}
     client.cookies.clear()
+
+
+def test_osa_import_export_preserves_cited_source_clips(client, db, regular_user, conflict):
+    ts = "2026-12-23T12:00:00Z"
+    ev_id, src_id = str(uuid.uuid4()), str(uuid.uuid4())
+    clips = [{"start_s": 3.5, "end_s": 8.0}, {"start_s": 14.2, "end_s": 19.0}]
+    ev = event_entry(ev_id, [src_id], title="Compilation strike 1", updated_at=ts)
+    ev["sources"][0]["clips"] = clips
+    doc = osa_doc(
+        created_at=ts,
+        events=[ev],
+        sources=[source_entry(src_id, "https://t.me/clip_channel/77", title="Compilation")],
+    )
+    osa.validate(doc)
+
+    headers = login_as(client, regular_user)
+    imp = client.post(
+        "/api/v1/osa/import",
+        params={"conflict_id": str(conflict.id)},
+        json=doc,
+        headers=headers,
+    )
+    assert imp.status_code == 200, imp.text
+    imported_id = imp.json()["draft_event_ids"][0]
+
+    detail = client.get(f"/api/v1/events/{imported_id}", headers=headers)
+    assert detail.status_code == 200
+    assert detail.json()["sources"][0]["clips"] == clips
+
+    exp = client.get(f"/api/v1/events/{imported_id}/osa", headers=headers)
+    assert exp.status_code == 200, exp.text
+    exported = exp.json()
+    osa.validate(exported)
+    assert exported["events"][0]["sources"][0]["clips"] == clips
+    client.cookies.clear()

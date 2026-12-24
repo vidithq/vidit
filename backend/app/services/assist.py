@@ -1738,8 +1738,18 @@ def _parse_json_result(body: Mapping[str, Any]) -> AssistResultSummary:
 
 
 def _strip_trace_extensions_for_draft(document: dict[str, Any], run: AssistRun) -> dict[str, Any]:
-    """Clean internal trace extensions and fill missing title or posted_at before draft import."""
+    """Clean internal trace extensions and fill missing title, posted_at, or clips before draft import."""
     doc = dict(document)
+    sources = [dict(s) if isinstance(s, Mapping) else s for s in (doc.get("sources") or [])]
+    video_source_ids = {
+        str(s["id"])
+        for s in sources
+        if isinstance(s, dict)
+        and isinstance(s.get("id"), str)
+        and isinstance(s.get("media"), Mapping)
+        and isinstance(s["media"].get("mime"), str)
+        and s["media"]["mime"].lower().startswith("video/")
+    }
     events = [dict(ev) if isinstance(ev, Mapping) else ev for ev in (doc.get("events") or [])]
     if events and isinstance(events[0], dict):
         ev0 = events[0]
@@ -1756,10 +1766,33 @@ def _strip_trace_extensions_for_draft(document: dict[str, Any], run: AssistRun) 
                     ),
                 }
             ]
+        if run.clip_ranges and isinstance(ev0.get("sources"), list):
+            clips = [
+                {"start_s": round(float(c["start_s"]), 3), "end_s": round(float(c["end_s"]), 3)}
+                for c in run.clip_ranges
+                if isinstance(c, Mapping)
+                and _finite_float(c.get("start_s")) is not None
+                and _finite_float(c.get("end_s")) is not None
+            ]
+            if clips:
+                cited_sources = [
+                    dict(ref) if isinstance(ref, Mapping) else ref for ref in ev0["sources"]
+                ]
+                for ref in cited_sources:
+                    if (
+                        isinstance(ref, dict)
+                        and not ref.get("clips")
+                        and (
+                            ref.get("id") in video_source_ids
+                            or (not video_source_ids and len(cited_sources) == 1)
+                        )
+                    ):
+                        ref["clips"] = clips
+                        break
+                ev0["sources"] = cited_sources
     doc["events"] = events
 
     if run.source_posted_at is not None:
-        sources = [dict(s) if isinstance(s, Mapping) else s for s in (doc.get("sources") or [])]
         if sources and isinstance(sources[0], dict):
             links = [
                 dict(lk) if isinstance(lk, Mapping) else lk

@@ -1,5 +1,6 @@
 import { ApiError, apiFetch, errorMessage } from "./api";
 import type { components } from "./api-types";
+import { clipsEqual, type ClipRange } from "./clips";
 import { coordinatePair, LAT_MAX, LAT_MIN, LNG_MAX, LNG_MIN } from "./coordinates";
 import type { ErrorCode } from "./errors";
 import { countLabel, DAY_MS, safeHostname, toDatetimeLocalUTC, toDateUTC, toTimeUTC } from "./format";
@@ -27,6 +28,7 @@ type PostedAtPrecision = SourceLink["posted_at_precision"];
 export type Upload = components["schemas"]["UploadRead"];
 type LinkUpload = components["schemas"]["LinkUploadRead"];
 export type SourceRole = NonNullable<Source["role"]>;
+export type { ClipRange };
 export type CaptureDevice = NonNullable<Source["capture_device"]>;
 /** `POST /sources/check`: the provider each link opens. */
 export type SourceCheck = components["schemas"]["SourceCheckRead"];
@@ -39,6 +41,7 @@ export const SOURCE_FIELDS = {
   file: { label: "File", concept: "source_file" },
   title: { label: "Title" },
   role: { label: "Role", concept: "source_role" },
+  clips: { label: "Clips", concept: "source_clips" },
   capture_device: { label: "Capture device", concept: "capture_device" },
   links: { label: "Links", concept: "source_links" },
   posted: { label: "Posted" },
@@ -211,6 +214,8 @@ export interface SourceDraft {
   duplicatedFromUsername?: string | null;
   title: string;
   role: SourceRole | null;
+  /** Optional time ranges inside a cited video or audio source for this event. */
+  clips: ClipRange[] | null;
   /** Null when not a capture or unknown. */
   captureDevice: CaptureDevice | null;
   /** UTC date (`YYYY-MM-DD`). */
@@ -252,6 +257,7 @@ export function newSourceDraft(): SourceDraft {
     id: null,
     title: "",
     role: "direct",
+    clips: null,
     captureDevice: null,
     capturedDate: "",
     capturedTime: "",
@@ -351,6 +357,7 @@ export function restoredSourceDraft(draft: SourceDraft, now: number): SourceDraf
   return {
     ...draftRest,
     ...captured,
+    clips: draftRest.clips ?? null,
     links,
     key: nextKey(),
     file: restored,
@@ -376,6 +383,7 @@ function draftFields(source: Source) {
   return {
     title: source.title,
     role: source.role,
+    clips: source.clips ?? null,
     captureDevice: source.capture_device,
     ...seedCapturedDateTime(source.captured_at),
     storedCapturedAt: source.captured_at,
@@ -421,6 +429,7 @@ export function readOnlySource(draft: SourceDraft, currentUsername: string | nul
 export function duplicatedDraft(draft: SourceDraft, duplicate: SourceDetail): SourceDraft {
   return {
     ...sourceDraftFromExisting(duplicate, draft.role),
+    clips: draft.clips,
     key: draft.key,
     duplicatedFromSourceId: duplicate.duplicated_from_source_id,
     duplicatedFromUsername: draft.stored?.owner?.username ?? null,
@@ -437,6 +446,7 @@ export function currentVersionDraft(
 ): SourceDraft {
   return {
     ...sourceDraftFromExisting(current, draft.role, currentUsername),
+    clips: draft.clips,
     key: draft.key,
     ...(draft.replacesDraftSourceId ? { replacesDraftSourceId: draft.replacesDraftSourceId } : {}),
   };
@@ -459,6 +469,7 @@ export function citedMatchDraft(
       : null);
   return {
     ...sourceDraftFromExisting(detail, draft.role, currentUsername),
+    clips: draft.clips,
     key: draft.key,
     ...(replacedDraftId ? { replacesDraftSourceId: replacedDraftId } : {}),
   };
@@ -471,7 +482,7 @@ export function sourceDraftFromExisting(
   role: SourceRole | null,
   currentUsername?: string | null,
 ): SourceDraft {
-  const stored: Source = { ...source, role };
+  const stored: Source = { ...source, role, clips: null };
   const readOnly =
     Boolean(source.head_id) ||
     (currentUsername !== undefined && isForeignSource(stored, currentUsername));
@@ -481,6 +492,7 @@ export function sourceDraftFromExisting(
     sourceId: source.id,
     title: source.title,
     role,
+    clips: null,
     captureDevice: source.capture_device,
     ...seedCapturedDateTime(source.captured_at),
     storedCapturedAt: source.captured_at,
@@ -501,6 +513,7 @@ export function sourceDraftFromDetail(source: SourceDetail): SourceDraft {
   return {
     ...sourceDraftFrom(source),
     role: null,
+    clips: null,
   };
 }
 
@@ -632,6 +645,7 @@ export function sourceCreatePayload(draft: SourceDraft): SourceCreate {
       : {}),
     title: draft.title.trim(),
     role: draft.role,
+    clips: draft.clips && draft.clips.length > 0 ? draft.clips : null,
     capture_device: draft.captureDevice,
     captured_at: capturedFromDraft(draft.capturedDate, draft.capturedTime, draft.storedCapturedAt),
     // A half-typed, malformed or out-of-bounds pair is dropped rather than refused, and the
@@ -684,6 +698,7 @@ export function sourcesChanged(stored: Source[], drafts: SourceDraft[]): boolean
     return (
       sourceContentChanged(source, draft) ||
       draft.role !== source.role ||
+      !clipsEqual(source.clips, draft.clips) ||
       // The flag only rises on a stored source.
       (draft.isGraphic && !source.is_graphic)
     );

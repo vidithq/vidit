@@ -9,6 +9,7 @@ import {
   isEvidenceRole,
   SOURCE_ROLES,
   type CaptureDevice,
+  type ClipRange,
   type SourceRole,
 } from "@/lib/sources";
 import type { ArchivedLink, Conflict } from "@/types";
@@ -48,6 +49,7 @@ export interface ParsedOsaSource {
 export interface ParsedOsaEventSourceRef {
   source: ParsedOsaSource;
   role: SourceRole | null;
+  clips: ClipRange[] | null;
   cameraPosition: { lat: number; lng: number } | null;
   capturedAt: string | null;
 }
@@ -471,9 +473,21 @@ export async function parseOsaFile(
           rawRole && SOURCE_ROLES.includes(rawRole as SourceRole)
             ? (rawRole as SourceRole)
             : null;
+        const clips: ClipRange[] = [];
+        if (Array.isArray(ref.clips)) {
+          for (const entry of ref.clips) {
+            if (!isRecord(entry)) continue;
+            const start = asNumber(entry.start_s);
+            const end = asNumber(entry.end_s);
+            if (start !== null && end !== null && start >= 0 && end > start) {
+              clips.push({ start_s: start, end_s: end });
+            }
+          }
+        }
         eventSources.push({
           source,
           role,
+          clips: clips.length > 0 ? clips : null,
           cameraPosition: cameraBySource.get(refId) ?? source.capturePosition,
           capturedAt: capturedBySource.get(refId) ?? source.capturedAt,
         });

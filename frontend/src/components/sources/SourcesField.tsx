@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Lock, MoveLeft, MoveRight } from "lucide-react";
 
 import { SourceBlock } from "@/components/sources/SourceBlock";
+import { SourceClipsControl } from "@/components/sources/SourceClipsControl";
 import {
   SourceEditor,
   SourceRoleSearch,
@@ -42,6 +43,7 @@ import {
   uploadsRunning,
   uploadSourceFile,
   UPLOADS_RUNNING_MESSAGE,
+  type ClipRange,
   type LinkDraft,
   type LinkPost,
   type ProofImages,
@@ -246,11 +248,13 @@ export function SourcesField({
               key={draft.key}
               source={readOnly}
               role={draft.role}
+              clips={draft.clips}
               foreign={isForeignSource(readOnly, resolvedUsername)}
               index={index}
               actions={actions}
               wide={sources.length === 1}
               onRole={(role) => update(draft.key)({ role })}
+              onClips={(clips) => update(draft.key)({ clips })}
               onCurrent={(current) => swap((d) => currentVersionDraft(d, current, resolvedUsername))}
               onDuplicate={(duplicate) => swap((d) => duplicatedDraft(d, duplicate))}
             />
@@ -305,7 +309,7 @@ export function sourceDraftUpdaters(
 
   const pickFile = (key: string) => async (file: File) => {
     const token = ++uploadToken;
-    update(key)({ file: { state: "uploading", file, token } });
+    update(key)({ file: { state: "uploading", file, token }, clips: null });
     void gifSplitFrames(file).then(
       (frames) => frames !== null && settle(key, token, { state: "uploading", file, token, frames })
     );
@@ -321,7 +325,7 @@ export function sourceDraftUpdaters(
 
   const importLink = (key: string) => async (post: LinkPost) => {
     const token = ++uploadToken;
-    update(key)({ file: { state: "importing", post, token } });
+    update(key)({ file: { state: "importing", post, token }, clips: null });
     try {
       const { post_media: kinds, posted_at: postedAt, ...upload } = await importSourceFile(
         post.url,
@@ -344,7 +348,7 @@ export function sourceDraftUpdaters(
 
   const copyProofImage = (key: string, eventId: string) => async (url: string) => {
     const token = ++uploadToken;
-    update(key)({ file: { state: "copying", proof: url, token } });
+    update(key)({ file: { state: "copying", proof: url, token }, clips: null });
     try {
       const upload = await stageProofImage(eventId, url);
       settle(key, token, { state: "staged", upload, proof: url });
@@ -464,21 +468,25 @@ function MoveSource({
 function ReadOnlySource({
   source,
   role,
+  clips,
   foreign,
   index,
   actions,
   wide,
   onRole,
+  onClips,
   onCurrent,
   onDuplicate,
 }: {
   source: Source;
   role: SourceRole | null;
+  clips: ClipRange[] | null;
   foreign: boolean;
   index: number;
   actions: ReactNode;
   wide: boolean;
   onRole: (role: SourceRole) => void;
+  onClips: (clips: ClipRange[] | null) => void;
   onCurrent: (current: SourceDetail) => void;
   onDuplicate: (duplicate: SourceDetail) => void;
 }) {
@@ -546,9 +554,11 @@ function ReadOnlySource({
       {actions}
     </>
   );
+  const videoSrc = source.media?.kind === "video" ? source.media.storage_url : null;
+  const showClips = Boolean(videoSrc || (clips && clips.length > 0));
   return (
     <SourceBlock
-      source={source}
+      source={{ ...source, clips }}
       index={index}
       alt={name}
       wide={wide}
@@ -557,6 +567,11 @@ function ReadOnlySource({
       subtitle={subtitle}
       actions={cardActions}
       roleControl={<SourceRoleSearch name={name} role={role} onChange={onRole} />}
+      clipsControl={
+        showClips ? (
+          <SourceClipsControl compact clips={clips} videoSrc={videoSrc} onChange={onClips} />
+        ) : undefined
+      }
     />
   );
 }

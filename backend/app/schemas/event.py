@@ -30,7 +30,7 @@ from app.schemas import UsernameRef, blank_is_none
 from app.schemas.case import CaseRead
 from app.schemas.conflict import ConflictRead
 from app.schemas.media import MediaRead
-from app.schemas.source import LIST_PARSE_CEILING, CoordsRead, SourceCreate, SourceRead
+from app.schemas.source import LIST_PARSE_CEILING, ClipRange, CoordsRead, SourceCreate, SourceRead
 from app.schemas.tag import TagRead
 from app.schemas.user import AuthorRef
 
@@ -160,6 +160,7 @@ class EventSnapshotSourceRead(BaseModel):
 
     title: str | None = None
     role: SourceRole | None = None
+    clips: list[ClipRange] | None = None
     capture_device: CaptureDevice | None = None
     captured_at: datetime | None = None
     capture_position: CoordsRead | None = None

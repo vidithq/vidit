@@ -99,6 +99,11 @@ def source_entry(link: EventSource) -> dict[str, Any]:
         "source_id": str(source.head_id or source.id),
         "title": source.title,
         "role": link.role,
+        "clips": (
+            [{"start_s": float(c["start_s"]), "end_s": float(c["end_s"])} for c in link.clips]
+            if link.clips
+            else None
+        ),
         "capture_device": source.capture_device,
         "captured_at": source.captured_at.isoformat() if source.captured_at else None,
         "capture_position": point_shape(source.capture_position),

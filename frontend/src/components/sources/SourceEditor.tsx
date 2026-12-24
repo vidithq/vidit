@@ -49,6 +49,7 @@ import {
 import type { Media, Tag } from "@/types";
 
 import { SourceHeader } from "./SourceBlock";
+import { SourceClipsControl } from "./SourceClipsControl";
 import { SourceImageryCheck } from "./SourceImageryCheck";
 import { FieldError } from "@/components/ui/ErrorNotice";
 
@@ -202,7 +203,7 @@ export function SourceEditor({
       ) : (
         <MediaManager
           file={shown ?? pending}
-          onRemove={() => update({ file: null })}
+          onRemove={() => update({ file: null, clips: null })}
           onAdd={hasFile ? undefined : onPickFile}
           isGraphic={draft.graphicLocked}
         />
@@ -268,6 +269,17 @@ export function SourceEditor({
           {file.name}: {file.error}
         </FieldError>
       )}
+      {variant === "event" &&
+        (shown?.kind === "video" || (draft.clips && draft.clips.length > 0)) && (
+          <div className="space-y-1.5 pt-1">
+            <FieldLabel {...SOURCE_FIELDS.clips} />
+            <SourceClipsControl
+              clips={draft.clips}
+              videoSrc={shown?.kind === "video" ? shown.storage_url : null}
+              onChange={(clips) => update({ clips })}
+            />
+          </div>
+        )}
     </div>
   );
 

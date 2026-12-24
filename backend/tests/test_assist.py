@@ -1308,6 +1308,56 @@ def test_link_run_trace_auto_draft_and_idempotent_draft(
         assert forbidden.status_code == 403
 
 
+def test_assist_draft_carries_selected_clip_ranges_onto_event_source(
+    client, db, regular_user, monkeypatch
+):
+    from app.services.assist import _strip_trace_extensions_for_draft
+
+    run = AssistRun(
+        user_id=regular_user.id,
+        mode="geolocate",
+        source_kind="link",
+        clip_ranges=[{"start_s": 3.7, "end_s": 8.0}, {"start_s": 14.0, "end_s": 18.5}],
+    )
+    src_video_id = str(uuid.uuid4())
+    src_image_id = str(uuid.uuid4())
+    doc = {
+        "$schema": "https://open-geolocation.org/osa/schemas/0.5.0/document.schema.json",
+        "producer": {"tool": "ubi", "version": "2.7.0"},
+        "created_at": "2026-12-23T12:00:00Z",
+        "events": [
+            {
+                "id": str(uuid.uuid4()),
+                "title": "Strike",
+                "location": {"lat": 47.5, "lng": 35.8},
+                "sources": [
+                    {"id": src_image_id, "role": "context"},
+                    {"id": src_video_id, "role": "direct"},
+                ],
+                "authors": [{"name": "tester"}],
+            }
+        ],
+        "sources": [
+            {
+                "id": src_image_id,
+                "media": {"sha256": "a" * 64, "mime": "image/jpeg"},
+            },
+            {
+                "id": src_video_id,
+                "media": {"sha256": "b" * 64, "mime": "video/mp4"},
+            },
+        ],
+    }
+
+    cleaned = _strip_trace_extensions_for_draft(doc, run)
+    osa.validate(cleaned)
+    assert "clips" not in cleaned["events"][0]["sources"][0]
+    assert cleaned["events"][0]["sources"][1]["clips"] == [
+        {"start_s": 3.7, "end_s": 8.0},
+        {"start_s": 14.0, "end_s": 18.5},
+    ]
+
+
 def test_area_outcome_and_retry_reuses_input_archive(
     client, regular_user, second_user, admin_user, monkeypatch
 ):

@@ -791,3 +791,74 @@ def test_the_check_needs_an_account_and_an_imagery_device(author):
         json={"capture_device": "drone"},
     )
     assert response.status_code == 422
+
+
+def test_cited_source_clips_round_trip_version_and_foreign_source(author, make_user, conflict):
+    clips = [{"start_s": 3.5, "end_s": 8.0}, {"start_s": 14.2, "end_s": 19.0}]
+    spec = {**source_spec(upload_id=stage_file(author)), "clips": clips}
+    created = _create(author, conflict, sources_field(spec))
+    assert created.status_code == 201, created.text
+    event_id = created.json()["id"]
+    source_id = created.json()["sources"][0]["id"]
+    assert created.json()["sources"][0]["clips"] == clips
+
+    updated_clips = [{"start_s": 5.0, "end_s": 9.5}]
+    body = created.json()
+    edit = client.post(
+        f"/api/v1/events/{event_id}/versions",
+        headers=login_as(client, author),
+        json={
+            "title": body["title"],
+            "lat": body["coords"]["lat"],
+            "lng": body["coords"]["lng"],
+            "occurred_date": body["occurred_date"],
+            "conflict_ids": [str(conflict.id)],
+            "proof": body["proof"],
+            "note": "Narrow clip range",
+            "sources": sources_field(
+                {
+                    "id": source_id,
+                    "role": "direct",
+                    "clips": updated_clips,
+                    "links": [{"url": body["sources"][0]["links"][0]["url"]}],
+                    "media_id": body["sources"][0]["media"]["id"],
+                }
+            ),
+        },
+    )
+    assert edit.status_code == 200, edit.text
+    assert edit.json()["version_no"] == 2
+    assert edit.json()["sources"][0]["clips"] == updated_clips
+
+    versions_resp = client.get(f"/api/v1/events/{event_id}/versions/1")
+    assert versions_resp.status_code == 200
+    assert versions_resp.json()["snapshot"]["sources"][0]["clips"] == clips
+
+    # Another analyst citing the same source sets their own clips without editing the source.
+    other = make_user("clipciter")
+    other_clips = [{"start_s": 21.0, "end_s": 25.5}]
+    other_event = _create(
+        other,
+        conflict,
+        sources_field({"source_id": source_id, "role": "direct", "clips": other_clips}),
+    )
+    assert other_event.status_code == 201, other_event.text
+    assert other_event.json()["sources"][0]["clips"] == other_clips
+    assert client.get(f"/api/v1/events/{event_id}").json()["sources"][0]["clips"] == updated_clips
+
+
+@pytest.mark.parametrize(
+    "bad_clips",
+    [
+        [],
+        [{"start_s": -1.0, "end_s": 4.0}],
+        [{"start_s": 5.0, "end_s": 5.0}],
+        [{"start_s": 8.0, "end_s": 4.0}],
+        [{"start_s": 4.0, "end_s": 10.0}, {"start_s": 9.0, "end_s": 12.0}],
+        [{"start_s": 10.0, "end_s": 14.0}, {"start_s": 2.0, "end_s": 5.0}],
+    ],
+)
+def test_cited_source_invalid_clips_are_rejected(author, conflict, bad_clips):
+    spec = {**source_spec(upload_id=stage_file(author)), "clips": bad_clips}
+    response = _create(author, conflict, sources_field(spec))
+    assert response.status_code == 422

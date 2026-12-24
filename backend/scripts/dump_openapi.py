@@ -39,6 +39,7 @@ from app.models.event import (
 from app.models.notification import NOTIFICATION_KIND_LABELS
 from app.models.source import (
     EVIDENCE_ROLES,
+    MAX_CLIPS_PER_SOURCE,
     MAX_LINKS_PER_SOURCE,
     MAX_SOURCES_PER_EVENT,
     SOURCE_TITLE_MAX_LENGTH,
@@ -154,6 +155,7 @@ def frontend_constants() -> dict[str, object]:
         "LNG_MIN": LNG_MIN,
         "LOCAL_STORAGE_URL_PREFIX": f"{LOCAL_STORAGE_URL_PREFIX}/",
         "MAX_ARCHIVE_UPLOAD_BYTES": MAX_UPLOAD_BYTES,
+        "MAX_CLIPS_PER_SOURCE": MAX_CLIPS_PER_SOURCE,
         "MAX_EVENT_GEOLOCATORS": MAX_EVENT_GEOLOCATORS,
         "MAX_GIF_FRAMES": MAX_GIF_FRAMES,
         "MAX_LINKS_PER_SOURCE": MAX_LINKS_PER_SOURCE,

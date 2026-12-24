@@ -32,6 +32,7 @@ from app.models.event import (
 )
 from app.models.media import Media
 from app.models.source import (
+    MAX_CLIPS_PER_SOURCE,
     SOURCE_TITLE_MAX_LENGTH,
     EventSource,
     PostedAtPrecision,
@@ -1077,25 +1078,48 @@ def import_osa_payload(
                 db.flush()
 
             # Sync EventSource links
-            cited: dict[uuid.UUID, SourceRole | None] = {}
+            cited: dict[uuid.UUID, tuple[SourceRole | None, list[dict[str, float]] | None]] = {}
             for ref in cited_refs:
-                if ref["id"] in source_map:
-                    cited.setdefault(source_map[ref["id"]].id, ref.get("role"))
+                if ref["id"] not in source_map:
+                    continue
+                raw_clips = ref.get("clips")
+                clips: list[dict[str, float]] | None = None
+                if isinstance(raw_clips, list) and raw_clips:
+                    if len(raw_clips) > MAX_CLIPS_PER_SOURCE:
+                        warnings.append(
+                            f"Event {ev_id_str} cited source {ref['id']} has more than "
+                            f"{MAX_CLIPS_PER_SOURCE} clips; extra clips were dropped."
+                        )
+                    clips = [
+                        {
+                            "start_s": round(float(c["start_s"]), 3),
+                            "end_s": round(float(c["end_s"]), 3),
+                        }
+                        for c in raw_clips[:MAX_CLIPS_PER_SOURCE]
+                        if isinstance(c, Mapping)
+                    ] or None
+                cited.setdefault(source_map[ref["id"]].id, (ref.get("role"), clips))
             citations = keep_withheld(
                 geo.event_sources,
-                list(cited.items()),
+                [(sid, role, clips) for sid, (role, clips) in cited.items()],
                 viewer=current_user,
                 posted_id=lambda item: item[0],
-                keep=lambda es: (es.source_id, es.role),
+                keep=lambda es: (es.source_id, es.role, es.clips),
             )
             with db.no_autoflush:
                 for es in list(geo.event_sources):
                     geo.event_sources.remove(es)
             db.flush()
 
-            for position, (source_id, role) in enumerate(citations):
+            for position, (source_id, role, clips) in enumerate(citations):
                 db.add(
-                    EventSource(event_id=geo.id, source_id=source_id, role=role, position=position)
+                    EventSource(
+                        event_id=geo.id,
+                        source_id=source_id,
+                        role=role,
+                        clips=clips,
+                        position=position,
+                    )
                 )
                 if geo.status == STATUS_GEOLOCATED:
                     geolocated_cited_source_ids.add(source_id)

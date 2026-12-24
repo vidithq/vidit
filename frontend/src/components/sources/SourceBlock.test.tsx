@@ -229,6 +229,7 @@ describe("SourceBlock", () => {
     const block = renderBlock({
       title: "Footage",
       media: IMAGE,
+      clips: [{ start_s: 3.5, end_s: 8.0 }],
       capture_device: "drone",
       links: [
         {
@@ -475,5 +476,28 @@ describe("SourceBlock draft badge", () => {
 
     rerender(<SourceBlock source={source({ version_no: 1, is_draft: false })} index={0} alt={ALT} />);
     expect(screen.queryByText("Draft")).toBeNull();
+  });
+});
+
+describe("SourceBlock cited clips", () => {
+  it("renders a Clips row when the cited source carries clips and omits it when empty", () => {
+    const { rerender } = render(
+      <SourceBlock
+        source={source({
+          clips: [
+            { start_s: 3.5, end_s: 8.0 },
+            { start_s: 14.2, end_s: 19.0 },
+          ],
+        })}
+        index={0}
+        alt={ALT}
+      />,
+    );
+    expect(screen.getByText("Clips")).toBeInTheDocument();
+    expect(screen.getByText("0:03.5 -> 0:08.0")).toBeInTheDocument();
+    expect(screen.getByText("0:14.2 -> 0:19.0")).toBeInTheDocument();
+
+    rerender(<SourceBlock source={source({ clips: null })} index={0} alt={ALT} />);
+    expect(screen.queryByText("Clips")).toBeNull();
   });
 });
