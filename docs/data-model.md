@@ -267,6 +267,7 @@ erDiagram
         UUID event_id PK,FK
         UUID source_id PK,FK
         VARCHAR role "nullable: direct | indirect | context"
+        JSONB clips "nullable, ordered start_s and end_s ranges"
         SMALLINT position "the source's place in the event's list"
     }
 

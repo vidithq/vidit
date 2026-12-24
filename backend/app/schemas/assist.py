@@ -15,10 +15,13 @@ from app.models.assist_run import (
     AssistStatus,
 )
 from app.models.event import LAT_MAX, LAT_MIN, LNG_MAX, LNG_MIN, TITLE_MAX_LENGTH
+from app.models.source import MAX_CLIPS_PER_SOURCE
+from app.schemas.source import ClipRange, validate_ordered_clips
 
 ASSIST_CONTEXT_MAX_LENGTH = 3000
-ASSIST_MAX_CLIP_RANGES = 20
+ASSIST_MAX_CLIP_RANGES = MAX_CLIPS_PER_SOURCE
 ASSIST_MAX_MEDIA = 10
+AssistClipRange = ClipRange
 
 
 def _check_finite(value: float, name: str) -> float:
@@ -97,24 +100,6 @@ class AssistConfigRead(BaseModel):
     quota: AssistQuotaRead | None = None
 
 
-class AssistClipRange(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    start_s: float = Field(ge=0)
-    end_s: float = Field(gt=0)
-
-    @field_validator("start_s", "end_s")
-    @classmethod
-    def _finite(cls, value: float, info) -> float:
-        return _check_finite(value, info.field_name)
-
-    @model_validator(mode="after")
-    def _ordered_bounds(self) -> Self:
-        if self.end_s <= self.start_s:
-            raise ValueError("end_s must be greater than start_s")
-        return self
-
-
 class AssistShotsRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -165,14 +150,7 @@ class AssistRunCreate(BaseModel):
     def _ordered_clip_ranges(
         cls, ranges: list[AssistClipRange] | None
     ) -> list[AssistClipRange] | None:
-        if ranges is None:
-            return None
-        prev_end: float | None = None
-        for item in ranges:
-            if prev_end is not None and item.start_s < prev_end - 1e-3:
-                raise ValueError("clip_ranges must be ordered and non-overlapping")
-            prev_end = item.end_s
-        return ranges
+        return validate_ordered_clips(ranges)
 
     @model_validator(mode="after")
     def _one_media_input(self) -> Self:

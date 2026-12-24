@@ -1,5 +1,6 @@
 import { ApiError, apiFetch, apiSend } from "./api";
 import type { components } from "./api-types";
+import { formatClip, formatTimecode, type ClipRange } from "./clips";
 import type { ErrorCode } from "./errors";
 import { triggerBlobDownload } from "./files";
 import { safeHostname } from "./format";
@@ -17,7 +18,7 @@ import type { Conflict, Tag } from "@/types";
 export type AssistConfigRead = components["schemas"]["AssistConfigRead"];
 export type AssistQuotaRead = components["schemas"]["AssistQuotaRead"];
 export type AssistShotRead = components["schemas"]["AssistShotRead"];
-type AssistClipRange = components["schemas"]["AssistClipRange"];
+export { formatClip, formatTimecode };
 export type AssistShotsRead = components["schemas"]["AssistShotsRead"];
 export type AssistShotsRequest = components["schemas"]["AssistShotsRequest"];
 export type AssistRunCreate = components["schemas"]["AssistRunCreate"];
@@ -162,17 +163,6 @@ export function formatAssistDuration(seconds: number | null | undefined): string
   return remMinutes > 0 ? `${hours}h ${remMinutes}m` : `${hours}h`;
 }
 
-export function formatTimecode(seconds: number): string {
-  const safe = Number.isFinite(seconds) && seconds > 0 ? Math.round(seconds) : 0;
-  const hours = Math.floor(safe / 3600);
-  const mins = Math.floor((safe % 3600) / 60);
-  const secs = safe % 60;
-  if (hours > 0) {
-    return `${hours}:${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
-  }
-  return `${mins}:${String(secs).padStart(2, "0")}`;
-}
-
 export function formatShotRangeLabel(shot: Pick<AssistShotRead, "start_s" | "end_s">): string {
   const startLabel = formatTimecode(shot.start_s);
   const endLabel = formatTimecode(shot.end_s);
@@ -180,15 +170,6 @@ export function formatShotRangeLabel(shot: Pick<AssistShotRead, "start_s" | "end
     return `${shot.start_s.toFixed(1)}s -> ${shot.end_s.toFixed(1)}s`;
   }
   return `${startLabel} -> ${endLabel}`;
-}
-
-function formatClipTimecode(seconds: number): string {
-  const tenths = Math.round(seconds * 10);
-  return `${formatTimecode(Math.floor(tenths / 10))}.${tenths % 10}`;
-}
-
-export function formatClip(clip: AssistClipRange): string {
-  return `${formatClipTimecode(clip.start_s)} -> ${formatClipTimecode(clip.end_s)}`;
 }
 
 export function mergePostTextWithContext(

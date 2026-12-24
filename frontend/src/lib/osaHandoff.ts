@@ -12,6 +12,7 @@ import {
   seedCapturedDateTime,
   uploadProofImage,
   uploadSourceFile,
+  type ClipRange,
   type LinkDraft,
   type SourceDraft,
   type SourceRole,
@@ -86,6 +87,7 @@ function linksToDrafts(source: ParsedOsaSource): LinkDraft[] {
 async function stageParsedSource(
   source: ParsedOsaSource,
   role: SourceRole,
+  clips: ClipRange[] | null,
   cameraPosition: { lat: number; lng: number } | null,
   capturedAt: string | null,
   tags: Tag[],
@@ -118,6 +120,7 @@ async function stageParsedSource(
     ...base,
     title: source.title,
     role,
+    clips,
     captureDevice: source.captureDevice,
     ...seedCapturedDateTime(capturedAt),
     storedCapturedAt: capturedAt,
@@ -144,6 +147,7 @@ export async function stageOsaEventToDraft(
       await stageParsedSource(
         ref.source,
         ref.role ?? "direct",
+        ref.clips,
         ref.cameraPosition,
         ref.capturedAt,
         options.tags,
@@ -207,6 +211,7 @@ export async function stageOsaSourcesToDraft(
       await stageParsedSource(
         source,
         "direct",
+        null,
         source.capturePosition,
         source.capturedAt,
         options.tags,

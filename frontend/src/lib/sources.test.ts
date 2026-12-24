@@ -72,6 +72,7 @@ describe("sourceCreatePayload", () => {
       source_id: null,
       title: "",
       role: "direct",
+      clips: null,
       capture_device: "drone",
       // An untouched instant keeps its seconds.
       captured_at: "2026-05-09T15:40:27Z",
@@ -660,5 +661,17 @@ describe("withSourcePublishEventIds", () => {
     expect(updated[0]).toEqual({ ...kept, publish_event_ids: ["ev1"] });
     expect(updated[1]).toEqual({ ...attached, publish_event_ids: ["ev1", "ev2"] });
     expect(updated[2]).toEqual(fresh);
+  });
+});
+
+describe("cited source clips", () => {
+  it("treats clips as a citation edit rather than a source content edit", () => {
+    const clips = [{ start_s: 3.5, end_s: 8.0 }];
+    const edited: SourceDraft = { ...sourceDraftFrom(STORED), clips };
+
+    expect(sourceCreatePayload(edited).clips).toEqual(clips);
+    expect(sourceContentChanged(STORED, edited)).toBe(false);
+    expect(sourcesChanged([STORED], [edited])).toBe(true);
+    expect(sourcesChanged([{ ...STORED, clips }], [edited])).toBe(false);
   });
 });

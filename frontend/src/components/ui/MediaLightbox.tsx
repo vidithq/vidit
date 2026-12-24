@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/Button";
 import { MediaDownloadButton } from "@/components/ui/MediaDownloadButton";
 import { Overlay } from "@/components/ui/Overlay";
 import { VideoPlayer } from "@/components/ui/VideoPlayer";
+import type { ClipRange } from "@/lib/clips";
 import { displayUrlsFor } from "@/lib/mediaUrls";
 import type { Media } from "@/types";
 
@@ -74,6 +75,7 @@ const MEDIA_FRAME = "relative h-[80dvh] w-[85vw] max-w-4xl";
 export function MediaLightboxBody({
   source,
   alt = "",
+  clips,
   zoom = 1,
   offset = { x: 0, y: 0 },
   onZoomChange,
@@ -81,6 +83,7 @@ export function MediaLightboxBody({
 }: {
   source: LightboxSource;
   alt?: string;
+  clips?: readonly ClipRange[] | null;
   zoom?: number;
   offset?: { x: number; y: number };
   onZoomChange?: (next: number) => void;
@@ -166,6 +169,7 @@ export function MediaLightboxBody({
         src={src}
         source={media ?? { src, filename }}
         title={alt || filename}
+        clips={clips}
         className={MEDIA_FRAME}
       />
     );
@@ -226,11 +230,13 @@ export function MediaLightboxBody({
 export function MediaLightbox({
   source,
   alt = "",
+  clips,
   onClose,
 }: {
   source: LightboxSource;
   /** Alt text for an image, and the dialog's name. */
   alt?: string;
+  clips?: readonly ClipRange[] | null;
   onClose: () => void;
 }) {
   const { src, isVideo, media, filename } = resolveSource(source);
@@ -290,6 +296,7 @@ export function MediaLightbox({
       <MediaLightboxBody
         source={source}
         alt={alt}
+        clips={clips}
         zoom={zoom}
         offset={offset}
         onZoomChange={isVideo ? undefined : setZoom}

@@ -47,6 +47,7 @@ ArchiveProvider = Literal["wayback", "archive_today", "ghostarchive", "other"]
 # generated into the frontend's ``lib/api-constants.ts``.
 MAX_SOURCES_PER_EVENT = 10
 MAX_LINKS_PER_SOURCE = 10
+MAX_CLIPS_PER_SOURCE = 20
 # Input caps: the columns are unbounded ``Text``.
 SOURCE_URL_MAX_LENGTH = 2000
 SOURCE_TITLE_MAX_LENGTH = 255
@@ -70,6 +71,7 @@ class EventSource(Base):
         ForeignKey("sources.id", ondelete="CASCADE"), primary_key=True
     )
     role: Mapped[SourceRole | None] = mapped_column(String(10))
+    clips: Mapped[list[dict[str, Any]] | None] = mapped_column(JSONB)
     position: Mapped[int] = mapped_column(SmallInteger, default=0, server_default=text("0"))
 
     event = relationship("Event", back_populates="event_sources")

@@ -3950,13 +3950,6 @@ export interface components {
             /** Radius M */
             radius_m: number;
         };
-        /** AssistClipRange */
-        AssistClipRange: {
-            /** End S */
-            end_s: number;
-            /** Start S */
-            start_s: number;
-        };
         /** AssistConfigRead */
         AssistConfigRead: {
             /** Enabled */
@@ -4103,7 +4096,7 @@ export interface components {
              * Clip Ranges
              * @default null
              */
-            clip_ranges: components["schemas"]["AssistClipRange"][] | null;
+            clip_ranges: components["schemas"]["ClipRange"][] | null;
             /**
              * Context
              * @default null
@@ -4220,7 +4213,7 @@ export interface components {
              * Clip Ranges
              * @description Selected clips of the video. Null when the run uses the full video.
              */
-            clip_ranges?: components["schemas"]["AssistClipRange"][] | null;
+            clip_ranges?: components["schemas"]["ClipRange"][] | null;
             /** Context */
             context?: string | null;
             /**
@@ -4680,6 +4673,16 @@ export interface components {
             /** Title */
             title: string;
         };
+        /**
+         * ClipRange
+         * @description One time range inside a video or audio source, in seconds from the start.
+         */
+        ClipRange: {
+            /** End S */
+            end_s: number;
+            /** Start S */
+            start_s: number;
+        };
         /** CodedErrorDetail */
         CodedErrorDetail: {
             code: components["schemas"]["ErrorCode"];
@@ -4935,6 +4938,8 @@ export interface components {
             capture_position: components["schemas"]["CoordsRead"] | null;
             /** Captured At */
             captured_at: string | null;
+            /** Clips */
+            clips?: components["schemas"]["ClipRange"][] | null;
             /**
              * Created At
              * Format: date-time
@@ -5256,6 +5261,8 @@ export interface components {
             capture_position?: components["schemas"]["CoordsRead"] | null;
             /** Captured At */
             captured_at?: string | null;
+            /** Clips */
+            clips?: components["schemas"]["ClipRange"][] | null;
             /** Is Graphic */
             is_graphic?: boolean | null;
             /** Links */
@@ -6290,6 +6297,8 @@ export interface components {
             captured_at: string | null;
             /** Case Citation Count */
             case_citation_count: number;
+            /** Clips */
+            clips?: components["schemas"]["ClipRange"][] | null;
             /**
              * Created At
              * Format: date-time
@@ -6724,6 +6733,8 @@ export interface components {
             capture_position: components["schemas"]["CoordsRead"] | null;
             /** Captured At */
             captured_at: string | null;
+            /** Clips */
+            clips?: components["schemas"]["ClipRange"][] | null;
             /**
              * Created At
              * Format: date-time
@@ -6773,6 +6784,8 @@ export interface components {
             capture_position: components["schemas"]["CoordsRead"] | null;
             /** Captured At */
             captured_at: string | null;
+            /** Clips */
+            clips?: components["schemas"]["ClipRange"][] | null;
             /**
              * Created At
              * Format: date-time
@@ -6965,6 +6978,8 @@ export interface components {
             capture_position?: components["schemas"]["CoordsCreate"] | null;
             /** Captured At */
             captured_at?: string | null;
+            /** Clips */
+            clips?: components["schemas"]["ClipRange"][] | null;
             /** Id */
             id?: string | null;
             /**
@@ -7043,6 +7058,8 @@ export interface components {
             cited_events: components["schemas"]["CitedEventRead"][];
             /** Citing Events */
             citing_events: components["schemas"]["CitingEventRead"][];
+            /** Clips */
+            clips?: components["schemas"]["ClipRange"][] | null;
             /**
              * Created At
              * Format: date-time
@@ -7144,6 +7161,8 @@ export interface components {
             captured_at: string | null;
             /** Case Citation Count */
             case_citation_count: number;
+            /** Clips */
+            clips?: components["schemas"]["ClipRange"][] | null;
             /**
              * Created At
              * Format: date-time
@@ -7270,6 +7289,8 @@ export interface components {
             capture_position: components["schemas"]["CoordsRead"] | null;
             /** Captured At */
             captured_at: string | null;
+            /** Clips */
+            clips?: components["schemas"]["ClipRange"][] | null;
             /** Current Version No */
             current_version_no: number | null;
             /** Head Id */

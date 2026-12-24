@@ -48,6 +48,10 @@ export const FIELD_HELP = {
     text: "Direct: the act while it happens. Indirect: its direct consequences, after the fact (smoke, damage, wreckage). Context: anything else, such as an image from before, a portrait that identifies a victim, or an article or statement without media.",
     label: "What is the source role?",
   },
+  source_clips: {
+    text: "Optional. Time ranges inside a video or audio source that show this event, useful when several events cite different cuts of one compilation.",
+    label: "What are source clips?",
+  },
   capture_device: {
     text: "Optional. What captured the image or video: smartphone, camera, static camera (CCTV or webcam), drone, aircraft (plane, helicopter, or aerial photo), satellite, dashcam, or body / helmet cam. Leave blank when the source is not a capture or the device is unknown.",
     label: "What is the capture device?",

@@ -465,3 +465,51 @@ describe("SourceEditor as a site source", () => {
     expect(onImportLink).toHaveBeenCalledWith({ url, index: 0, kinds: [] });
   });
 });
+
+describe("SourceEditor cited clips", () => {
+  it("shows Edit clips and Clear for an event video source and hides them on standalone source", () => {
+    const update = vi.fn();
+    const videoDraft = {
+      ...newSourceDraft(),
+      clips: [{ start_s: 3.5, end_s: 8.0 }],
+      file: {
+        state: "stored" as const,
+        media: {
+          id: "m-vid",
+          storage_url: "https://media.test/clip.mp4",
+          kind: "video" as const,
+          role: "source" as const,
+          sha256: "a".repeat(64),
+          original_sha256: null,
+          mime: "video/mp4",
+          original_filename: "clip.mp4",
+        },
+      },
+    };
+    const { rerender } = render(
+      <SourceEditor
+        draft={videoDraft}
+        index={0}
+        update={update}
+        onPickFile={() => {}}
+        onImportLink={() => {}}
+      />,
+    );
+    expect(screen.getByText("0:03.5 -> 0:08.0")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Edit clips" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Clear" }));
+    expect(update).toHaveBeenCalledWith({ clips: null });
+
+    rerender(
+      <SourceEditor
+        draft={videoDraft}
+        index={0}
+        variant="source"
+        update={update}
+        onPickFile={() => {}}
+        onImportLink={() => {}}
+      />,
+    );
+    expect(screen.queryByRole("button", { name: "Edit clips" })).not.toBeInTheDocument();
+  });
+});

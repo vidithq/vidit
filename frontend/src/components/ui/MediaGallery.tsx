@@ -5,6 +5,7 @@ import Image from "next/image";
 
 import type { Media } from "@/types";
 import { cn } from "@/lib/cn";
+import type { ClipRange } from "@/lib/clips";
 import { displayUrlsFor } from "@/lib/mediaUrls";
 import { GraphicContentGate } from "@/components/ui/GraphicContentGate";
 import { MediaDownloadButton } from "@/components/ui/MediaDownloadButton";
@@ -51,6 +52,7 @@ export function MediaGallery({
   isGraphic = false,
   grow = false,
   poster,
+  clips,
 }: {
   media: Media | null;
   /** Alt text for image media (the entity title). */
@@ -60,6 +62,8 @@ export function MediaGallery({
   grow?: boolean;
   /** Optional poster image URL for video tiles. */
   poster?: string;
+  /** Optional cited clip ranges highlighted on video tiles. */
+  clips?: readonly ClipRange[] | null;
 }) {
   const itemHeight = compact ? "h-40" : grow ? "aspect-video" : "h-48";
   const [viewing, setViewing] = useState(false);
@@ -127,6 +131,7 @@ export function MediaGallery({
           title={alt}
           poster={poster}
           compact={compact}
+          clips={clips}
           onExpand={() => setViewing(true)}
           onAspectRatio={grow && !compact ? setClip : undefined}
         />
@@ -138,7 +143,9 @@ export function MediaGallery({
     <>
       {/* Full interstitial in both variants: the panel's 160px tile fits it. */}
       {isGraphic ? <GraphicContentGate>{tile}</GraphicContentGate> : tile}
-      {viewing && <MediaLightbox source={m} alt={alt} onClose={() => setViewing(false)} />}
+      {viewing && (
+        <MediaLightbox source={m} alt={alt} clips={clips} onClose={() => setViewing(false)} />
+      )}
     </>
   );
 }

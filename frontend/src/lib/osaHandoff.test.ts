@@ -195,10 +195,17 @@ describe("stageOsaEventToDraft and stageOsaSourcesToDraft", () => {
         {
           source: bundledSource,
           role: "direct",
+          clips: [{ start_s: 3.5, end_s: 8.0 }],
           cameraPosition: { lat: 48.47, lng: 35.05 },
           capturedAt: "2026-05-01T10:15:00Z",
         },
-        { source: missingMediaSource, role: "indirect", cameraPosition: null, capturedAt: null },
+        {
+          source: missingMediaSource,
+          role: "indirect",
+          clips: null,
+          cameraPosition: null,
+          capturedAt: null,
+        },
       ],
     };
 
@@ -223,6 +230,8 @@ describe("stageOsaEventToDraft and stageOsaSourcesToDraft", () => {
       upload: { id: "up-src" },
     });
     expect(handoff.draft.sources[0].captureLat).toBe("48.47");
+    expect(handoff.draft.sources[0].clips).toEqual([{ start_s: 3.5, end_s: 8.0 }]);
+    expect(handoff.draft.sources[1].clips).toBeNull();
     expect(handoff.draft.sources[0].capturedDate).toBe("2026-05-01");
     expect(handoff.draft.sources[0].capturedTime).toBe("10:15");
     expect(handoff.draft.sources[0].links[0].postedDate).toBe("2026-05-01");

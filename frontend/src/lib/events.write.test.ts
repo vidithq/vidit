@@ -28,6 +28,7 @@ const SOURCE: SourceCreate = {
   source_id: null,
   title: "",
   role: "direct",
+  clips: null,
   capture_device: "drone",
   captured_at: null,
   capture_position: { lat: 50.1, lng: 30.2 },

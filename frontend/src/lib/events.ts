@@ -215,6 +215,7 @@ function snapshotSource(
     id: `v${versionNo}-${index}`,
     title: entry.title ?? "",
     role: entry.role ?? null,
+    clips: entry.clips ?? null,
     capture_device: entry.capture_device ?? null,
     captured_at: entry.captured_at ?? null,
     capture_position: entry.capture_position ?? null,
@@ -331,6 +332,7 @@ const sourceKeys = (view: EventDetail): string[] =>
     JSON.stringify([
       s.title,
       s.role,
+      s.clips && s.clips.length > 0 ? s.clips.map((c) => [c.start_s, c.end_s]) : null,
       s.capture_device,
       instantKey(s.captured_at),
       s.capture_position ? [s.capture_position.lat, s.capture_position.lng] : null,

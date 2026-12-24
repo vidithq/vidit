@@ -17,6 +17,7 @@ import { LIST_TILE } from "@/components/ui/form-styles";
 import { TAPPABLE_HOVER } from "@/components/ui/styles";
 
 import { cn } from "@/lib/cn";
+import { formatClip } from "@/lib/clips";
 import { formatDate, formatInstant, formatInstantOrDate, safeHostname } from "@/lib/format";
 import { downloadSourceOsa } from "@/lib/osa";
 import { sourceHref } from "@/lib/routes";
@@ -64,6 +65,7 @@ export function SourceBlock({
   linkToSource = true,
   poster,
   roleControl,
+  clipsControl,
   className,
   children,
 }: {
@@ -92,6 +94,8 @@ export function SourceBlock({
   poster?: string;
   /** Sets the role in place of reading it, in a form that cites the source as it stands. */
   roleControl?: ReactNode;
+  /** Sets the cited clips in place of reading them, in a form that cites the source as it stands. */
+  clipsControl?: ReactNode;
   className?: string;
   /** More rows, after the source's own. */
   children?: ReactNode;
@@ -115,6 +119,7 @@ export function SourceBlock({
         isGraphic={source.is_graphic}
         grow={wide}
         poster={poster}
+        clips={source.clips}
       />
     );
   const file =
@@ -125,7 +130,13 @@ export function SourceBlock({
     );
   const rows = (
     <>
-      <SourceRows source={source} name={name} compact={compact} roleControl={roleControl} />
+      <SourceRows
+        source={source}
+        name={name}
+        compact={compact}
+        roleControl={roleControl}
+        clipsControl={clipsControl}
+      />
       {children}
     </>
   );
@@ -251,19 +262,41 @@ function SourceRows({
   name,
   compact,
   roleControl,
+  clipsControl,
 }: {
   source: Source;
   name: string;
   compact: boolean;
   roleControl?: ReactNode;
+  clipsControl?: ReactNode;
 }) {
   const captureDevice = source.capture_device ? captureDeviceLabel(source) : null;
   const position = source.capture_position;
+  const clips = source.clips;
   return (
     <>
       {(roleControl || source.role) && (
         <DetailRow {...SOURCE_FIELDS.role} compact={compact} align="center">
           {roleControl ?? (source.role && <Pill tone="neutral">{ROLE_LABELS[source.role]}</Pill>)}
+        </DetailRow>
+      )}
+      {(clipsControl || (clips && clips.length > 0)) && (
+        <DetailRow {...SOURCE_FIELDS.clips} compact={compact} align="center">
+          {clipsControl ? (
+            <div className="relative z-20 ml-auto">{clipsControl}</div>
+          ) : (
+            <div className="flex flex-wrap justify-end gap-1">
+              {clips!.map((clip, i) => (
+                <Pill
+                  key={`${clip.start_s}-${clip.end_s}-${i}`}
+                  tone="neutral"
+                  className="tabular-nums"
+                >
+                  {formatClip(clip)}
+                </Pill>
+              ))}
+            </div>
+          )}
         </DetailRow>
       )}
       {captureDevice && (
