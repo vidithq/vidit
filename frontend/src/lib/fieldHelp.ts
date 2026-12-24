@@ -346,7 +346,7 @@ export const FIELD_HELP = {
     sources: [MAP_SOURCES.nasaFirms, MAP_SOURCES.nasaGibs],
   },
   assist_source: {
-    text: "Paste a link from an X, public Telegram, TikTok, or Facebook post and click Import. Add more posts with Add post; on multi-shot videos, drag across the cuts showing the target scene.",
+    text: "Paste a link from an X, public Telegram, TikTok, or Facebook post and click Import. Add more posts with Add source; on multi-shot videos, drag across the cuts showing the target scene.",
     label: "What goes in Assist Source?",
   },
   assist_context: {
