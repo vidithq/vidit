@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { apiFetchPage } from "@/test/apiStub";
@@ -218,5 +218,67 @@ describe("<AdminAssistTab>", () => {
     expect(screen.getByText("Avg cost / located (24h)")).toBeInTheDocument();
     expect(screen.getByText("Peak: 2/hr")).toBeInTheDocument();
     expect(screen.queryByText(/vs prev/)).not.toBeInTheDocument();
+  });
+
+  it("loads the next page of assist runs with &cursor= on Show more", async () => {
+    apiFetchPage.mockReset();
+    apiFetchPage
+      .mockResolvedValueOnce({
+        items: [
+          {
+            id: "run-1",
+            mode: "geolocate",
+            status: "succeeded",
+            outcome: "place",
+            source_kind: "link",
+            title: "Page one run",
+            author_username: "analyst",
+            cost_usd: 1.0,
+            duration_s: 50,
+            published_event_id: null,
+            published_event_status: null,
+            error_message: null,
+            created_at: "2026-12-17T09:00:00Z",
+          },
+        ],
+        nextCursor: "cur-2",
+      })
+      .mockResolvedValueOnce({
+        items: [
+          {
+            id: "run-2",
+            mode: "prove",
+            status: "succeeded",
+            outcome: "place",
+            source_kind: "link",
+            title: "Page two run",
+            author_username: "analyst",
+            cost_usd: 0.5,
+            duration_s: 20,
+            published_event_id: null,
+            published_event_status: null,
+            error_message: null,
+            created_at: "2026-12-17T08:00:00Z",
+          },
+        ],
+        nextCursor: null,
+      });
+
+    render(<AdminAssistTab stats={SAMPLE_STATS} error={null} windowDays={30} />);
+
+    expect(await screen.findByRole("link", { name: "Page one run" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Show more" }));
+
+    expect(await screen.findByRole("link", { name: "Page two run" })).toBeInTheDocument();
+    expect(apiFetchPage).toHaveBeenNthCalledWith(
+      1,
+      "/admin/assist-runs?limit=30",
+      expect.any(Object),
+    );
+    expect(apiFetchPage).toHaveBeenNthCalledWith(
+      2,
+      "/admin/assist-runs?limit=30&cursor=cur-2",
+      expect.any(Object),
+    );
   });
 });

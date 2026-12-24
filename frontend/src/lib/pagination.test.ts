@@ -1,5 +1,27 @@
 import { describe, it, expect } from "vitest";
-import { nextCursor } from "./pagination";
+import { nextCursor, withCursor } from "./pagination";
+
+describe("withCursor", () => {
+  it("returns base unchanged when cursor is null", () => {
+    expect(withCursor("/admin/invite-codes", null)).toBe("/admin/invite-codes");
+    expect(withCursor("/admin/assist-runs?limit=30", null)).toBe("/admin/assist-runs?limit=30");
+  });
+
+  it("appends cursor with ? when base has no query string", () => {
+    expect(withCursor("/admin/invite-codes", "abc+1/2")).toBe(
+      "/admin/invite-codes?cursor=abc%2B1%2F2"
+    );
+  });
+
+  it("appends cursor with & when base already has query parameters", () => {
+    expect(withCursor("/admin/assist-runs?limit=30", "abc+1/2")).toBe(
+      "/admin/assist-runs?limit=30&cursor=abc%2B1%2F2"
+    );
+    expect(withCursor("/admin/audit-log?limit=20&scope=admin", "cur1")).toBe(
+      "/admin/audit-log?limit=20&scope=admin&cursor=cur1"
+    );
+  });
+});
 
 describe("nextCursor", () => {
   it("pulls the cursor out of a rel=next link", () => {
