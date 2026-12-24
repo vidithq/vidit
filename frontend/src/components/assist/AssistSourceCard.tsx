@@ -415,7 +415,7 @@ export function AssistSourceCard({
                         setAdding(true);
                       }}
                     >
-                      Add post
+                      Add source
                     </Button>
                   )}
                 </div>
@@ -481,7 +481,7 @@ export function AssistSourceCard({
           )}
         </Card>
         {adding && (
-          <Dialog title="Add post" onClose={cancel}>
+          <Dialog title="Add source" onClose={cancel}>
             {linkField}
             <FieldError alert>{error}</FieldError>
           </Dialog>

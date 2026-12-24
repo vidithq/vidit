@@ -74,7 +74,7 @@ const ASSIST_TOUR_STEPS: readonly WalkthroughStep<AssistTourTarget>[] = [
   {
     target: "source",
     title: "Source",
-    body: "Paste a link from an X, public Telegram, TikTok, or Facebook post and click Import. Use Add post to bring in additional posts.",
+    body: "Paste a link from an X, public Telegram, TikTok, or Facebook post and click Import. Use Add source to bring in additional posts.",
   },
   {
     target: "context",

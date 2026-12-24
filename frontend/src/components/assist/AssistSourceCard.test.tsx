@@ -425,7 +425,7 @@ describe("Post links", () => {
     click("Import");
     await screen.findByText("1 photo");
 
-    click("Add post");
+    click("Add source");
     typeLink(POST);
     click("Import");
     expect(screen.getByRole("alert")).toHaveTextContent("already in use");

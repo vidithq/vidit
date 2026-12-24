@@ -42,7 +42,7 @@ const WORKSPACE_STEPS: NumberedStep[] = [
         <Link href="/assist" className={TEXT_LINK}>
           Assist
         </Link>
-        , paste a link from X, public Telegram, TikTok, or Facebook, and click Import. Use Add post
+        , paste a link from X, public Telegram, TikTok, or Facebook, and click Import. Use Add source
         for additional posts from the same scene. Local file uploads are not accepted.
       </>
     ),
