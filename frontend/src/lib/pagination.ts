@@ -4,7 +4,9 @@
  *  the API origin. */
 
 export function withCursor(base: string, cursor: string | null): string {
-  return cursor ? `${base}?cursor=${encodeURIComponent(cursor)}` : base;
+  if (!cursor) return base;
+  const sep = base.includes("?") ? "&" : "?";
+  return `${base}${sep}cursor=${encodeURIComponent(cursor)}`;
 }
 
 /** The `cursor` value of a `Link: rel="next"` header, or `null` (no header, no `next`
