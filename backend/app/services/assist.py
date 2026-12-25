@@ -884,9 +884,9 @@ def _prepare_retry_input(
     engine_title = _clean_context_text(cleaned_title)
     for upload_id in dict.fromkeys(additional_upload_ids):
         upload, post_url = _staged_link_file(uploads, upload_id)
-        mime = upload.mime or content_type_of_key(upload.storage_key)
-        if not mime or not OSA_MIME_PATTERN.fullmatch(mime):
-            mime = "image/jpeg" if upload.kind == "image" else "video/mp4"
+        upload_mime = upload.mime or content_type_of_key(upload.storage_key)
+        if not upload_mime or not OSA_MIME_PATTERN.fullmatch(upload_mime):
+            upload_mime = "image/jpeg" if upload.kind == "image" else "video/mp4"
         sha256 = (upload.sha256 or "").strip().lower()
         if not OSA_SHA256_PATTERN.fullmatch(sha256):
             raise AssistInvalidInputError("Staged upload has an invalid digest.")
@@ -895,10 +895,10 @@ def _prepare_retry_input(
         if get_storage().head_size(upload.storage_key) is None:
             raise AssistInvalidInputError("Staged upload file is missing from storage.")
 
-        media_entry: dict[str, Any] = {"sha256": sha256, "mime": mime}
+        media_entry: dict[str, Any] = {"sha256": sha256, "mime": upload_mime}
         if upload.original_sha256 and OSA_SHA256_PATTERN.fullmatch(upload.original_sha256.lower()):
             media_entry["original_sha256"] = upload.original_sha256.lower()
-        media_entry["filename"] = _neutral_media_filename(mime, upload.kind)
+        media_entry["filename"] = _neutral_media_filename(upload_mime, upload.kind)
 
         link_entry: dict[str, Any] = {"url": post_url}
         if upload.source_posted_at is not None:
@@ -911,12 +911,12 @@ def _prepare_retry_input(
         if engine_title is not None:
             source_entry["title"] = engine_title
         source_entries.append(source_entry)
-        media_streams[sha256] = (_stream_storage_key(upload.storage_key), mime)
+        media_streams[sha256] = (_stream_storage_key(upload.storage_key), upload_mime)
         kinds.append(upload.kind)
         merged_source_media.append(
             _PreparedMedia(
                 kind=upload.kind,
-                mime=mime,
+                mime=upload_mime,
                 storage_key=upload.storage_key,
                 source_index=len(source_entries) - 1,
                 source_url=post_url if post_url != prev.source_url else None,

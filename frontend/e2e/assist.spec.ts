@@ -42,7 +42,8 @@ test.describe("assist", () => {
     await answerWith(page, "/assist/runs/original/retry-proof", retry);
     await answerWith(page, "/assist/runs/retry", retry);
     await page.goto("/assist/original");
-    await expect(page.getByText("Unverified location", { exact: true })).toBeVisible();
+    await expect(page.getByText("Unverified", { exact: true }).first()).toBeVisible();
+    await expect(page.getByText("Station", { exact: true })).toBeVisible();
     await expect(page.getByText("Clock tower")).toBeVisible();
     await expectNoHorizontalOverflow(page);
     await page.getByRole("button", { name: "Retry proof only" }).click();
