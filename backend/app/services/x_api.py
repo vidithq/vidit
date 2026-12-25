@@ -54,6 +54,9 @@ _REAL_SNOWFLAKE_MIN_MS = 1_600_000_000_000
 STREAM_URL = f"{API_BASE}/tweets/search/stream"
 STREAM_RULES_URL = f"{API_BASE}/tweets/search/stream/rules"
 STREAM_RULE_MAX_LEN = 1024
+# X's recent search endpoint caps the `query` parameter at 512 characters on pay-per-use/Basic,
+# whereas filtered stream rules allow 1,024 characters.
+RECENT_SEARCH_QUERY_MAX_LEN = 512
 _VALID_HANDLE_RE = re.compile(r"^[a-z0-9_]{1,15}$")
 STREAM_PARAMS: dict[str, str] = {
     "tweet.fields": (
@@ -302,6 +305,10 @@ def search_recent_mentions(
     client: httpx.Client | None = None,
 ) -> list[Mention]:
     """Recent posts matching ``query`` newer than ``since_id``, oldest first."""
+    if len(query) > RECENT_SEARCH_QUERY_MAX_LEN:
+        raise ValueError(
+            f"recent search query length {len(query)} exceeds {RECENT_SEARCH_QUERY_MAX_LEN}"
+        )
     effective_since = (
         since_id if since_id is not None and _since_id_within_recent_window(since_id) else None
     )

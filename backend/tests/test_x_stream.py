@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import threading
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -11,10 +12,10 @@ import httpx
 import pytest
 
 from app.config import settings
-from app.models.bot_mention import BotMention
+from app.models.bot_mention import BotCatchUpCursor, BotMention
 from app.services import bot, x_stream
 from app.services.tweet_ingest import x_post
-from app.services.x_api import StreamRule
+from app.services.x_api import RECENT_SEARCH_QUERY_MAX_LEN, StreamRule
 from tests._fixtures import BOT_USER_ID, bot_settings, clear_bot_state
 
 
@@ -356,3 +357,196 @@ def test_run_stream_loop_syncs_on_viral_trip_and_catches_up_on_reconnect(db, mak
     finally:
         x_stream._INITIAL_BACKOFF_S = monkey_backoff
         clear_bot_state({viral_id: {}}, unfinished=True)
+
+
+def test_catch_up_splits_linked_handles_within_recent_search_cap(db, make_user, monkeypatch):
+    handles = [f"cap{i:02d}{uuid.uuid4().hex[:6]}" for i in range(40)]
+    for i, handle in enumerate(handles):
+        make_user(f"cap_analyst_{i}_{uuid.uuid4().hex[:6]}", x_handle=handle)
+
+    # Confirm the combined set exceeds the recent search limit while fitting in one stream rule.
+    full_rules = x_stream.build_linked_rules(settings.x_bot_handle, handles)
+    assert len(full_rules) == 1
+    assert len(full_rules[0]) > RECENT_SEARCH_QUERY_MAX_LEN
+
+    monkeypatch.setattr(settings, "x_stream_enabled", True)
+    mention_id_1 = "9200000000000000031"
+    mention_id_2 = "9200000000000000032"
+    seen_queries: list[str] = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        query = req.url.params["query"]
+        assert len(query) <= RECENT_SEARCH_QUERY_MAX_LEN
+        idx = len(seen_queries)
+        seen_queries.append(query)
+        if idx == 0:
+            return httpx.Response(
+                200,
+                json={
+                    "data": [
+                        {
+                            "id": mention_id_1,
+                            "author_id": "u1",
+                            "text": "@viditbot geolocate",
+                            "conversation_id": mention_id_1,
+                        }
+                    ],
+                    "includes": {"users": [{"id": "u1", "username": handles[0]}]},
+                    "meta": {},
+                },
+            )
+        if idx == 1:
+            return httpx.Response(
+                200,
+                json={
+                    "data": [
+                        {
+                            "id": mention_id_2,
+                            "author_id": "u2",
+                            "text": "@viditbot geolocate",
+                            "conversation_id": mention_id_2,
+                        },
+                        {
+                            "id": mention_id_1,
+                            "author_id": "u1",
+                            "text": "@viditbot geolocate",
+                            "conversation_id": mention_id_1,
+                        },
+                    ],
+                    "includes": {
+                        "users": [
+                            {"id": "u1", "username": handles[0]},
+                            {"id": "u2", "username": handles[-1]},
+                        ]
+                    },
+                    "meta": {},
+                },
+            )
+        return httpx.Response(200, json={"meta": {}})
+
+    try:
+        with httpx.Client(transport=httpx.MockTransport(handler)) as read:
+            outcome = bot.catch_up(db, x_read_client=read)
+
+        assert len(seen_queries) >= 2
+        joined_queries = " ".join(seen_queries)
+        for handle in handles:
+            assert f"from:{handle}" in joined_queries
+        assert (outcome.mentions_seen, outcome.queued) == (2, 2)
+        assert (
+            db.query(BotMention)
+            .filter(BotMention.mention_post_id.in_([int(mention_id_1), int(mention_id_2)]))
+            .count()
+            == 2
+        )
+        cursor = db.get(BotCatchUpCursor, 1)
+        assert cursor is not None
+        assert cursor.newest_post_id == int(mention_id_2)
+    finally:
+        clear_bot_state({mention_id_1: {}, mention_id_2: {}}, unfinished=True)
+
+
+def test_run_stream_loop_reconnects_when_catch_up_fails_and_ingests_live_mention(
+    db, make_user, caplog
+):
+    handle = f"rec{uuid.uuid4().hex[:8]}"
+    make_user("reconnect_analyst", x_handle=handle)
+    stop = threading.Event()
+    guard = x_stream.ViralGuard()
+
+    live_id = "9200000000000000040"
+    stream_calls = {"count": 0}
+    search_calls: list[str] = []
+
+    live_line = json.dumps(
+        {
+            "data": {
+                "id": live_id,
+                "author_id": "u4",
+                "text": "@viditbot geolocate",
+                "created_at": "2026-12-24T00:02:00.000Z",
+                "conversation_id": live_id,
+            },
+            "includes": {"users": [{"id": "u4", "username": handle}]},
+            "matching_rules": [{"id": "r1", "tag": x_stream.LINKED_RULE_TAG}],
+        }
+    )
+
+    class _EmitThenStopStream(httpx.SyncByteStream):
+        def __iter__(self):
+            yield f"{live_line}\n".encode()
+            stop.set()
+            yield b"\n"
+
+    def stream_handler(_req: httpx.Request) -> httpx.Response:
+        stream_calls["count"] += 1
+        if stream_calls["count"] == 1:
+            return httpx.Response(200, content=b"\n")
+        return httpx.Response(200, stream=_EmitThenStopStream())
+
+    def control_handler(req: httpx.Request) -> httpx.Response:
+        if "/stream/rules" in str(req.url):
+            if req.method == "GET":
+                return httpx.Response(200, json={"data": []})
+            body = json.loads(req.content)
+            if "add" in body:
+                return httpx.Response(
+                    201,
+                    json={
+                        "data": [
+                            {"id": f"r{i}", "value": r["value"], "tag": r["tag"]}
+                            for i, r in enumerate(body["add"])
+                        ]
+                    },
+                )
+            return httpx.Response(200, json={"meta": {}})
+        search_calls.append(str(req.url))
+        return httpx.Response(400, json={"detail": "bad query"})
+
+    class _NoCloseSession:
+        def __getattr__(self, name: str):
+            return getattr(db, name)
+
+        def close(self) -> None:
+            pass
+
+    monkey_backoff = x_stream._INITIAL_BACKOFF_S
+    settings_prev = settings.x_stream_enabled
+    x_stream._INITIAL_BACKOFF_S = 0.01
+    settings.x_stream_enabled = True
+    try:
+        with caplog.at_level(logging.ERROR, logger="app.services.x_stream"):
+            x_stream.run_stream_loop(
+                stop,
+                session_factory=_NoCloseSession,
+                stream_client_factory=lambda: httpx.Client(
+                    transport=httpx.MockTransport(stream_handler)
+                ),
+                control_client_factory=lambda: httpx.Client(
+                    transport=httpx.MockTransport(control_handler)
+                ),
+                guard=guard,
+            )
+
+        assert stream_calls["count"] == 2
+        assert len(search_calls) == 1
+        errors = [
+            r
+            for r in caplog.records
+            if r.levelno == logging.ERROR and "X stream reconnect catch-up failed" in r.getMessage()
+        ]
+        assert len(errors) == 1
+        assert errors[0].exc_info is not None
+        assert db.query(BotMention).filter(BotMention.mention_post_id == int(live_id)).count() == 1
+        cached = x_post.fetch_post(
+            live_id,
+            client=httpx.Client(
+                transport=httpx.MockTransport(lambda _req: (_ for _ in ()).throw(AssertionError()))
+            ),
+        )
+        assert cached.post_id == live_id
+        assert cached.author == handle
+    finally:
+        x_stream._INITIAL_BACKOFF_S = monkey_backoff
+        settings.x_stream_enabled = settings_prev
+        clear_bot_state({live_id: {}}, unfinished=True)
