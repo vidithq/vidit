@@ -41,6 +41,7 @@ const deletedCode = {
     bot_detection_count: 0,
     draft_count: 0,
     geolocated_count: 3,
+    assist_run_count: 0,
     last_seen_at: null,
     deleted_at: "2026-10-20T10:00:00Z",
   },
@@ -164,5 +165,32 @@ describe("<OnboardingPanel>", () => {
       "21 Oct 2026, 02:15 UTC",
     );
     expect(screen.getByText("ana")).toHaveAttribute("title", "2 Oct 2026, 01:30 UTC");
+  });
+
+  it("shows the Assist runs column header and per-analyst counts", async () => {
+    apiFetchPage.mockResolvedValue({
+      items: [
+        code,
+        {
+          ...deletedCode,
+          id: "c2",
+          code: "fedcba654321",
+          redeemer: {
+            ...deletedCode.redeemer,
+            deleted_at: null,
+            assist_run_count: 4,
+          },
+        },
+      ],
+      nextCursor: null,
+    });
+    render(<OnboardingPanel />);
+
+    expect(await screen.findByTitle("Assist runs")).toBeInTheDocument();
+    const rows = screen.getAllByRole("row");
+    const unredeemedCells = within(rows[1]).getAllByRole("cell");
+    const redeemedCells = within(rows[2]).getAllByRole("cell");
+    expect(unredeemedCells[9]).toHaveTextContent("—");
+    expect(redeemedCells[9]).toHaveTextContent("4");
   });
 });

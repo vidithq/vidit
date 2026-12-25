@@ -9,6 +9,7 @@ from app.config import settings
 from app.dependencies import LAST_SEEN_THROTTLE
 from app.main import app
 from app.models.archive_import_job import ArchiveImportJob
+from app.models.assist_run import AssistRun
 from app.models.audit_log import ACTION_LOGIN, AuditLog
 from app.models.bot_mention import BotMention
 from app.models.event import (
@@ -278,7 +279,20 @@ def test_list_invite_codes_carries_redeemer_onboarding_stats(admin_user, regular
         created_event_count=3,
     )
     login_event = AuditLog(actor_id=regular_user.id, action=ACTION_LOGIN)
-    db.add_all([job, mention, login_event])
+    assist_geo = AssistRun(
+        user_id=regular_user.id,
+        mode="geolocate",
+        status="succeeded",
+        outcome="place",
+        source_kind="link",
+    )
+    assist_prove = AssistRun(
+        user_id=regular_user.id,
+        mode="prove",
+        status="failed",
+        source_kind="link",
+    )
+    db.add_all([job, mention, login_event, assist_geo, assist_prove])
     db.commit()
     make_event(db, author=regular_user, status=STATUS_DRAFT)
     make_event(db, author=regular_user)
@@ -293,6 +307,7 @@ def test_list_invite_codes_carries_redeemer_onboarding_stats(admin_user, regular
         assert redeemer["bot_detection_count"] == 3
         assert redeemer["draft_count"] == 1
         assert redeemer["geolocated_count"] == 1
+        assert redeemer["assist_run_count"] == 2
         assert regular_user.last_seen_at is None
         assert redeemer["last_seen_at"] is None
     finally:
@@ -318,6 +333,7 @@ def test_list_invite_codes_matches_mixed_case_user_x_handle(admin_user, regular_
         rows = client.get("/api/v1/admin/invite-codes", headers=login_as(client, admin_user)).json()
         row = next(r for r in rows if r["code"] == invite.code)
         assert row["redeemer"]["bot_detection_count"] == 2
+        assert row["redeemer"]["assist_run_count"] == 0
     finally:
         db.expire_all()
         db.query(BotMention).filter(BotMention.id == mention.id).delete()

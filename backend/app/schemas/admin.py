@@ -96,6 +96,8 @@ class AdminInviteRedeemerRead(BaseModel):
     draft_count: int
     # Live ``geolocated`` events they own.
     geolocated_count: int
+    # Total Assist runs launched by the account.
+    assist_run_count: int
     # Most recent authenticated request (``users.last_seen_at``); NULL if never seen.
     last_seen_at: datetime | None
     # Set while the account is soft-deleted.

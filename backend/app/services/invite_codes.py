@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session, joinedload
 
 from app.errors import CodedError
 from app.models.archive_import_job import ArchiveImportJob
+from app.models.assist_run import AssistRun
 from app.models.audit_log import (
     ACTION_INVITE_CREATED,
     ACTION_INVITE_DELETED,
@@ -159,6 +160,13 @@ def _redeemer_reads(db: Session, users: list[User]) -> dict[uuid.UUID, AdminInvi
         (owner_id, status_value): count for owner_id, status_value, count in event_rows
     }
     assist_quotas = user_assist_quota_reads(db, users)
+    assist_runs: dict[uuid.UUID, int] = {
+        user_id: int(count)
+        for user_id, count in db.query(AssistRun.user_id, func.count(AssistRun.id))
+        .filter(AssistRun.user_id.in_(ids))
+        .group_by(AssistRun.user_id)
+        .all()
+    }
 
     return {
         u.id: AdminInviteRedeemerRead(
@@ -184,6 +192,7 @@ def _redeemer_reads(db: Session, users: list[User]) -> dict[uuid.UUID, AdminInvi
             ),
             draft_count=by_status.get((u.id, STATUS_DRAFT), 0),
             geolocated_count=by_status.get((u.id, STATUS_GEOLOCATED), 0),
+            assist_run_count=assist_runs.get(u.id, 0),
             last_seen_at=u.last_seen_at,
             deleted_at=u.deleted_at,
         )

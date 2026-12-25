@@ -27,7 +27,7 @@ import {
   LABEL_TEXT,
 } from "@/components/ui/form-styles";
 import { ActionMenu } from "@/components/ui/ActionMenu";
-import { ActionIcon, Button } from "@/components/ui/Button";
+import { ACTION_ICONS, ActionIcon, Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { Input } from "@/components/ui/Input";
@@ -39,11 +39,11 @@ import { ErrorNotice } from "@/components/ui/ErrorNotice";
 import { PageLoading } from "@/components/ui/PageShell";
 import { formatDate, formatInstant } from "@/lib/format";
 
-const COLUMN_COUNT = 11;
+const COLUMN_COUNT = 12;
 
 // Header cell for the per-analyst stat columns: the app-wide glyph stands in for the label
-// (FileArchive imports, Bot detections, MapPin geolocations, AtSign X-bot detections from
-// mentions), kept as tooltip and for screen readers.
+// (FileArchive imports, AtSign bot drafts, Bot drafts, MapPin geolocations, ACTION_ICONS.assist
+// Assist runs), kept as tooltip and for screen readers.
 function StatHeader({ icon: Icon, label }: { icon: LucideIcon; label: string }) {
   return (
     <th className="py-2 pr-3 font-medium" title={label}>
@@ -188,6 +188,9 @@ function InviteCodeRow({
       <td className="py-2 pr-3 text-xs text-right tabular-nums">
         {count(redeemer?.geolocated_count)}
       </td>
+      <td className="py-2 pr-3 text-xs text-right tabular-nums">
+        {count(redeemer?.assist_run_count)}
+      </td>
       <td
         className="py-2 pr-3 text-xs text-neutral-400"
         title={
@@ -316,7 +319,7 @@ export function OnboardingPanel() {
       <header>
         <SectionEyebrow title="Invite codes & onboarding" margin="none" />
         <p className="text-xs text-neutral-500 mt-0.5">
-          Single-use codes linked to one analyst each, with import, draft, geolocation, and last-seen counters.
+          Single-use codes linked to one analyst each, with import, draft, geolocation, Assist run, and last-seen counters.
         </p>
       </header>
 
@@ -395,6 +398,7 @@ export function OnboardingPanel() {
               <StatHeader icon={AtSign} label="Bot drafts" />
               <StatHeader icon={Bot} label="Drafts" />
               <StatHeader icon={MapPin} label="Geolocations" />
+              <StatHeader icon={ACTION_ICONS.assist} label="Assist runs" />
               <th className="py-2 pr-3 font-medium">Last seen</th>
               <th className="py-2"></th>
             </tr>

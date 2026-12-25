@@ -3292,6 +3292,8 @@ export interface components {
             /** Archives Imported */
             archives_imported: number;
             assist_quota?: components["schemas"]["AdminUserAssistQuotaRead"] | null;
+            /** Assist Run Count */
+            assist_run_count: number;
             /** Bluesky Did */
             bluesky_did?: string | null;
             /** Bluesky Handle */
