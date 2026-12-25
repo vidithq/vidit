@@ -178,7 +178,7 @@ describe("Assist retry", () => {
     fireEvent.click(screen.getByRole("button", { name: "Import" }));
 
     await screen.findByRole("region", { name: "Source 2" });
-    expect(startBtn).toBeEnabled();
+    await waitFor(() => expect(startBtn).toBeEnabled());
   });
 });
 
