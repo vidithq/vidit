@@ -13,6 +13,7 @@ import httpx
 import pytest
 
 from app.services.x_api import (
+    RECENT_SEARCH_QUERY_MAX_LEN,
     Mention,
     OAuth1Credentials,
     StreamRule,
@@ -279,6 +280,53 @@ def test_search_recent_mentions_drops_stale_snowflake_since_id():
             == []
         )
     assert "since_id" not in seen_params[0]
+
+
+def test_search_recent_mentions_enforces_query_max_len():
+    calls = 0
+
+    def handler(_req: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        return httpx.Response(200, json={"meta": {}})
+
+    exact = "a" * RECENT_SEARCH_QUERY_MAX_LEN
+    too_long = "a" * (RECENT_SEARCH_QUERY_MAX_LEN + 1)
+    with _client(handler) as client:
+        assert search_recent_mentions(query=exact, bearer_token="tok", client=client) == []
+        assert calls == 1
+        with pytest.raises(ValueError, match=str(RECENT_SEARCH_QUERY_MAX_LEN)):
+            search_recent_mentions(query=too_long, bearer_token="tok", client=client)
+        assert calls == 1
+
+
+def test_search_recent_mentions_paginates_with_pagination_token():
+    seen_params: list[dict[str, str]] = []
+    pages = [
+        {
+            "data": [{"id": "200", "author_id": "u1", "text": "@bot newer"}],
+            "includes": {"users": [{"id": "u1", "username": "alpha"}]},
+            "meta": {"next_token": "page2-tok"},
+        },
+        {
+            "data": [{"id": "100", "author_id": "u1", "text": "@bot older"}],
+            "includes": {"users": [{"id": "u1", "username": "alpha"}]},
+            "meta": {},
+        },
+    ]
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        seen_params.append(dict(req.url.params))
+        return httpx.Response(200, json=pages[len(seen_params) - 1])
+
+    with _client(handler) as client:
+        mentions = search_recent_mentions(
+            query="@bot (from:alpha)", bearer_token="tok", client=client
+        )
+
+    assert [m.tweet_id for m in mentions] == ["100", "200"]
+    assert "pagination_token" not in seen_params[0]
+    assert seen_params[1]["pagination_token"] == "page2-tok"
 
 
 def test_parse_stream_event_prefers_note_tweet_and_extracts_tags():

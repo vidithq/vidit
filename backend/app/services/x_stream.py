@@ -384,13 +384,20 @@ def run_stream_loop(
                     sync_rules(db, guard=viral_guard, hydrate=not hydrated, client=ctrl)
                     hydrated = True
                     if connected_once:
-                        outcome = bot.catch_up(db, x_read_client=ctrl)
-                        if outcome.queued:
-                            logger.info(
-                                "X stream reconnect catch-up: %d seen, %d queued",
-                                outcome.mentions_seen,
-                                outcome.queued,
+                        try:
+                            outcome = bot.catch_up(db, x_read_client=ctrl)
+                        except Exception:
+                            db.rollback()
+                            logger.exception(
+                                "X stream reconnect catch-up failed; continuing to stream"
                             )
+                        else:
+                            if outcome.queued:
+                                logger.info(
+                                    "X stream reconnect catch-up: %d seen, %d queued",
+                                    outcome.mentions_seen,
+                                    outcome.queued,
+                                )
             finally:
                 db.close()
 

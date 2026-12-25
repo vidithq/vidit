@@ -53,6 +53,7 @@ from app.services.tweet_ingest import (
     tags_bot,
 )
 from app.services.x_api import (
+    RECENT_SEARCH_QUERY_MAX_LEN,
     Mention,
     OAuth1Credentials,
     XApiError,
@@ -888,7 +889,11 @@ def _fetch_linked_catch_up(
     x_read_client: httpx.Client | None,
 ) -> list[Mention]:
     """Pull mentions from linked accounts via recent search so viral threads stay unbilled."""
-    queries = build_linked_rules(settings.x_bot_handle, linked_x_handles(db))
+    queries = build_linked_rules(
+        settings.x_bot_handle,
+        linked_x_handles(db),
+        max_len=RECENT_SEARCH_QUERY_MAX_LEN,
+    )
     if not queries:
         return []
     by_id: dict[str, Mention] = {}
