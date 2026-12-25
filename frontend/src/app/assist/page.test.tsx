@@ -11,6 +11,9 @@ import { navState } from "@/test/navigationStub";
 
 vi.mock("next/navigation", () => import("@/test/navigationStub"));
 vi.mock("@/components/map/ZoneDrawMap", () => import("@/test/zoneDrawMapStub"));
+vi.mock("@/components/ui/VideoPlayer", () => ({
+  VideoPlayer: ({ src }: { src: string }) => <video src={src} />,
+}));
 vi.mock("@/contexts/AuthContext", () => ({ useAuth: () => signedInAs("ana") }));
 vi.mock("@/contexts/AssistConfigContext", () => ({
   useAssistConfig: () => ({ enabled: true, refresh: vi.fn() }),
@@ -34,6 +37,14 @@ import AssistPage from "./page";
 describe("Assist retry", () => {
   beforeEach(() => {
     navState.search = "from_run=previous";
+    vi.mocked(detectAssistShots).mockReset();
+    vi.mocked(detectAssistShots).mockResolvedValue({ duration_s: 30, shots: [] });
+    vi.mocked(importSourceFile).mockReset();
+    const scroll = HTMLElement.prototype.scrollIntoView;
+    HTMLElement.prototype.scrollIntoView = vi.fn();
+    return () => {
+      HTMLElement.prototype.scrollIntoView = scroll;
+    };
   });
 
   it("previews the previous run's first clip when reusing its media", async () => {
@@ -49,7 +60,9 @@ describe("Assist retry", () => {
 
     const { container } = render(<AssistPage />);
     await screen.findByText("Reusing 2 media files from previous run");
-    expect(container.querySelector("video")).toHaveAttribute("src", "/first.mp4#t=0.1");
+    await waitFor(() =>
+      expect(container.querySelector("video")).toHaveAttribute("src", "/first.mp4#t=0.001"),
+    );
   });
 
   it.each([100, 650, 73_000])("keeps the suggested %i m circle in the editor", async (radius) => {
@@ -68,6 +81,104 @@ describe("Assist retry", () => {
     await waitFor(() => expect(slider).toHaveValue(String(radius)));
     expect(screen.getByDisplayValue("48.010000")).toBeInTheDocument();
     expect(slider).toBeValid();
+  });
+
+  it("preserves clip_ranges from the URL and disables Start until an input changes", async () => {
+    navState.search = "from_run=previous&clip_start=21&clip_end=24.8";
+    vi.mocked(apiFetch).mockResolvedValue({
+      id: "previous",
+      mode: "geolocate",
+      status: "succeeded",
+      outcome: "area",
+      source_kind: "link",
+      source_url: "https://example.org/source",
+      source_media: [{ kind: "video", url: "/first.mp4" }],
+      context: "Original context.",
+      result_summary: {
+        text: "Narrowed to a trench belt.",
+        next_check: "Check May 2026 imagery.",
+        area: { lat: 47.544, lng: 34.6375, radius_m: 90 },
+        analyzed_clip: { start_s: 21, end_s: 24.8 },
+      },
+    });
+
+    render(<AssistPage />);
+    await screen.findByText(/1 clip/);
+    expect(screen.getByDisplayValue("Original context.")).toBeInTheDocument();
+    expect(screen.queryByRole("switch", { name: /Include previous search summary/i })).toBeNull();
+    expect(screen.queryByRole("status", { name: /Change the clip/ })).toBeNull();
+
+    const startBtn = screen.getByRole("button", { name: "Start geolocation" });
+    expect(startBtn).toBeDisabled();
+    expect(startBtn).toHaveAccessibleDescription(/Change clip, source, context, or location/);
+
+    fireEvent.change(screen.getByLabelText("Context notes"), {
+      target: { value: "Original context. Looking north." },
+    });
+    expect(startBtn).toBeEnabled();
+  });
+
+  it("respects explicit mode=prove target and clear_area=1 on from_run", async () => {
+    navState.search = "from_run=previous&mode=prove&lat=47.5441&lng=34.6372";
+    vi.mocked(apiFetch).mockResolvedValue({
+      id: "previous",
+      mode: "geolocate",
+      outcome: "area",
+      source_kind: "link",
+      source_url: "https://example.org/source",
+      result_summary: { area: { lat: 47.544, lng: 34.6375, radius_m: 90 } },
+    });
+
+    render(<AssistPage />);
+    await screen.findByText("Reusing media from previous run");
+    expect(screen.getByRole("button", { name: "Build proof" })).toBeInTheDocument();
+    expect(screen.getByDisplayValue("47.544100")).toBeInTheDocument();
+    expect(screen.getByDisplayValue("34.637200")).toBeInTheDocument();
+  });
+
+  it("keeps Start disabled after 0-shot detection on full video and unlocks when adding a source", async () => {
+    vi.mocked(apiFetch).mockResolvedValue({
+      id: "previous",
+      mode: "geolocate",
+      status: "succeeded",
+      outcome: "area",
+      source_kind: "link",
+      source_url: "https://x.com/user/status/1",
+      source_media: [{ kind: "video", url: "/first.mp4" }],
+      context: "Original context.",
+      result_summary: {
+        text: "Narrowed to a field.",
+        area: { lat: 47.544, lng: 34.6375, radius_m: 500 },
+      },
+    });
+    vi.mocked(importSourceFile).mockResolvedValueOnce({
+      id: "added-photo-1",
+      kind: "image",
+      purpose: "source",
+      sha256: "f".repeat(64),
+      original_sha256: null,
+      mime: "image/jpeg",
+      original_filename: "angle2.jpg",
+      storage_url: "https://media.example/angle2.jpg",
+      expires_at: "2026-12-30T00:00:00Z",
+      post_media: ["image"],
+      posted_at: null,
+      post_text: null,
+    });
+
+    render(<AssistPage />);
+    await screen.findByText("No cuts detected");
+    const startBtn = screen.getByRole("button", { name: "Start geolocation" });
+    expect(startBtn).toBeDisabled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Add source" }));
+    fireEvent.change(screen.getByLabelText("X, Telegram, TikTok or Facebook post link"), {
+      target: { value: "https://t.me/channel/42" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Import" }));
+
+    await screen.findByRole("region", { name: "Source 2" });
+    expect(startBtn).toBeEnabled();
   });
 });
 

@@ -631,7 +631,7 @@ export interface paths {
         put?: never;
         /**
          * Detect Assist Shots
-         * @description Detect shots in a video imported from an X, Telegram, TikTok or Facebook post link.
+         * @description Detect shots in a staged video or a previous run's video.
          */
         post: operations["detect_assist_shots_api_v1_assist_shots_post"];
         delete?: never;
@@ -3933,8 +3933,10 @@ export interface components {
             lat: number;
             /** Lng */
             lng: number;
-            /** Rejection Reason */
-            rejection_reason?: string | null;
+            /** Reason */
+            reason?: string | null;
+            /** Status */
+            status?: ("lead" | "inconclusive" | "ruled_out") | null;
         };
         /** AssistCircleArea */
         AssistCircleArea: {
@@ -4062,10 +4064,15 @@ export interface components {
         };
         /** AssistResultSummary */
         AssistResultSummary: {
+            analyzed_clip?: components["schemas"]["ClipRange"] | null;
             area?: components["schemas"]["AssistAreaRead"] | null;
+            /** Blocker */
+            blocker?: string | null;
             camera?: components["schemas"]["AssistPointRead"] | null;
             /** Candidates */
             candidates?: components["schemas"]["AssistCandidateRead"][];
+            /** Clues */
+            clues?: string[];
             /** Landmarks */
             landmarks?: components["schemas"]["AssistPointRead"][];
             location?: components["schemas"]["AssistLocationRead"] | null;
@@ -4089,7 +4096,7 @@ export interface components {
         AssistRunCreate: {
             /**
              * Additional Upload Ids
-             * @description Staged files that show the same place as `upload_id`. A run takes one video at most.
+             * @description Staged files that show the same place as the primary media. A run takes one video at most.
              */
             additional_upload_ids?: string[];
             /**
@@ -4319,11 +4326,10 @@ export interface components {
         };
         /** AssistShotsRequest */
         AssistShotsRequest: {
-            /**
-             * Upload Id
-             * Format: uuid
-             */
-            upload_id: string;
+            /** Run Id */
+            run_id?: string | null;
+            /** Upload Id */
+            upload_id?: string | null;
         };
         /** AssistStepRead */
         AssistStepRead: {

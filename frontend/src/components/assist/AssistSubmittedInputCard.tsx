@@ -6,6 +6,7 @@ import Link from "next/link";
 
 import { CoordinateValue } from "@/components/records/CoordinateActions";
 import { LocationCard } from "@/components/records/LocationCard";
+import { Card } from "@/components/ui/Card";
 import { DetailCard, DetailRow } from "@/components/ui/DetailRow";
 import { MediaLightbox } from "@/components/ui/MediaLightbox";
 import { SectionEyebrow } from "@/components/ui/SectionEyebrow";
@@ -32,9 +33,11 @@ const MEDIA_TILE = "overflow-hidden rounded-lg border border-neutral-700";
 export function AssistRunSourceCard({
   run,
   wide = true,
+  title = "Source",
 }: {
   run: AssistRunRead;
   wide?: boolean;
+  title?: string;
 }) {
   const [viewing, setViewing] = useState<string | null>(null);
   const media = run.source_media ?? [];
@@ -83,8 +86,8 @@ export function AssistRunSourceCard({
 
   return (
     <section>
-      <SectionEyebrow title="Source" />
-      <DetailCard label="Source" leadBeside={wide} lead={leadMedia}>
+      <SectionEyebrow title={title} />
+      <DetailCard label={title} leadBeside={wide} lead={leadMedia}>
         {separateLinks ? media.map((file, index) => {
           const link = file.source_url ?? run.source_url;
           return (
@@ -129,6 +132,9 @@ export function AssistRunSourceCard({
             </ul>
           </DetailRow>
         )}
+        {!run.clip_ranges?.length && run.result_summary?.analyzed_clip && (
+          <DetailRow label="Analyzed clip" value={formatClip(run.result_summary.analyzed_clip)} />
+        )}
       </DetailCard>
       {viewing && (
         <MediaLightbox
@@ -145,13 +151,21 @@ export function AssistRunSourceCard({
  * Optional geographic constraint card shown in the side column when a search area or target
  * location was provided and no final matched location map is displayed yet.
  */
-export function AssistRunConstraintCard({ run }: { run: AssistRunRead }) {
+export function AssistRunConstraintCard({
+  run,
+  areaTitle = "Search area",
+  targetTitle = "Target location",
+}: {
+  run: AssistRunRead;
+  areaTitle?: string;
+  targetTitle?: string;
+}) {
   if (run.search_area?.kind === "circle") {
     return (
       <section>
-        <SectionEyebrow title="Search area" />
+        <SectionEyebrow title={areaTitle} />
         <LocationCard
-          label="Search area"
+          label={areaTitle}
           map={
             <PointMap
               point={{ lat: run.search_area.lat, lng: run.search_area.lng }}
@@ -172,8 +186,8 @@ export function AssistRunConstraintCard({ run }: { run: AssistRunRead }) {
     const polygonCorners = Math.max(0, (run.search_area.coordinates[0]?.length ?? 1) - 1);
     return (
       <section>
-        <SectionEyebrow title="Search area" />
-        <DetailCard label="Search area">
+        <SectionEyebrow title={areaTitle} />
+        <DetailCard label={areaTitle}>
           <DetailRow label="Boundary" value={`Polygon (${polygonCorners} corners)`} />
         </DetailCard>
       </section>
@@ -188,9 +202,9 @@ export function AssistRunConstraintCard({ run }: { run: AssistRunRead }) {
   ) {
     return (
       <section>
-        <SectionEyebrow title="Target location" />
+        <SectionEyebrow title={targetTitle} />
         <LocationCard
-          label="Target location"
+          label={targetTitle}
           map={
             <PointMap
               point={{ lat: run.target_lat, lng: run.target_lng }}
@@ -204,6 +218,21 @@ export function AssistRunConstraintCard({ run }: { run: AssistRunRead }) {
   }
 
   return null;
+}
+
+/** User-submitted context notes displayed in the submitted-input rail. */
+export function AssistRunContextCard({ context }: { context: string | null | undefined }) {
+  if (!context) return null;
+  return (
+    <section aria-label="Submitted context">
+      <SectionEyebrow title="Submitted context" />
+      <Card dense>
+        <p className="whitespace-pre-wrap text-sm leading-relaxed text-neutral-300 [overflow-wrap:anywhere]">
+          {context}
+        </p>
+      </Card>
+    </section>
+  );
 }
 
 /**
@@ -243,15 +272,15 @@ export function AssistRunCandidates({ run }: { run: AssistRunRead }) {
 
   // Older providers list places considered without saying whether they were ruled out.
   const groups = [
-    { title: "Ruled out", items: candidates.filter((c) => c.rejection_reason) },
+    { title: "Ruled out", items: candidates.filter((c) => c.status === "ruled_out" || (c.status == null && c.reason)) },
     {
       title: run.has_unverified_location ? "Unverified location" : "Candidates considered",
-      items: candidates.filter((c) => !c.rejection_reason),
+      items: candidates.filter((c) => c.status !== "ruled_out" && (c.status != null || !c.reason)),
     },
     {
       title: "Proposed landmarks",
       items: run.outcome === "none"
-        ? (run.result_summary?.landmarks ?? []).map((point) => ({ ...point, rejection_reason: null }))
+        ? (run.result_summary?.landmarks ?? []).map((point) => ({ ...point, status: null, reason: null }))
         : [],
     },
   ];
@@ -276,8 +305,8 @@ export function AssistRunCandidates({ run }: { run: AssistRunRead }) {
             >
               <CoordinateValue lat={candidate.lat} lng={candidate.lng} compact />
             </DetailRow>
-            {candidate.rejection_reason && (
-              <p className="text-sm leading-relaxed text-neutral-400">{candidate.rejection_reason}</p>
+            {candidate.reason && (
+              <p className="text-sm leading-relaxed text-neutral-400">{candidate.reason}</p>
             )}
           </div>
         ))}

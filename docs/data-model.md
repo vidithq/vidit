@@ -713,7 +713,7 @@ New runs have `source_kind` `link`. The other values describe runs created from 
 
 Only a verified `place` produces an archive and an event draft. A `geolocate` run can also return an `area` (a search lead) or `none`. A `prove` run verifies the submitted target or returns `none`. Reads treat legacy `prove` circles as unverified and keep the notes.
 
-The run stores search notes, an optional next check and candidates in `assist_runs.result_summary`. A candidate needs an explicit `rejection_reason` to count as ruled out. The run can carry these exclusions alongside a verified place without adding them to the proof or the draft.
+The run stores structured output in `assist_runs.result_summary`: a concise `text` conclusion, up to four `clues`, an optional `blocker`, an optional `next_check`, an optional `analyzed_clip` (`start_s`, `end_s`), an optional `area`, and `candidates`. Each candidate carries coordinates, a `label`, a `status` (`lead`, `inconclusive`, or `ruled_out`), and a concise `reason`; legacy records with `rejection_reason` coerce to `status: "ruled_out"` and `reason`. The run can carry these checked candidates alongside a verified place without adding them to the proof or the draft.
 
 When visual proof fails, a provider can return `none` with an unverified candidate, proposed landmarks and a `proof_retry_until` deadline. Until then, only the author can start a new run that reuses the original archive and provider analysis. This run counts toward the same mode and instance quotas. The candidate and notes stay available after the deadline.
 

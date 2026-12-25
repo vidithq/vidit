@@ -230,7 +230,7 @@ An assist run takes its files from X, public Telegram, TikTok and Facebook posts
 
 An image captured from an imported video goes through `POST /uploads` with `frame_of` set to the upload ID of the video. It inherits the post of that video. The server trusts the caller that the image is a frame of the video.
 
-A run can group files from different posts. The first upload supplies the run's public link, and each file keeps its own link in the [OSA archive](#osa-exchange) and on retry. To reuse the files of a previous run, send `retry_from_run_id` in place of the upload IDs. Clip ranges refer to the original timeline of the one selected video.
+A run can group files from different posts. The first upload supplies the run's public link, and each file keeps its own link in the [OSA archive](#osa-exchange) and on retry. To reuse the files of a previous visible run, send `retry_from_run_id` in place of `upload_id`. Any authenticated user with Assist access can reuse a public visible run, optionally adding staged files via `additional_upload_ids` (subject to the 10-file and 1-video limits). `POST /assist/shots` accepts either `upload_id` or `run_id` to detect shots on a staged upload or a previous visible run's video. Clip ranges refer to the original timeline of the one selected video.
 
 ### Imagery warnings
 

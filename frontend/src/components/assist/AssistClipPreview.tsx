@@ -182,7 +182,7 @@ export function AssistClipPreview({
           ? ""
           : selected
             ? summary + " · " + durationLabel(ranges)
-            : status === "failed"
+            : status === "failed" || !hasShots
               ? "Full video"
               : "No shots selected"}
       </span>

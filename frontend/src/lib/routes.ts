@@ -47,6 +47,9 @@ export interface AssistPrefillParams {
   radiusM?: number;
   sourceUrl?: string | null;
   fromRun?: string | null;
+  clipStart?: number;
+  clipEnd?: number;
+  clearArea?: boolean;
 }
 
 /** The geolocation assist creation workspace, with optional query params to prefill a retry. */
@@ -61,6 +64,18 @@ export function assistHref(params?: AssistPrefillParams): string {
   }
   if (params.sourceUrl) qs.set("source_url", params.sourceUrl);
   if (params.fromRun) qs.set("from_run", params.fromRun);
+  if (
+    params.clipStart !== undefined &&
+    params.clipEnd !== undefined &&
+    Number.isFinite(params.clipStart) &&
+    Number.isFinite(params.clipEnd) &&
+    params.clipStart >= 0 &&
+    params.clipEnd > params.clipStart
+  ) {
+    qs.set("clip_start", String(Math.round(params.clipStart * 1000) / 1000));
+    qs.set("clip_end", String(Math.round(params.clipEnd * 1000) / 1000));
+  }
+  if (params.clearArea) qs.set("clear_area", "1");
   const query = qs.toString();
   return query ? `/assist?${query}` : "/assist";
 }

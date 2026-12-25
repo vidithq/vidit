@@ -7,7 +7,14 @@ import { AssistConfirmDialog } from "@/components/assist/AssistConfirmDialog";
 import { AssistLocationCard, assistModeOf } from "@/components/assist/AssistLocationCard";
 import { AssistRail } from "@/components/assist/AssistRail";
 import { AssistSourceCard } from "@/components/assist/AssistSourceCard";
-import { assistInput, emptyAssistSource, inspect, type AssistSourceValue } from "@/components/assist/assistMedia";
+import {
+  assistInput,
+  emptyAssistSource,
+  inspect,
+  normalizeClipRanges,
+  type AssistSourceValue,
+} from "@/components/assist/assistMedia";
+import type { Range } from "@/components/assist/ClipEditor";
 import { useDrawHistory, type ZoneShape } from "@/components/sites/ZoneEditor";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
@@ -130,6 +137,30 @@ function clampRadius(raw: string | null): number {
   return Math.round(clamped / 250) * 250;
 }
 
+function retryFingerprint(input: {
+  reusedRunId: string | null;
+  additionalUploadIds: string[];
+  ranges: Range[];
+  context: string;
+  shape: ZoneShape;
+  lat: string;
+  lng: string;
+  radiusM: number;
+  polygon: readonly [number, number][];
+}): string {
+  return JSON.stringify({
+    reusedRunId: input.reusedRunId,
+    additionalUploadIds: input.additionalUploadIds,
+    ranges: input.ranges,
+    context: input.context.trim(),
+    shape: input.shape,
+    lat: input.lat.trim(),
+    lng: input.lng.trim(),
+    radiusM: input.shape === "circle" ? input.radiusM : null,
+    polygon: input.shape === "polygon" ? input.polygon : [],
+  });
+}
+
 export default function AssistPage() {
   return (
     <Suspense fallback={<PageLoading />}>
@@ -160,12 +191,26 @@ function AssistWorkspace() {
       : null;
   const prefillNote = (searchParams.get("note") ?? "").trim().slice(0, ASSIST_CONTEXT_MAX_LEN);
   const fromRunId = searchParams.get("from_run")?.trim() || null;
+  const prefillClipStart = cleanNumber(searchParams.get("clip_start") ?? "");
+  const prefillClipEnd = cleanNumber(searchParams.get("clip_end") ?? "");
+  const prefillClip: Range | null =
+    prefillClipStart !== null &&
+    prefillClipEnd !== null &&
+    Number.isFinite(prefillClipStart) &&
+    Number.isFinite(prefillClipEnd) &&
+    prefillClipStart >= 0 &&
+    prefillClipEnd > prefillClipStart
+      ? [prefillClipStart, prefillClipEnd]
+      : null;
+  const clearArea = searchParams.get("clear_area") === "1";
+  const explicitProve = searchParams.get("mode") === "prove" && prefillPair !== null;
   const tourRequested = searchParams.get("tour") === "1";
 
   const [source, setSource] = useState<AssistSourceValue>(() =>
     emptyAssistSource(searchParams.get("source_url") ?? ""),
   );
   const [context, setContext] = useState(prefillNote);
+  const [retryBaseline, setRetryBaseline] = useState<string | null>(null);
   const [shape, setShape] = useState<ZoneShape>(
     searchParams.get("mode") === "prove" ? "point" : "circle",
   );
@@ -179,6 +224,10 @@ function AssistWorkspace() {
   useEffect(() => {
     drawChangeRef.current = drawHistory.change;
   }, [drawHistory.change]);
+  const initialFormRef = useRef({ shape, lat, lng, radiusM, prefillNote });
+  useEffect(() => {
+    initialFormRef.current = { shape, lat, lng, radiusM, prefillNote };
+  }, [shape, lat, lng, radiusM, prefillNote]);
 
   const [busy, setBusy] = useState(false);
   const [locationOpen, setLocationOpen] = useState(!!fromRunId || !!prefillPair || shape === "point");
@@ -188,6 +237,8 @@ function AssistWorkspace() {
   const locationSectionRef = useRef<HTMLDivElement>(null);
 
   const hydratedFromRunRef = useRef<string | null>(null);
+  const prefillClipStartVal = prefillClip?.[0] ?? null;
+  const prefillClipEndVal = prefillClip?.[1] ?? null;
   useEffect(() => {
     if (!fromRunId || !enabled || hydratedFromRunRef.current === fromRunId) return;
     const controller = new AbortController();
@@ -195,7 +246,20 @@ function AssistWorkspace() {
       .then((prev) => {
         if (controller.signal.aborted) return;
         hydratedFromRunRef.current = fromRunId;
+        const init = initialFormRef.current;
+        const nextContext = prev.context ?? init.prefillNote;
         if (prev.context) setContext(prev.context);
+
+        const summary = prev.result_summary;
+        const videoUrl = prev.source_media?.find((m) => m.kind === "video")?.url ?? null;
+        const nextRanges: Range[] =
+          prefillClipStartVal !== null && prefillClipEndVal !== null
+            ? [[prefillClipStartVal, prefillClipEndVal]]
+            : prev.clip_ranges?.length
+              ? prev.clip_ranges.map((c): Range => [c.start_s, c.end_s])
+              : summary?.analyzed_clip
+                ? [[summary.analyzed_clip.start_s, summary.analyzed_clip.end_s]]
+                : [];
 
         setSource({
           ...emptyAssistSource(prev.source_url ?? ""),
@@ -204,49 +268,101 @@ function AssistWorkspace() {
             label: assistRunDisplayTitle(prev),
             preview: assistRunPreview(prev),
             mediaCount: prev.source_media?.length ?? 0,
+            sourceUrl: prev.source_url ?? null,
+            videoUrl,
+            duration: 0,
+            ranges: nextRanges,
+            status: videoUrl ? "loading" : "ready",
+            shots: [],
           },
         });
 
-        const leadArea = prev.outcome === "area" ? prev.result_summary?.area : null;
-        const circle =
-          prev.mode === "prove"
-            ? null
-            : (leadArea ?? (prev.search_area?.kind === "circle" ? prev.search_area : null));
-        if (prev.mode === "prove") {
+        let nextShape: ZoneShape = init.shape;
+        let nextLat = init.lat;
+        let nextLng = init.lng;
+        let nextRadiusM = init.radiusM;
+        let nextPolygon: [number, number][] = [];
+
+        if (explicitProve) {
+          nextShape = "point";
           setShape("point");
-          if (typeof prev.target_lat === "number" && typeof prev.target_lng === "number") {
-            const pair = pairInputs({ lat: prev.target_lat, lng: prev.target_lng });
+        } else if (clearArea) {
+          nextShape = "circle";
+          nextLat = "";
+          nextLng = "";
+          nextRadiusM = ASSIST_RADIUS_DEFAULT_M;
+          setShape("circle");
+          setLat("");
+          setLng("");
+          setRadiusM(ASSIST_RADIUS_DEFAULT_M);
+        } else {
+          const leadArea = prev.outcome === "area" ? prev.result_summary?.area : null;
+          const circle =
+            prev.mode === "prove"
+              ? null
+              : (leadArea ?? (prev.search_area?.kind === "circle" ? prev.search_area : null));
+          if (prev.mode === "prove") {
+            nextShape = "point";
+            setShape("point");
+            if (typeof prev.target_lat === "number" && typeof prev.target_lng === "number") {
+              const pair = pairInputs({ lat: prev.target_lat, lng: prev.target_lng });
+              nextLat = pair.lat;
+              nextLng = pair.lng;
+              setLat(pair.lat);
+              setLng(pair.lng);
+            }
+          } else if (circle) {
+            const pair = pairInputs({ lat: circle.lat, lng: circle.lng });
+            nextShape = "circle";
+            nextLat = pair.lat;
+            nextLng = pair.lng;
+            nextRadiusM = circle.radius_m;
+            setShape("circle");
             setLat(pair.lat);
             setLng(pair.lng);
-          }
-        } else if (circle) {
-          const pair = pairInputs({ lat: circle.lat, lng: circle.lng });
-          setShape("circle");
-          setLat(pair.lat);
-          setLng(pair.lng);
-          // A provider can return an off-step radius or one outside the new search slider.
-          setRetryRadiusM(circle.radius_m);
-          setRadiusM(circle.radius_m);
-        } else if (prev.search_area?.kind === "polygon") {
-          const rings = prev.search_area.coordinates.map((ring) =>
-            ring
-              .filter((pos) => pos.length >= 2)
-              .map((pos): [number, number] => [pos[0], pos[1]]),
-          );
-          setShape("polygon");
-          drawChangeRef.current(
-            drawFromZone({
+            // A provider can return an off-step radius or one outside the new search slider.
+            setRetryRadiusM(circle.radius_m);
+            setRadiusM(circle.radius_m);
+          } else if (prev.search_area?.kind === "polygon") {
+            const rings = prev.search_area.coordinates.map((ring) =>
+              ring
+                .filter((pos) => pos.length >= 2)
+                .map((pos): [number, number] => [pos[0], pos[1]]),
+            );
+            const nextDraw = drawFromZone({
               type: "Polygon",
               coordinates: rings,
+            });
+            nextShape = "polygon";
+            nextPolygon = nextDraw.vertices;
+            setShape("polygon");
+            drawChangeRef.current(nextDraw);
+          }
+        }
+
+        if (prev.status === "succeeded" && (prev.outcome === "area" || prev.outcome === "none")) {
+          setRetryBaseline(
+            retryFingerprint({
+              reusedRunId: prev.id,
+              additionalUploadIds: [],
+              ranges: nextRanges,
+              context: nextContext,
+              shape: nextShape,
+              lat: nextLat,
+              lng: nextLng,
+              radiusM: nextRadiusM,
+              polygon: nextPolygon,
             }),
           );
+        } else {
+          setRetryBaseline(null);
         }
       })
       .catch(() => {
         // Ignore prefill errors; the analyst can still fill the form directly.
       });
     return () => controller.abort();
-  }, [fromRunId, enabled]);
+  }, [fromRunId, enabled, prefillClipStartVal, prefillClipEndVal, clearArea, explicitProve]);
 
   const { data: recentRuns, loading: recentRunsLoading } = useApiResource<AssistRunListItem[]>(
     user && enabled ? assistRunsPath({ author: user.username, limit: 5 }) : null,
@@ -266,9 +382,11 @@ function AssistWorkspace() {
     onClearRequest: () => router.replace("/assist", { scroll: false }),
   });
 
-  const hasMultiShotVideo = source.items.some(
-    (item) => item.kind === "video" && item.status === "ready" && item.shots.length > 1,
-  );
+  const hasMultiShotVideo =
+    source.items.some(
+      (item) => item.kind === "video" && item.status === "ready" && item.shots.length > 1,
+    ) ||
+    (source.reusedRun?.status === "ready" && source.reusedRun.shots.length > 1);
   const shotsTour = useWalkthrough({
     tourId: "assist-shots",
     userId: user?.id ?? null,
@@ -335,7 +453,7 @@ function AssistWorkspace() {
   const budgetExhausted = quota?.budget_exhausted === true;
   const dailyQuotaExhausted = !user.is_admin && quota !== null && remaining === 0;
 
-  const { missing: mediaMissing } = inspect(source);
+  const { missing: mediaMissing, video: activeVideo } = inspect(source);
   const sourceReady = !busy && !mediaMissing;
 
   const pair = coordinatePair(lat, lng);
@@ -348,9 +466,27 @@ function AssistWorkspace() {
       ? pair !== null
       : !hasAreaInput || (shape === "circle" ? pair !== null : drawReady(drawHistory.state));
 
+  const activeRanges = source.reusedRun?.videoUrl
+    ? normalizeClipRanges(source.reusedRun.ranges, source.reusedRun.duration)
+    : activeVideo
+      ? normalizeClipRanges(activeVideo.ranges, activeVideo.duration)
+      : [];
+  const currentFingerprint = retryFingerprint({
+    reusedRunId: source.reusedRun?.runId ?? null,
+    additionalUploadIds: source.items.map((item) => item.id),
+    ranges: activeRanges,
+    context,
+    shape,
+    lat,
+    lng,
+    radiusM,
+    polygon: drawHistory.state.vertices,
+  });
+  const unchangedFromRetry = retryBaseline !== null && currentFingerprint === retryBaseline;
+
   const quotaAllowsStart = !budgetExhausted && !dailyQuotaExhausted;
   const canStart =
-    sourceReady && locationValid && quotaAllowsStart;
+    sourceReady && locationValid && quotaAllowsStart && !unchangedFromRetry;
 
   function buildPayload(): AssistRunCreate | null {
     if (!sourceReady || !locationValid) return null;
@@ -389,6 +525,9 @@ function AssistWorkspace() {
             ? "Closed search polygon"
             : "Search center",
     });
+  }
+  if (unchangedFromRetry) {
+    missing.push({ key: "unchanged", label: "Change clip, source, context, or location" });
   }
   if (budgetExhausted) {
     missing.push({ key: "budget", label: "Monthly capacity reached" });
@@ -439,7 +578,10 @@ function AssistWorkspace() {
           value={source}
           onBusy={setBusy}
           reviewOpen={confirmOpen}
-          onChange={setSource}
+          onChange={(next) => {
+            if (!next.reusedRun) setRetryBaseline(null);
+            setSource(next);
+          }}
           onPostTextExtracted={(postText) => {
             setContext((prev) => mergePostTextWithContext(prev, postText, prefillNote));
           }}
