@@ -624,7 +624,6 @@ def test_create_run_accepts_tiktok_and_facebook_post_links(
         {"source_id": str(uuid.uuid4())},
         {"upload_id": str(uuid.uuid4()), "source_url": POST_URL},
         {"upload_id": str(uuid.uuid4()), "retry_from_run_id": str(uuid.uuid4())},
-        {"retry_from_run_id": str(uuid.uuid4()), "additional_upload_ids": [str(uuid.uuid4())]},
     ],
 )
 def test_run_takes_staged_files_or_a_previous_run(client, regular_user, monkeypatch, extra):
@@ -887,7 +886,9 @@ def test_sync_place_result_public_read_list_and_osa_download(
     assert body["thumbnail_url"] is not None
     assert body["can_cancel"] is False
     summary = body["result_summary"]
-    assert [c["label"] for c in summary["candidates"] if c["rejection_reason"]] == ["Rail bridge"]
+    assert [c["label"] for c in summary["candidates"] if c["status"] == "ruled_out"] == [
+        "Rail bridge"
+    ]
     assert summary["location"] == {
         "lat": 48.101,
         "lng": 37.201,
@@ -1011,7 +1012,8 @@ def test_sync_area_result_and_failed_run(client, regular_user, db, monkeypatch, 
     circle = {"lat": 14.224, "lng": -4.4922, "radius_m": 1500.0}
     assert body["result_summary"]["area"] == (circle if mode == "geolocate" else None)
     assert body["result_summary"]["next_check"] == "Compare the windows."
-    assert body["result_summary"]["candidates"][0]["rejection_reason"] is None
+    assert body["result_summary"]["candidates"][0]["reason"] is None
+    assert body["result_summary"]["candidates"][0]["status"] is None
     if mode == "prove":
         area_run.outcome = "area"
         area_run.result_summary = {"area": circle, "text": "No match."}
@@ -1359,7 +1361,7 @@ def test_assist_draft_carries_selected_clip_ranges_onto_event_source(
 
 
 def test_area_outcome_and_retry_reuses_input_archive(
-    client, regular_user, second_user, admin_user, monkeypatch
+    client, db, regular_user, second_user, admin_user, monkeypatch
 ):
     _enable_assist(monkeypatch)
     headers = login_as(client, regular_user)
@@ -1430,20 +1432,166 @@ def test_area_outcome_and_retry_reuses_input_archive(
         "search_area": {"kind": "circle", "lat": 48.2, "lng": 37.3, "radius_m": 1000},
     }
 
-    # Only the author retries a run, admin included.
-    for other in (second_user, admin_user):
-        refused = client.post(
-            "/api/v1/assist/runs", json=retry_payload, headers=login_as(client, other)
-        )
-        assert refused.status_code == 422
-        assert error_code(refused) == "assist_invalid_input"
+    # Another signed-in user can retry a public visible run using their own quota.
+    other_retry = client.post(
+        "/api/v1/assist/runs", json=retry_payload, headers=login_as(client, second_user)
+    )
+    assert other_retry.status_code == 201, other_retry.text
+    assert other_retry.json()["source_url"] == POST_URL
+    assert other_retry.json()["author"]["username"] == second_user.username
+
+    # Withheld runs stay closed to non-admin retries.
+    run_row = db.get(AssistRun, uuid.UUID(run_id))
+    assert run_row is not None
+    run_row.hidden_at = datetime.now(UTC)
+    db.commit()
+    refused = client.post(
+        "/api/v1/assist/runs",
+        json={
+            **retry_payload,
+            "search_area": {"kind": "circle", "lat": 48.2, "lng": 37.3, "radius_m": 800},
+        },
+        headers=login_as(client, second_user),
+    )
+    assert refused.status_code == 422
+    assert error_code(refused) == "assist_invalid_input"
+    run_row.hidden_at = None
+    db.commit()
 
     # Retrying from the previous run reuses its stored input archive without re-uploading.
     retry_resp = client.post(
-        "/api/v1/assist/runs", json=retry_payload, headers=login_as(client, regular_user)
+        "/api/v1/assist/runs",
+        json={
+            **retry_payload,
+            "search_area": {"kind": "circle", "lat": 48.2, "lng": 37.3, "radius_m": 900},
+        },
+        headers=login_as(client, regular_user),
     )
     assert retry_resp.status_code == 201, retry_resp.text
     assert retry_resp.json()["source_url"] == POST_URL
+
+
+def test_structured_search_notes_parsed_and_retry_preserves_clip_ranges(
+    client, regular_user, second_user, monkeypatch
+):
+    _enable_assist(monkeypatch)
+    headers = login_as(client, regular_user)
+    upload_id = _stage_video_upload(client, regular_user)
+
+    submitted_clips: list[object] = []
+    job_counter = {"n": 0}
+
+    def fake_submit(provider_request, *_args, **_kwargs):
+        job_counter["n"] += 1
+        submitted_clips.append(provider_request.get("clip_ranges"))
+        return assist_client.ProviderSubmitResponse(
+            job_id=f"prov-struct-{job_counter['n']}",
+            mode="geolocate",
+            status="queued",
+            created_at=datetime.now(UTC),
+        )
+
+    monkeypatch.setattr(assist_client, "submit_job", fake_submit)
+
+    create_resp = client.post(
+        "/api/v1/assist/runs",
+        json={"mode": "geolocate", "upload_id": upload_id},
+        headers=headers,
+    )
+    assert create_resp.status_code == 201, create_resp.text
+    run_id = create_resp.json()["id"]
+
+    monkeypatch.setattr(
+        assist_client,
+        "get_job",
+        lambda _jid: assist_client.ProviderJobStatus(
+            job_id="prov-struct-1",
+            mode="geolocate",
+            status="succeeded",
+            stage=None,
+            stage_detail=None,
+            progress=1.0,
+            outcome="area",
+            created_at=datetime.now(UTC),
+            started_at=datetime.now(UTC),
+            finished_at=datetime.now(UTC),
+            duration_s=95.0,
+            error=None,
+            cost_usd=0.35,
+        ),
+    )
+    monkeypatch.setattr(
+        assist_client,
+        "get_job_result",
+        lambda _jid: assist_client.ProviderJobResult(
+            outcome="area",
+            json_body={
+                "outcome": "area",
+                "text": "Narrowed to a 90 m trench belt north of Enerhodar.",
+                "clues": ["Three 330 kV pylons match in order and spacing."],
+                "blocker": "Esri 2026-03-08 imagery lacks a 1:1 pit match.",
+                "next_check": "Check May 2026 imagery.",
+                "area": {"lat": 47.544, "lng": 34.6375, "radius_m": 90},
+                "analyzed_clip": {"start_s": 21.0, "end_s": 24.8},
+                "candidates": [
+                    {
+                        "lat": 47.5441,
+                        "lng": 34.6372,
+                        "label": "Dugout near sand",
+                        "status": "lead",
+                        "reason": "Strongest fit along sightline.",
+                    },
+                    {
+                        "lat": 47.5441,
+                        "lng": 34.6372,
+                        "label": "Duplicate ignored",
+                        "status": "lead",
+                    },
+                    {
+                        "lat": 16.257,
+                        "lng": -0.0063,
+                        "label": "Camp Firhoun Ag Alincar",
+                        "status": "inconclusive",
+                        "reason": "Not seen in undated Google imagery.",
+                    },
+                    {
+                        "lat": 47.5046,
+                        "lng": 35.8418,
+                        "label": "H-08 hedge crossing",
+                        "rejection_reason": "Continuous hedge contradicts clip.",
+                    },
+                ],
+            },
+        ),
+    )
+    monkeypatch.setattr(assist_client, "get_job_trace", lambda _jid: None)
+
+    synced = client.get(f"/api/v1/assist/runs/{run_id}", headers=headers)
+    assert synced.status_code == 200
+    summary = synced.json()["result_summary"]
+    assert summary["text"] == "Narrowed to a 90 m trench belt north of Enerhodar."
+    assert summary["clues"] == ["Three 330 kV pylons match in order and spacing."]
+    assert summary["blocker"] == "Esri 2026-03-08 imagery lacks a 1:1 pit match."
+    assert summary["analyzed_clip"] == {"start_s": 21.0, "end_s": 24.8}
+    assert [(c["label"], c["status"], c["reason"]) for c in summary["candidates"]] == [
+        ("Dugout near sand", "lead", "Strongest fit along sightline."),
+        ("Camp Firhoun Ag Alincar", "inconclusive", "Not seen in undated Google imagery."),
+        ("H-08 hedge crossing", "ruled_out", "Continuous hedge contradicts clip."),
+    ]
+
+    retry_resp = client.post(
+        "/api/v1/assist/runs",
+        json={
+            "mode": "geolocate",
+            "retry_from_run_id": run_id,
+            "search_area": {"kind": "circle", "lat": 47.544, "lng": 34.6375, "radius_m": 90},
+            "clip_ranges": [{"start_s": 21.0, "end_s": 24.8}],
+        },
+        headers=login_as(client, second_user),
+    )
+    assert retry_resp.status_code == 201, retry_resp.text
+    assert retry_resp.json()["clip_ranges"] == [{"start_s": 21.0, "end_s": 24.8}]
+    assert submitted_clips[-1] == [{"start_s": 21.0, "end_s": 24.8}]
 
 
 def test_failed_runs_are_not_refunded_and_monthly_budget_caps_runs(
@@ -1697,7 +1845,8 @@ def test_assist_strips_prompt_delimiters_source_filenames_and_output_urls(
     assert summary["next_check"] == "Check the roof"
     assert len(summary["candidates"]) == 1
     assert summary["candidates"][0]["label"] == "Depot"
-    assert summary["candidates"][0]["rejection_reason"] == "No chimney"
+    assert summary["candidates"][0]["reason"] == "No chimney"
+    assert summary["candidates"][0]["status"] == "ruled_out"
 
 
 def test_private_step_metrics_stripped_and_admin_assist_stats(
@@ -2865,3 +3014,185 @@ def test_video_clip_ranges_dedup_only_when_clips_match(
     assert r_diff.json()["related_run"]["author_username"] == regular_user.username
     assert r_diff.json()["related_run"]["differences"] == ["clips"]
     assert len(submitted) == 2
+
+
+def test_detect_shots_accepts_run_id_for_public_video_run_and_rejects_image_run(
+    client, regular_user, second_user, monkeypatch
+):
+    _enable_assist(monkeypatch)
+    monkeypatch.setattr(
+        assist_client,
+        "submit_job",
+        lambda req, _zip, **_kw: assist_client.ProviderSubmitResponse(
+            job_id=f"prov-shots-{uuid.uuid4().hex[:8]}",
+            mode=req["mode"],
+            status="queued",
+            created_at=datetime.now(UTC),
+        ),
+    )
+    called_files: list[str] = []
+    monkeypatch.setattr(
+        assist_client,
+        "detect_shots",
+        lambda _fh, *, filename, content_type: (
+            called_files.append(f"{filename}:{content_type}")
+            or assist_client.ProviderShotsResponse(
+                duration_s=12.5,
+                shots=[
+                    assist_client.ProviderShot(
+                        index=1,
+                        start_s=0.0,
+                        end_s=5.0,
+                        duration_s=5.0,
+                        thumbnail_url="data:image/jpeg;base64,AA==",
+                    ),
+                    assist_client.ProviderShot(
+                        index=2,
+                        start_s=5.0,
+                        end_s=12.5,
+                        duration_s=7.5,
+                        thumbnail_url="data:image/jpeg;base64,BB==",
+                    ),
+                ],
+            )
+        ),
+    )
+
+    h1 = login_as(client, regular_user)
+    h2 = login_as(client, second_user)
+    vid_id = _stage_video_upload(client, regular_user)
+    img_id = _stage_image_upload(client, regular_user)
+
+    video_run = client.post(
+        "/api/v1/assist/runs",
+        json={"mode": "geolocate", "upload_id": vid_id},
+        headers=h1,
+    )
+    assert video_run.status_code == 201, video_run.text
+    video_run_id = video_run.json()["id"]
+
+    image_run = client.post(
+        "/api/v1/assist/runs",
+        json={"mode": "geolocate", "upload_id": img_id},
+        headers=h1,
+    )
+    assert image_run.status_code == 201, image_run.text
+    image_run_id = image_run.json()["id"]
+
+    # Author and another signed-in user can detect shots on a public video run.
+    for hdrs in (h1, h2):
+        resp = client.post("/api/v1/assist/shots", json={"run_id": video_run_id}, headers=hdrs)
+        assert resp.status_code == 200, resp.text
+        assert resp.json()["duration_s"] == 12.5
+        assert len(resp.json()["shots"]) == 2
+    assert len(called_files) == 2
+
+    # Image-only run is refused.
+    bad_img = client.post("/api/v1/assist/shots", json={"run_id": image_run_id}, headers=h1)
+    assert bad_img.status_code == 422
+    assert error_code(bad_img) == "assist_invalid_input"
+
+    # Exactly one of upload_id or run_id is required.
+    bad_neither = client.post("/api/v1/assist/shots", json={}, headers=h1)
+    assert bad_neither.status_code == 422
+    bad_both = client.post(
+        "/api/v1/assist/shots",
+        json={"upload_id": vid_id, "run_id": video_run_id},
+        headers=h1,
+    )
+    assert bad_both.status_code == 422
+
+
+def test_retry_run_merges_additional_upload_ids_and_enforces_single_video(
+    client, regular_user, second_user, db, monkeypatch
+):
+    _enable_assist(monkeypatch, geolocate_limit=5)
+    submitted: list[tuple[dict[str, Any], bytes]] = []
+    monkeypatch.setattr(
+        assist_client,
+        "submit_job",
+        lambda req, raw_zip, **_kw: (
+            submitted.append((req, raw_zip))
+            or assist_client.ProviderSubmitResponse(
+                job_id=f"prov-merge-{len(submitted)}",
+                mode=req["mode"],
+                status="queued",
+                created_at=datetime.now(UTC),
+            )
+        ),
+    )
+
+    h1 = login_as(client, regular_user)
+    h2 = login_as(client, second_user)
+    vid1 = _stage_video_upload(client, regular_user, url=POST_URL)
+    img1 = _stage_image_upload(client, regular_user, url=POST_URL)
+
+    base_video = client.post(
+        "/api/v1/assist/runs",
+        json={"mode": "geolocate", "upload_id": vid1, "context": "Base video"},
+        headers=h1,
+    )
+    assert base_video.status_code == 201, base_video.text
+    base_video_id = base_video.json()["id"]
+    base_video_row = db.get(AssistRun, uuid.UUID(base_video_id))
+    assert base_video_row is not None
+
+    # Reused video + added photo merges both sources and creates a new run with a different dedup_key.
+    extra_photo = _stage_image_upload(client, second_user, url="https://t.me/channel/99")
+    merged = client.post(
+        "/api/v1/assist/runs",
+        json={
+            "mode": "geolocate",
+            "retry_from_run_id": base_video_id,
+            "additional_upload_ids": [extra_photo],
+            "context": "Base video",
+            "clip_ranges": [{"start_s": 1.0, "end_s": 4.0}],
+        },
+        headers=h2,
+    )
+    assert merged.status_code == 201, merged.text
+    merged_row = db.get(AssistRun, uuid.UUID(merged.json()["id"]))
+    assert merged_row is not None
+    assert merged_row.dedup_key != base_video_row.dedup_key
+    assert len(merged.json()["source_media"]) == 2
+    parsed = read_osa_zip_bytes(submitted[-1][1])
+    assert len(parsed.document["sources"]) == 2
+
+    # Reused video + added video violates the single-video limit.
+    extra_video = _stage_video_upload(
+        client, second_user, content=TINY_MP4 + b"extra", url="https://t.me/channel/100"
+    )
+    too_many_videos = client.post(
+        "/api/v1/assist/runs",
+        json={
+            "mode": "geolocate",
+            "retry_from_run_id": base_video_id,
+            "additional_upload_ids": [extra_video],
+        },
+        headers=h2,
+    )
+    assert too_many_videos.status_code == 422
+    assert error_code(too_many_videos) == "assist_invalid_input"
+    assert "one video at most" in too_many_videos.text.lower()
+
+    # Reused photo + added video succeeds with clip_ranges.
+    base_photo = client.post(
+        "/api/v1/assist/runs",
+        json={"mode": "geolocate", "upload_id": img1},
+        headers=login_as(client, regular_user),
+    )
+    assert base_photo.status_code == 201, base_photo.text
+    photo_plus_video = client.post(
+        "/api/v1/assist/runs",
+        json={
+            "mode": "geolocate",
+            "retry_from_run_id": base_photo.json()["id"],
+            "additional_upload_ids": [extra_video],
+            "clip_ranges": [{"start_s": 0.5, "end_s": 3.0}],
+        },
+        headers=login_as(client, second_user),
+    )
+    assert photo_plus_video.status_code == 201, photo_plus_video.text
+    assert photo_plus_video.json()["clip_ranges"] == [{"start_s": 0.5, "end_s": 3.0}]
+    parsed_pv = read_osa_zip_bytes(submitted[-1][1])
+    assert len(parsed_pv.document["sources"]) == 2

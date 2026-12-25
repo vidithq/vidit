@@ -103,7 +103,14 @@ class AssistConfigRead(BaseModel):
 class AssistShotsRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    upload_id: uuid.UUID
+    upload_id: uuid.UUID | None = None
+    run_id: uuid.UUID | None = None
+
+    @model_validator(mode="after")
+    def _one_video_source(self) -> Self:
+        if (self.upload_id is None) == (self.run_id is None):
+            raise ValueError("Provide exactly one of upload_id or run_id.")
+        return self
 
 
 class AssistShotRead(BaseModel):
@@ -131,7 +138,7 @@ class AssistRunCreate(BaseModel):
         default_factory=list,
         max_length=ASSIST_MAX_MEDIA - 1,
         description=(
-            "Staged files that show the same place as `upload_id`. A run takes one video at most."
+            "Staged files that show the same place as the primary media. A run takes one video at most."
         ),
     )
     retry_from_run_id: uuid.UUID | None = Field(
@@ -156,8 +163,6 @@ class AssistRunCreate(BaseModel):
     def _one_media_input(self) -> Self:
         if (self.upload_id is None) == (self.retry_from_run_id is None):
             raise ValueError("Provide exactly one of upload_id or retry_from_run_id.")
-        if self.additional_upload_ids and self.upload_id is None:
-            raise ValueError("additional_upload_ids requires upload_id.")
         return self
 
 
@@ -195,11 +200,28 @@ class AssistAreaRead(BaseModel):
     radius_m: float
 
 
+AssistCandidateStatus = Literal["lead", "inconclusive", "ruled_out"]
+
+
 class AssistCandidateRead(BaseModel):
     lat: float
     lng: float
     label: str | None = None
-    rejection_reason: str | None = None
+    status: AssistCandidateStatus | None = None
+    reason: str | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _coerce_legacy(cls, data: Any) -> Any:
+        if not isinstance(data, dict):
+            return data
+        out = dict(data)
+        legacy_reason = out.pop("rejection_reason", None)
+        if out.get("reason") is None and legacy_reason:
+            out["reason"] = legacy_reason
+        if out.get("status") is None and legacy_reason:
+            out["status"] = "ruled_out"
+        return out
 
 
 class AssistResultSummary(BaseModel):
@@ -209,7 +231,10 @@ class AssistResultSummary(BaseModel):
     landmarks: list[AssistPointRead] = Field(default_factory=list)
     proof_text: str | None = None
     text: str | None = None
+    clues: list[str] = Field(default_factory=list)
+    blocker: str | None = None
     next_check: str | None = None
+    analyzed_clip: AssistClipRange | None = None
     area: AssistAreaRead | None = None
     candidates: list[AssistCandidateRead] = Field(default_factory=list)
 

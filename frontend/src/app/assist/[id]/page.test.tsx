@@ -10,7 +10,7 @@ vi.mock("next/navigation", () => import("@/test/navigationStub"));
 vi.mock("@/contexts/AuthContext", () => import("@/test/authStub"));
 vi.mock("@/hooks/useApiResource", () => import("@/test/apiResourceStub"));
 vi.mock("@/contexts/AssistConfigContext", () => ({
-  useAssistConfig: () => ({ refresh: vi.fn() }),
+  useAssistConfig: () => ({ enabled: true, refresh: vi.fn() }),
 }));
 
 vi.mock("@/lib/admin", async (importOriginal) => ({
@@ -72,7 +72,7 @@ function renderRun(overrides: Partial<AssistRunRead> = {}) {
 const draftLink = () => screen.queryByRole("link", { name: "Review draft" });
 const createDraft = () => screen.queryByRole("button", { name: "Create draft" });
 const openInSubmit = () => screen.queryByRole("button", { name: "Open in Submit" });
-const retryLink = () => screen.queryByRole("link", { name: /Retry with|Try again/ });
+const retryLink = () => screen.queryByRole("link", { name: /New run from this media|Adjust target|Retry with|Try again/ });
 
 const READERS = [
   ["another analyst", () => signedInAs("reader")],
@@ -84,9 +84,9 @@ const RETRYABLE = [
     status: "succeeded",
     outcome: "area",
     result_summary: { area: { lat: 48, lng: -4, radius_m: 650 } },
-  }, "Retry with this area"],
-  [{ status: "succeeded", outcome: "none" }, "Try again"],
-  [{ status: "succeeded", outcome: "none", mode: "prove" }, "Retry with adjusted target"],
+  }, "New run from this media"],
+  [{ status: "succeeded", outcome: "none" }, "New run from this media"],
+  [{ status: "succeeded", outcome: "none", mode: "prove" }, "Adjust target"],
   [{ status: "failed", outcome: null }, "Try again"],
   [{ status: "cancelled", outcome: null }, "Try again"],
 ] as const;
@@ -131,10 +131,33 @@ describe("AssistRunPage actions", () => {
     expect(screen.getByRole("link", { name })).toHaveAttribute("href", "/assist?from_run=run-1");
   });
 
+  it.each([
+    [{
+      status: "succeeded",
+      outcome: "area",
+      result_summary: { area: { lat: 48, lng: -4, radius_m: 650 } },
+    }, "New run from this media"],
+    [{ status: "succeeded", outcome: "none" }, "New run from this media"],
+    [{ status: "succeeded", outcome: "none", mode: "prove" }, "Adjust target"],
+  ] as const)("lets another signed-in analyst continue a public %o run", (overrides, name) => {
+    useAuth.mockReturnValue(signedInAs("reader"));
+    renderRun({ ...overrides, has_osa_archive: false });
+
+    expect(screen.getByRole("link", { name })).toHaveAttribute("href", "/assist?from_run=run-1");
+  });
+
+  it.each([
+    { status: "failed", outcome: null },
+    { status: "cancelled", outcome: null },
+  ] as const)("shows another analyst no retry action on a %o run", (overrides) => {
+    useAuth.mockReturnValue(signedInAs("reader"));
+    renderRun({ ...overrides, has_osa_archive: false });
+
+    expect(retryLink()).toBeNull();
+  });
+
   it.each(
-    [...READERS, ["a visitor", signedOut] as const].flatMap(([label, auth]) =>
-      RETRYABLE.map(([overrides]) => [label, overrides, auth] as const),
-    ),
+    RETRYABLE.map(([overrides]) => ["a visitor", overrides, signedOut] as const),
   )("shows %s no retry action on a %o run", (_label, overrides, auth) => {
     useAuth.mockReturnValue(auth());
     renderRun({ ...overrides, has_osa_archive: false });
@@ -145,12 +168,12 @@ describe("AssistRunPage actions", () => {
 
 describe("AssistRunPage search notes", () => {
   const candidates = [
-    { label: "North quay", lat: 48.39, lng: -4.48, rejection_reason: "The wall is straight." },
-    { label: "East quay", lat: 48.38, lng: -4.47 },
+    { label: "North quay", lat: 48.39, lng: -4.48, status: "ruled_out" as const, reason: "The wall is straight." },
+    { label: "East quay", lat: 48.38, lng: -4.47, status: null, reason: null },
   ];
 
-  it.each(["area", "none", "place"] as const)("separates eliminated candidates on %s", (outcome) => {
-    renderRun({ outcome, result_summary: { candidates } });
+  it("separates eliminated candidates on place", () => {
+    renderRun({ outcome: "place", result_summary: { candidates } });
     const ruledOut = within(screen.getByRole("region", { name: "Ruled out" }));
     expect(ruledOut.getByText("North quay")).toBeInTheDocument();
     expect(ruledOut.getByText("The wall is straight.")).toBeInTheDocument();
@@ -177,6 +200,103 @@ describe("AssistRunPage search notes", () => {
     expect(screen.queryByText("Ruled out")).toBeNull();
   });
 
+  it("renders unified search notes, 3-status places checked, programmatic footer, and single primary CTA", () => {
+    useAuth.mockReturnValue(signedInAs("reader"));
+    renderRun({
+      outcome: "area",
+      search_area: { kind: "circle", lat: 47.544, lng: 34.6372, radius_m: 200 },
+      metrics: { imagery_layers: ["clarity.maptiles.arcgis.com", "mt1.google.com"], camera_heading_deg: 350 },
+      result_summary: {
+        area: { lat: 47.544, lng: 34.6375, radius_m: 90 },
+        text: "Narrowed to a 90 m trench belt north of Enerhodar.",
+        clues: ["Three 330 kV pylons match in order and spacing."],
+        blocker: "Esri 2026-03-08 imagery lacks a 1:1 match.",
+        next_check: "Compare with May 2026 imagery.",
+        analyzed_clip: { start_s: 21, end_s: 24.8 },
+        candidates: [
+          {
+            lat: 47.5441,
+            lng: 34.6372,
+            label: "Dugout near sand",
+            status: "lead",
+            reason: "Strongest fit along sightline.",
+          },
+          {
+            lat: 47.5439,
+            lng: 34.6374,
+            label: "South-east dugout",
+            status: "inconclusive",
+            reason: "March imagery is too coarse to check.",
+          },
+          {
+            lat: 47.5046,
+            lng: 35.8418,
+            label: "H-08 hedge crossing",
+            status: "ruled_out",
+            reason: "Continuous hedge contradicts clip.",
+          },
+        ],
+      },
+    });
+
+    const findings = within(screen.getByRole("region", { name: "Assist output" }));
+    expect(
+      findings.getByRole("heading", { name: "Assist output · Not human-verified" }),
+    ).toBeInTheDocument();
+    expect(findings.getByText("Narrowed to a 90 m trench belt north of Enerhodar.")).toBeInTheDocument();
+    expect(findings.getByText("Three 330 kV pylons match in order and spacing.")).toBeInTheDocument();
+    expect(findings.getByText(/Esri 2026-03-08 imagery lacks a 1:1 match\./)).toBeInTheDocument();
+    expect(findings.getByText("Imagery: Esri Clarity, Google")).toBeInTheDocument();
+    expect(findings.getByText("Camera bearing: ~350°")).toBeInTheDocument();
+
+    const nextStep = within(screen.getByRole("region", { name: "Next step" }));
+    expect(nextStep.getByText("Compare with May 2026 imagery.")).toBeInTheDocument();
+
+    const places = within(screen.getByRole("region", { name: "Places checked" }));
+    expect(places.getByText("Lead")).toBeInTheDocument();
+    expect(places.getByText("Inconclusive")).toBeInTheDocument();
+    expect(places.getByText("Ruled out")).toBeInTheDocument();
+    expect(places.queryByRole("link", { name: /Build proof|Geolocate/ })).toBeNull();
+
+    const actions = within(screen.getByRole("complementary", { name: "Actions" }));
+    expect(actions.getByRole("link", { name: "New run from this media" })).toHaveAttribute(
+      "href",
+      "/assist?from_run=run-1&clip_start=21&clip_end=24.8",
+    );
+
+    const submittedInput = screen.getByRole("region", { name: "Submitted input" });
+    expect(submittedInput).toHaveTextContent("Analyzed clip");
+    expect(submittedInput).toHaveTextContent("0:21");
+
+    const inputArea = screen.getByRole("region", { name: "Search area" });
+    expect(inputArea).toHaveTextContent("200 m");
+
+    const area = findings.getByRole("region", { name: "Suggested search area" });
+    expect(area).toHaveTextContent("90 m");
+    expect(area).toHaveTextContent("narrowed from 200 m");
+    expect(within(area).queryByRole("link")).toBeNull();
+    expect(area).not.toHaveTextContent("Coordinates");
+  });
+
+  it("folds ruled-out items beyond 3 in geolocate mode", () => {
+    renderRun({
+      outcome: "none",
+      result_summary: {
+        text: "No match found.",
+        candidates: [
+          { lat: 1, lng: 1, label: "Site 1", status: "ruled_out", reason: "Mismatch 1" },
+          { lat: 2, lng: 2, label: "Site 2", status: "ruled_out", reason: "Mismatch 2" },
+          { lat: 3, lng: 3, label: "Site 3", status: "ruled_out", reason: "Mismatch 3" },
+          { lat: 4, lng: 4, label: "Site 4", status: "ruled_out", reason: "Mismatch 4" },
+        ],
+      },
+    });
+    expect(screen.getByText("Site 3")).toBeInTheDocument();
+    expect(screen.queryByText("Site 4")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Show 1 more" }));
+    expect(screen.getByText("Site 4")).toBeInTheDocument();
+  });
+
   it("shows a previous proof run with a circle as unverified", () => {
     renderRun({
       mode: "prove",
@@ -191,16 +311,18 @@ describe("AssistRunPage search notes", () => {
 
 describe("AssistRunPage report and takedown", () => {
   it.each([
-    ["another analyst", () => signedInAs("reader")],
-    ["a visitor", signedOut],
-  ] as const)("offers %s Copy link then Report", (_label, auth) => {
+    ["another analyst", () => signedInAs("reader"), ["Copy link", "Report", "New run from this media"]],
+    ["a visitor", signedOut, ["Copy link", "Report"]],
+  ] as const)("offers %s Copy link then Report", (_label, auth, expected) => {
     useAuth.mockReturnValue(auth());
     renderRun({ status: "succeeded", outcome: "none", has_osa_archive: false });
 
     const actions = screen.getByRole("complementary", { name: "Actions" });
     expect(
-      [...actions.querySelectorAll("a, button")].map((el) => el.getAttribute("aria-label")),
-    ).toEqual(["Copy link", "Report"]);
+      [...actions.querySelectorAll("a, button")].map(
+        (el) => el.getAttribute("aria-label") ?? el.textContent?.trim(),
+      ),
+    ).toEqual(expected);
 
     fireEvent.click(screen.getByRole("button", { name: "Report" }));
     expect(screen.getByRole("dialog", { name: "Report this assist run" })).toBeInTheDocument();

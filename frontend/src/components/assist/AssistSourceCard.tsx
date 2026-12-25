@@ -61,8 +61,10 @@ export function AssistSourceCard({
   const { video, videos, photos } = inspect(value);
   const groups = sourceGroups(value);
   const populated = !!value.items.length;
-  const capacity = ASSIST_MAX_MEDIA - photos.length - Number(!!video);
   const { reusedRun } = value;
+  const reusedHasVideo = !!reusedRun?.videoUrl;
+  const reusedCount = reusedRun?.mediaCount ?? 0;
+  const capacity = Math.max(0, ASSIST_MAX_MEDIA - reusedCount - photos.length - Number(!reusedHasVideo && !!video));
   const changeRef = useRef(onChange);
   useEffect(() => {
     changeRef.current = onChange;
@@ -94,7 +96,7 @@ export function AssistSourceCard({
     if (reviewOpen) panel.current?.querySelector("video")?.pause();
   }, [reviewOpen]);
 
-  const pendingId = video?.status === "loading" ? video.id : null;
+  const pendingId = !reusedHasVideo && video?.status === "loading" ? video.id : null;
   useEffect(() => {
     if (!pendingId) return;
     const controller = new AbortController();
@@ -122,6 +124,37 @@ export function AssistSourceCard({
       .catch((err) => finish([], undefined, errorMessage(err, "Shot detection failed.")));
     return () => controller.abort();
   }, [pendingId]);
+
+  const pendingReusedRunId =
+    reusedRun?.videoUrl && reusedRun.status === "loading" ? reusedRun.runId : null;
+  useEffect(() => {
+    if (!pendingReusedRunId) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    function finish(shots: Film["shots"], duration?: number, detectionError?: string) {
+      if (signal.aborted) return;
+      const current = state.current;
+      const rr = current.reusedRun;
+      if (!rr || rr.runId !== pendingReusedRunId) return;
+      const length = duration || rr.duration;
+      state.current = {
+        ...current,
+        reusedRun: {
+          ...rr,
+          duration: length,
+          shots,
+          detectionError,
+          status: detectionError ? "failed" : "ready",
+          ranges: rr.ranges.length ? rr.ranges : shots.length > 1 || !length ? [] : [[0, length]],
+        },
+      };
+      changeRef.current(state.current);
+    }
+    void detectAssistShots({ run_id: pendingReusedRunId }, { signal })
+      .then((result) => finish(result.shots ?? [], result.duration_s))
+      .catch((err) => finish([], undefined, errorMessage(err, "Shot detection failed.")));
+    return () => controller.abort();
+  }, [pendingReusedRunId]);
   function updateVideo(fields: Partial<Film>) {
     if (!video) return;
     const current = state.current;
@@ -138,7 +171,7 @@ export function AssistSourceCard({
     const items = current.items.filter((item) => !removed.includes(item));
     setError("");
     set(
-      items.length
+      items.length || current.reusedRun
         ? { ...current, items, current: items.some((item) => item.id === current.current) ? current.current : undefined }
         : emptyAssistSource(),
     );
@@ -154,14 +187,21 @@ export function AssistSourceCard({
     const added: Asset[] = [];
     const issues = new Set<string>();
     function append(file: Asset) {
+      const rr = state.current.reusedRun;
+      const rrHasVideo = !!rr?.videoUrl;
+      const rrCount = rr?.mediaCount ?? 0;
       const current = [...state.current.items, ...added];
       if (current.some((item) => item.id === file.id || item.sha256 === file.sha256)) {
         issues.add("This file is already attached.");
         return;
       }
+      if (rrHasVideo && file.kind === "video") {
+        issues.add("A run takes one video at most.");
+        return;
+      }
       const hasVideo = current.some((item) => item.kind === "video");
-      const total = current.filter((item) => item.kind === "image").length + Number(hasVideo);
-      if (total >= ASSIST_MAX_MEDIA && (file.kind === "image" || !hasVideo)) {
+      const total = rrCount + current.filter((item) => item.kind === "image").length + Number(!rrHasVideo && hasVideo);
+      if (total >= ASSIST_MAX_MEDIA && (file.kind === "image" || rrHasVideo || !hasVideo)) {
         issues.add(`Limit of ${ASSIST_MAX_MEDIA} files per run.`);
         return;
       }
@@ -190,7 +230,10 @@ export function AssistSourceCard({
       setError("Enter the link of an X, public Telegram, TikTok or Facebook post.");
       return;
     }
-    if (groups.some((group) => group.link === url)) {
+    if (
+      groups.some((group) => group.link === url) ||
+      (state.current.reusedRun?.sourceUrl && state.current.reusedRun.sourceUrl === url)
+    ) {
       setError("This link is already in use.");
       return;
     }
@@ -211,7 +254,7 @@ export function AssistSourceCard({
       if (count > ASSIST_MAX_MEDIA) issues.add(`Only the first ${ASSIST_MAX_MEDIA} files were imported.`);
     });
     if (!imported) return;
-    revealAdded.current = populated;
+    revealAdded.current = populated || !!state.current.reusedRun;
     if (text) onPostTextExtracted?.(text);
     setDraft("");
     setAdding(false);
@@ -330,24 +373,91 @@ export function AssistSourceCard({
     );
   }
   const reusedItem = reusedRun && (
-    <Item
-      variant="list"
-      kind="assist"
-      title={reusedRun.label}
-      media={{ file: reusedRun.preview }}
-      extra={[
-        reusedRun.mediaCount > 1
-          ? `Reusing ${reusedRun.mediaCount} media files from previous run`
-          : "Reusing media from previous run",
-      ]}
-      badge={<Pill tone="accent">Ready</Pill>}
-      actions={
-        <RemoveButton label="Use different media" onClick={() => set(emptyAssistSource(value.link))} />
-      }
-    />
+    <div className="space-y-3">
+      <Item
+        variant="list"
+        kind="assist"
+        title={reusedRun.label}
+        media={reusedRun.videoUrl ? undefined : { file: reusedRun.preview }}
+        extra={[
+          reusedRun.mediaCount > 1
+            ? `Reusing ${reusedRun.mediaCount} media files from previous run`
+            : "Reusing media from previous run",
+        ]}
+        badge={<Pill tone="accent">Ready</Pill>}
+        actions={
+          <div className="flex shrink-0 items-center gap-1.5">
+            <Button
+              action="add"
+              variant="secondary"
+              disabled={busy || !capacity}
+              className="shrink-0"
+              onClick={() => {
+                setError("");
+                panel.current?.querySelector("video")?.pause();
+                setAdding(true);
+              }}
+            >
+              Add source
+            </Button>
+            <RemoveButton label="Use different media" onClick={() => set(emptyAssistSource(value.link))} />
+          </div>
+        }
+      />
+      {!capacity && (
+        <p className="text-xs text-neutral-400">File limit reached ({ASSIST_MAX_MEDIA}).</p>
+      )}
+      {reusedRun.videoUrl && (
+        <AssistClipPreview
+          key={reusedRun.runId}
+          src={reusedRun.videoUrl}
+          status={reusedRun.status}
+          detectionError={reusedRun.detectionError}
+          shots={reusedRun.shots}
+          choice={{ duration: reusedRun.duration, ranges: reusedRun.ranges }}
+          label={
+            <span role="status" className="min-w-0 truncate text-xs text-neutral-400">
+              {reusedRun.duration > 0 ? formatTimecode(reusedRun.duration) : "Video"}
+            </span>
+          }
+          onDuration={(duration) => {
+            if (!reusedRun.duration && duration > 0) {
+              set({
+                ...state.current,
+                reusedRun: {
+                  ...reusedRun,
+                  duration,
+                  ...(reusedRun.status === "failed" && !reusedRun.ranges.length
+                    ? { ranges: [[0, duration]] }
+                    : {}),
+                },
+              });
+            }
+          }}
+          onRemove={() => set(emptyAssistSource(value.link))}
+          onRetry={() =>
+            set({
+              ...state.current,
+              reusedRun: { ...reusedRun, status: "loading", detectionError: undefined },
+            })
+          }
+          onChange={(clip) =>
+            set({
+              ...state.current,
+              reusedRun: { ...reusedRun, duration: clip.duration, ranges: clip.ranges },
+            })
+          }
+        />
+      )}
+      {reusedRun.ranges.length > ASSIST_MAX_CLIP_RANGES && (
+        <FieldError alert>
+          Keep up to {ASSIST_MAX_CLIP_RANGES} separate clips. Adjacent shots count as one clip.
+        </FieldError>
+      )}
+    </div>
   );
 
-  const player = video && (
+  const player = !reusedHasVideo && video && (
     <AssistClipPreview
       key={video.id}
       src={video.src}
@@ -370,110 +480,126 @@ export function AssistSourceCard({
       onChange={(clip) => updateVideo({ ranges: clip.ranges })}
     />
   );
+
+  const groupOffset = reusedRun ? 1 : 0;
+  const totalSources = groups.length + groupOffset;
+  const addedGroups = groups.map(({ link, items }, i) => {
+    const num = i + 1 + groupOffset;
+    const isFirst = !reusedRun && i === 0;
+    return (
+      <section
+        key={link}
+        ref={i === groups.length - 1 ? lastGroup : undefined}
+        className={cn(
+          "min-w-0 space-y-4 scroll-mb-8",
+          (i > 0 || !!reusedRun) && "border-t border-neutral-700 pt-4",
+        )}
+        aria-label={"Source " + num}
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-neutral-800 pb-3">
+          <DetailRow
+            compact
+            align="center"
+            className="min-w-0 flex-1 justify-start gap-x-3 text-sm"
+            label={totalSources > 1 ? "Source " + num : "Link"}
+          >
+            <div className="flex min-w-0 items-center gap-1">
+              <SourceLabel url={link} variant="link" className="text-sm" />
+              <RemoveButton
+                disabled={busy}
+                label={"Remove source " + num}
+                onClick={() => remove(...items)}
+              />
+            </div>
+          </DetailRow>
+          {isFirst && (
+            <Button
+              action="add"
+              variant="secondary"
+              disabled={busy || !capacity}
+              className="shrink-0"
+              onClick={() => {
+                setError("");
+                panel.current?.querySelector("video")?.pause();
+                setAdding(true);
+              }}
+            >
+              Add source
+            </Button>
+          )}
+        </div>
+        {isFirst && !capacity && (
+          <p className="text-xs text-neutral-400">File limit reached ({ASSIST_MAX_MEDIA}).</p>
+        )}
+        {!reusedHasVideo &&
+          video?.source !== link &&
+          items
+            .filter((item) => item.kind === "video")
+            .map((item) => (
+              <div key={item.id} className="flex items-center gap-2">
+                <span className="min-w-0 flex-1 truncate text-sm text-neutral-300">
+                  {item.name} · Not included
+                </span>
+                <Button
+                  variant="secondary"
+                  action="accept"
+                  onClick={() => set({ ...value, current: item.id })}
+                >
+                  Use video
+                </Button>
+                <RemoveButton label={"Remove " + item.name} onClick={() => remove(item)} />
+              </div>
+            ))}
+        {!reusedHasVideo && videos.length > 1 && video.source === link && (
+          <div className="flex flex-wrap items-center gap-2">
+            <FieldLabel label="Video to analyze" htmlFor="active-video" />
+            <div className="min-w-0 max-w-full sm:w-72">
+              <Select
+                id="active-video"
+                value={video.id}
+                aria-label="Video to analyze"
+                onChange={(e) => {
+                  setError("");
+                  set({ ...value, current: e.target.value });
+                }}
+              >
+                {videos.map((v, idx) => (
+                  <option key={v.id} value={v.id}>
+                    Video {idx + 1} of {videos.length} · {v.name}
+                  </option>
+                ))}
+              </Select>
+            </div>
+          </div>
+        )}
+        {!reusedHasVideo && video?.source === link && player}
+        {!reusedHasVideo && video && video.source === link && video.ranges.length > ASSIST_MAX_CLIP_RANGES && (
+          <FieldError alert>
+            Keep up to {ASSIST_MAX_CLIP_RANGES} separate clips. Adjacent shots count as one clip.
+          </FieldError>
+        )}
+        {gallery(photos.filter((photo) => photo.source === link))}
+      </section>
+    );
+  });
+
   return (
     <section>
-      <SectionEyebrow title={groups.length > 1 ? "Sources" : "Source"} concept="assist_source" />
+      <SectionEyebrow title={totalSources > 1 ? "Sources" : "Source"} concept="assist_source" />
       <div ref={panel}>
         <Card dense className="@container min-w-0">
           {reusedRun ? (
-            reusedItem
+            <div className="min-w-0 space-y-4">
+              {reusedItem}
+              {addedGroups}
+            </div>
           ) : !populated ? (
             linkField
           ) : (
-            groups.map(({ link, items }, i) => (
-              <section
-                key={link}
-                ref={i === groups.length - 1 ? lastGroup : undefined}
-                className={cn("min-w-0 space-y-4 scroll-mb-8", i > 0 && "border-t border-neutral-700 pt-4")}
-                aria-label={"Source " + (i + 1)}
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-neutral-800 pb-3">
-                  <DetailRow
-                    compact
-                    align="center"
-                    className="min-w-0 flex-1 justify-start gap-x-3 text-sm"
-                    label={groups.length > 1 ? "Source " + (i + 1) : "Link"}
-                  >
-                    <div className="flex min-w-0 items-center gap-1">
-                      <SourceLabel url={link} variant="link" className="text-sm" />
-                      <RemoveButton
-                        disabled={busy}
-                        label={"Remove source " + (i + 1)}
-                        onClick={() => remove(...items)}
-                      />
-                    </div>
-                  </DetailRow>
-                  {i === 0 && (
-                    <Button
-                      action="add"
-                      variant="secondary"
-                      disabled={busy || !capacity}
-                      className="shrink-0"
-                      onClick={() => {
-                        setError("");
-                        panel.current?.querySelector("video")?.pause();
-                        setAdding(true);
-                      }}
-                    >
-                      Add source
-                    </Button>
-                  )}
-                </div>
-                {i === 0 && !capacity && (
-                  <p className="text-xs text-neutral-400">File limit reached ({ASSIST_MAX_MEDIA}).</p>
-                )}
-                {video?.source !== link &&
-                  items
-                    .filter((item) => item.kind === "video")
-                    .map((item) => (
-                      <div key={item.id} className="flex items-center gap-2">
-                        <span className="min-w-0 flex-1 truncate text-sm text-neutral-300">
-                          {item.name} · Not included
-                        </span>
-                        <Button
-                          variant="secondary"
-                          action="accept"
-                          onClick={() => set({ ...value, current: item.id })}
-                        >
-                          Use video
-                        </Button>
-                        <RemoveButton label={"Remove " + item.name} onClick={() => remove(item)} />
-                      </div>
-                    ))}
-                {videos.length > 1 && video.source === link && (
-                  <div className="flex flex-wrap items-center gap-2">
-                    <FieldLabel label="Video to analyze" htmlFor="active-video" />
-                    <div className="min-w-0 max-w-full sm:w-72">
-                      <Select
-                        id="active-video"
-                        value={video.id}
-                        aria-label="Video to analyze"
-                        onChange={(e) => {
-                          setError("");
-                          set({ ...value, current: e.target.value });
-                        }}
-                      >
-                        {videos.map((v, i) => (
-                          <option key={v.id} value={v.id}>
-                            Video {i + 1} of {videos.length} · {v.name}
-                          </option>
-                        ))}
-                      </Select>
-                    </div>
-                  </div>
-                )}
-                {video?.source === link && player}
-                {video && video.source === link && video.ranges.length > ASSIST_MAX_CLIP_RANGES && (
-                  <FieldError alert>
-                    Keep up to {ASSIST_MAX_CLIP_RANGES} separate clips. Adjacent shots count as one clip.
-                  </FieldError>
-                )}
-                {gallery(photos.filter((photo) => photo.source === link))}
-              </section>
-            ))
+            addedGroups
           )}
           {!adding && <FieldError alert>{error}</FieldError>}
-          {busy && !adding && populated && (
+          {busy && !adding && (populated || !!reusedRun) && (
             <p className="flex items-center gap-2 text-xs text-neutral-300" role="status">
               <Loader2 size={14} className="animate-spin" />
               Importing…

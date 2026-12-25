@@ -1,34 +1,29 @@
 "use client";
 
 import { Suspense, useEffect, useRef, useState } from "react";
-import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 
 import { useTakedown } from "@/components/admin/useTakedown";
 import { AssistProofViewer } from "@/components/assist/AssistProofViewer";
+import { AssistSearchNotesCard } from "@/components/assist/AssistSearchNotesCard";
 import { AssistStepsLog } from "@/components/assist/AssistStepsLog";
 import {
-  AssistRunCandidates,
   AssistRunConstraintCard,
-  AssistRunDetailsCard,
+  AssistRunContextCard,
   AssistRunSourceCard,
 } from "@/components/assist/AssistSubmittedInputCard";
-import { LocationCard } from "@/components/records/LocationCard";
 import { DraftPill, RecordSubtitle } from "@/components/records/RecordBadges";
 import { useReportContent } from "@/components/report/useReportContent";
 import { ShareControl } from "@/components/share/ShareControl";
 import { AuthorByline } from "@/components/ui/AuthorByline";
 import { ActionIcon, Button, buttonClasses } from "@/components/ui/Button";
 import { Callout } from "@/components/ui/Callout";
-import { Card } from "@/components/ui/Card";
 import { ConfirmButton } from "@/components/ui/ConfirmButton";
-import { DetailRow } from "@/components/ui/DetailRow";
 import { ErrorNotice, FieldError } from "@/components/ui/ErrorNotice";
 import { MediaLightbox } from "@/components/ui/MediaLightbox";
 import { PageColumns, PageError, PageLoading, PageShell } from "@/components/ui/PageShell";
 import { Pill } from "@/components/ui/Pill";
-import { SectionEyebrow } from "@/components/ui/SectionEyebrow";
 import { TEXT_LINK } from "@/components/ui/styles";
 import { WithheldBanner } from "@/components/WithheldBanner";
 import { useAssistConfig } from "@/contexts/AssistConfigContext";
@@ -37,6 +32,7 @@ import { useApiResource } from "@/hooks/useApiResource";
 import { useMutation } from "@/hooks/useMutation";
 import { apiFetch } from "@/lib/api";
 import {
+  ASSIST_MODE_LABELS,
   assistErrorMessage,
   assistRunDisplayTitle,
   assistRunPath,
@@ -49,7 +45,7 @@ import {
   isAssistRunActive,
   type AssistRunRead,
 } from "@/lib/assist";
-import { formatDistance } from "@/lib/format";
+import { formatDate } from "@/lib/format";
 import {
   assistHref,
   assistRunHref,
@@ -58,8 +54,6 @@ import {
   submitHref,
 } from "@/lib/routes";
 import type { Conflict, Tag } from "@/types";
-
-const PointMap = dynamic(() => import("@/components/map/PointMap"), { ssr: false });
 
 const POLL_INTERVAL_MS = 4_000;
 const ALLOWED_RELATED_DIFFS = new Set(["mode", "media", "clips", "search area", "target", "context"]);
@@ -88,7 +82,7 @@ function AssistRunContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { user } = useAuth();
-  const { refresh: refreshConfig } = useAssistConfig();
+  const { refresh: refreshConfig, enabled: assistEnabled } = useAssistConfig();
   const runId = typeof params.id === "string" ? params.id : "";
   const reused = searchParams.get("reused") === "1";
   const relatedId = searchParams.get("related")?.trim() || null;
@@ -214,8 +208,9 @@ function AssistRunContent() {
   const durationLabel = formatAssistDuration(run.duration_s ?? liveElapsedS);
 
   const summary = run.result_summary ?? null;
-  const area = run.mode === "geolocate" && run.outcome === "area" ? summary?.area : null;
   const isAuthor = user !== null && user.username === run.author.username;
+  const canContinue = user !== null && assistEnabled;
+  const activeClip = run.clip_ranges?.[0] ?? summary?.analyzed_clip ?? null;
   const activeRelated =
     !reused && relatedId !== null && relatedId !== runId && relatedRun !== null
       ? relatedRun
@@ -229,6 +224,11 @@ function AssistRunContent() {
     activeRelated !== null && user !== null && user.username === activeRelated.author.username;
 
   const retryHref = assistHref({ fromRun: run.id });
+  const continueHref = assistHref({
+    fromRun: run.id,
+    clipStart: activeClip?.start_s,
+    clipEnd: activeClip?.end_s,
+  });
 
   const actionError =
     proofMutation.error ??
@@ -291,9 +291,9 @@ function AssistRunContent() {
         </>
       )}
 
-      {isAuthor && run.status === "succeeded" && (run.outcome === "area" || run.outcome === "none") && (
+      {run.status === "succeeded" && (run.outcome === "area" || run.outcome === "none") && (
         <>
-          {canRetryProof && (
+          {isAuthor && canRetryProof && (
             <Button
               action="retry"
               variant="primary"
@@ -303,14 +303,15 @@ function AssistRunContent() {
               {proofMutation.loading ? "Starting…" : "Retry proof only"}
             </Button>
           )}
-          <Link href={retryHref} className={buttonClasses(canRetryProof ? "secondary" : "primary")}>
-            <ActionIcon action="retry" />
-            {run.mode === "prove"
-              ? "Retry with adjusted target"
-              : area
-                ? "Retry with this area"
-                : "Try again"}
-          </Link>
+          {canContinue && (
+            <Link
+              href={continueHref}
+              className={buttonClasses("secondary")}
+            >
+              <ActionIcon action="retry" />
+              {run.mode === "prove" ? "Adjust target" : "New run from this media"}
+            </Link>
+          )}
         </>
       )}
 
@@ -321,6 +322,18 @@ function AssistRunContent() {
         </Link>
       )}
     </div>
+  );
+
+  const subtitleMeta = [ASSIST_MODE_LABELS[run.mode], formatDate(run.created_at), durationLabel]
+    .filter(Boolean)
+    .join(" · ");
+
+  const submittedInputRail = (
+    <>
+      <AssistRunSourceCard run={run} wide={false} title="Submitted input" />
+      <AssistRunContextCard context={run.context} />
+      <AssistRunConstraintCard run={run} />
+    </>
   );
 
   return (
@@ -334,12 +347,18 @@ function AssistRunContent() {
       guideLabel="Assist outcomes guide"
       subtitle={
         <RecordSubtitle
-          byline={<AuthorByline author={run.author} avatar />}
+          byline={
+            <span className="inline-flex items-center gap-1.5">
+              <span className="text-neutral-500">Requested by</span>
+              <AuthorByline author={run.author} avatar />
+            </span>
+          }
           kind="assist"
           badges={
             <>
               <Pill tone={badge.tone}>{badge.label}</Pill>
               {run.published_event_id && <DraftPill />}
+              <span className="text-xs text-neutral-500">{subtitleMeta}</span>
             </>
           }
         />
@@ -379,18 +398,8 @@ function AssistRunContent() {
       {active && (
         <PageColumns
           stickySide
-          main={
-            <>
-              <AssistStepsLog run={run} />
-              <AssistRunSourceCard run={run} wide />
-            </>
-          }
-          side={
-            <>
-              <AssistRunConstraintCard run={run} />
-              <AssistRunDetailsCard run={run} durationLabel={durationLabel} />
-            </>
-          }
+          main={<AssistStepsLog run={run} />}
+          side={submittedInputRail}
         />
       )}
 
@@ -407,58 +416,11 @@ function AssistRunContent() {
           stickySide
           main={
             <>
-              <section>
-                <SectionEyebrow
-                  title={run.mode === "prove" ? "Verification notes" : "Search notes"}
-                />
-                <Card dense>
-                  <p className="whitespace-pre-wrap text-sm leading-relaxed text-neutral-300 [overflow-wrap:anywhere]">
-                    {summary?.text ||
-                      (area
-                        ? "This area is a starting point for the search. The exact location remains unverified."
-                        : run.mode === "prove"
-                          ? "Could not confirm a visual match at the target location."
-                          : "The available evidence could not narrow the search.")}
-                  </p>
-                  {summary?.next_check && (
-                    <p className="text-sm leading-relaxed text-neutral-300 [overflow-wrap:anywhere]">
-                      <span className="font-medium text-neutral-100">Next check</span> · {summary.next_check}
-                    </p>
-                  )}
-                </Card>
-              </section>
-
-              <AssistRunCandidates run={run} />
-
-              <AssistRunSourceCard run={run} wide />
-
+              <AssistSearchNotesCard run={run} />
               <AssistStepsLog run={run} collapsible defaultOpen={false} />
             </>
           }
-          side={
-            <>
-              {area && (
-                <section>
-                  <SectionEyebrow title="Suggested search area" />
-                  <LocationCard
-                    label="Suggested search area"
-                    map={
-                      <PointMap
-                        point={{ lat: area.lat, lng: area.lng }}
-                        radiusM={area.radius_m}
-                        pinPreview={false}
-                      />
-                    }
-                    rows={
-                      <DetailRow label="Estimated radius" value={formatDistance(area.radius_m)} />
-                    }
-                  />
-                </section>
-              )}
-              {!area && <AssistRunConstraintCard run={run} />}
-              <AssistRunDetailsCard run={run} durationLabel={durationLabel} />
-            </>
-          }
+          side={submittedInputRail}
         />
       )}
 
@@ -472,16 +434,10 @@ function AssistRunContent() {
                   error={run.error_message || "This geolocation assist run failed before completion."}
                 />
               )}
-              <AssistRunSourceCard run={run} wide />
               <AssistStepsLog run={run} collapsible defaultOpen />
             </>
           }
-          side={
-            <>
-              <AssistRunConstraintCard run={run} />
-              <AssistRunDetailsCard run={run} durationLabel={durationLabel} />
-            </>
-          }
+          side={submittedInputRail}
         />
       )}
 

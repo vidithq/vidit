@@ -43,7 +43,7 @@ def detect_assist_shots(
     db: DB,
     current_user: CurrentUser,
 ) -> AssistShotsRead:
-    """Detect shots in a video imported from an X, Telegram, TikTok or Facebook post link."""
+    """Detect shots in a staged video or a previous run's video."""
     return assist_service.detect_shots(db, user=current_user, payload=body)
 
 

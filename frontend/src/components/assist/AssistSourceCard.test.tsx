@@ -450,4 +450,90 @@ describe("Post links", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("The post serves no file.");
     expect(screen.getByLabelText(LINK_LABEL)).toHaveValue(telegram);
   });
+
+  it("detects shots on a reused run video, preserves prefilled ranges, and allows Add source", async () => {
+    apiMocks.detectAssistShots.mockResolvedValueOnce(THREE_SHOTS);
+    apiMocks.importSourceFile.mockResolvedValueOnce(stagedUpload("extra-photo", "image", ["image"]));
+    renderCard(
+      initialSourceValue({
+        reusedRun: {
+          runId: "prev-run-1",
+          label: "Previous video run",
+          preview: null,
+          mediaCount: 1,
+          sourceUrl: POST,
+          videoUrl: "https://media.example/prev.mp4",
+          duration: 14,
+          ranges: [[4, 9]],
+          status: "loading",
+          shots: [],
+        },
+      }),
+    );
+
+    await waitFor(() => {
+      expect(apiMocks.detectAssistShots).toHaveBeenCalledWith(
+        { run_id: "prev-run-1" },
+        expect.objectContaining({ signal: expect.any(AbortSignal) }),
+      );
+    });
+    const shot2 = await screen.findByRole("button", { name: "Shot 2, 0:04 -> 0:09" });
+    expect(shot2).toHaveAttribute("aria-pressed", "true");
+    expect(assistInput(latest)).toEqual({
+      upload_id: null,
+      additional_upload_ids: [],
+      retry_from_run_id: "prev-run-1",
+      clip_ranges: [{ start_s: 4, end_s: 9 }],
+    });
+
+    // Adding a second source with the same link is rejected.
+    click("Add source");
+    typeLink(POST);
+    click("Import");
+    expect(screen.getByRole("alert")).toHaveTextContent("already in use");
+
+    // Adding a photo from another post merges it alongside the reused run.
+    typeLink(telegram);
+    click("Import");
+    await screen.findByRole("region", { name: "Source 2" });
+    expect(assistInput(latest)).toEqual({
+      upload_id: null,
+      additional_upload_ids: ["extra-photo"],
+      retry_from_run_id: "prev-run-1",
+      clip_ranges: [{ start_s: 4, end_s: 9 }],
+    });
+
+    // Removing the added source keeps the reused run intact.
+    click("Remove source 2");
+    expect(screen.getByText("Reusing media from previous run")).toBeInTheDocument();
+    expect(assistInput(latest).retry_from_run_id).toBe("prev-run-1");
+    expect(assistInput(latest).additional_upload_ids).toEqual([]);
+  });
+
+  it("refuses adding a second video when the reused run already has a video", async () => {
+    apiMocks.detectAssistShots.mockResolvedValueOnce({ duration_s: 10, shots: [] });
+    apiMocks.importSourceFile.mockResolvedValueOnce(stagedUpload("extra-vid", "video", ["video"]));
+    renderCard(
+      initialSourceValue({
+        reusedRun: {
+          runId: "prev-run-2",
+          label: "Previous video run",
+          preview: null,
+          mediaCount: 1,
+          sourceUrl: POST,
+          videoUrl: "https://media.example/prev.mp4",
+          duration: 10,
+          ranges: [],
+          status: "loading",
+          shots: [],
+        },
+      }),
+    );
+
+    await screen.findByText("No cuts detected");
+    click("Add source");
+    typeLink(telegram);
+    click("Import");
+    expect(await screen.findByRole("alert")).toHaveTextContent("one video at most");
+  });
 });
