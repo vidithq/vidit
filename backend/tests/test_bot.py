@@ -1475,28 +1475,31 @@ def test_multi_coord_already_published_detection_replies_with_count_and_first_li
         multi_id: x_post_response(multi_id, HANDLE, multi_text, links=_SOURCE_LINKS),
     }
     posted: list[dict[str, object]] = []
-    with (
-        ingest_client(extra_posts) as syn,
-        httpx.Client(
-            transport=httpx.MockTransport(
-                lambda _req: mentions_response(
-                    [{"id": multi_id, "author_id": "u1", "text": multi_text}],
-                    {"u1": HANDLE},
+    try:
+        with (
+            ingest_client(extra_posts) as syn,
+            httpx.Client(
+                transport=httpx.MockTransport(
+                    lambda _req: mentions_response(
+                        [{"id": multi_id, "author_id": "u1", "text": multi_text}],
+                        {"u1": HANDLE},
+                    )
                 )
-            )
-        ) as read,
-        write_client(posted) as write,
-    ):
-        outcome = _pass(db, ingest_client=syn, x_read_client=read, x_write_client=write)
+            ) as read,
+            write_client(posted) as write,
+        ):
+            outcome = _pass(db, ingest_client=syn, x_read_client=read, x_write_client=write)
 
-    assert outcome.created_event_count == 0
-    assert outcome.outcomes["skipped"] == 1
-    assert outcome.replies_posted == 1
-    (payload,) = posted
-    assert payload["text"] == (
-        f"✅ 2 events already published on Vidit\n"
-        f"{app_url(f'/events/{first.id}')} (m{multi_id[-5:]})"
-    )
+        assert outcome.created_event_count == 0
+        assert outcome.outcomes["skipped"] == 1
+        assert outcome.replies_posted == 1
+        (payload,) = posted
+        assert payload["text"] == (
+            f"✅ 2 events already published on Vidit\n"
+            f"{app_url(f'/events/{first.id}')} (m{multi_id[-5:]})"
+        )
+    finally:
+        clear_bot_state([multi_id])
 
 
 @pytest.mark.parametrize("kind", ["closed", "deleted", "withheld", "draft"])
@@ -1511,31 +1514,34 @@ def test_non_published_skipped_detection_stays_silent(db, linked_owner, kind):
             second_id: x_post_response(second_id, HANDLE, _STRUCT_TEXT, links=_SOURCE_LINKS),
         }
         posted: list[dict[str, object]] = []
-        with (
-            ingest_client(extra_posts) as syn,
-            httpx.Client(
-                transport=httpx.MockTransport(
-                    lambda _req: mentions_response(
-                        [
-                            {
-                                "id": second_id,
-                                "author_id": "u1",
-                                "text": _STRUCT_TEXT,
-                            }
-                        ],
-                        {"u1": HANDLE},
+        try:
+            with (
+                ingest_client(extra_posts) as syn,
+                httpx.Client(
+                    transport=httpx.MockTransport(
+                        lambda _req: mentions_response(
+                            [
+                                {
+                                    "id": second_id,
+                                    "author_id": "u1",
+                                    "text": _STRUCT_TEXT,
+                                }
+                            ],
+                            {"u1": HANDLE},
+                        )
                     )
-                )
-            ) as read,
-            write_client(posted) as write,
-        ):
-            outcome = _pass(db, ingest_client=syn, x_read_client=read, x_write_client=write)
-        assert outcome.outcomes["skipped"] == 1
-        assert outcome.replies_posted == 0
-        assert posted == []
-        ledger = _ledger(db, second_id)
-        assert ledger.outcome == "skipped"
-        assert ledger.reply_post_id is None
+                ) as read,
+                write_client(posted) as write,
+            ):
+                outcome = _pass(db, ingest_client=syn, x_read_client=read, x_write_client=write)
+            assert outcome.outcomes["skipped"] == 1
+            assert outcome.replies_posted == 0
+            assert posted == []
+            ledger = _ledger(db, second_id)
+            assert ledger.outcome == "skipped"
+            assert ledger.reply_post_id is None
+        finally:
+            clear_bot_state([second_id])
         return
 
     status = STATUS_CLOSED if kind == "closed" else STATUS_GEOLOCATED

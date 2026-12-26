@@ -478,37 +478,40 @@ def test_bluesky_bot_skipped_detection_replies_only_when_published(
             )
         return httpx.Response(404)
 
-    with (
-        httpx.Client(transport=httpx.MockTransport(_pds_handler)) as pds_client,
-        httpx.Client(transport=httpx.MockTransport(_public_handler)) as public_client,
-    ):
-        db.query(BlueskyBotCursor).delete()
-        db.commit()
-        try:
+    try:
+        with (
+            httpx.Client(transport=httpx.MockTransport(_pds_handler)) as pds_client,
+            httpx.Client(transport=httpx.MockTransport(_public_handler)) as public_client,
+        ):
+            db.query(BlueskyBotCursor).delete()
+            db.commit()
             bluesky_bot.poll_mentions(db, pds_client=pds_client)
             drain = bluesky_bot.drain_mentions(
                 db, public_client=public_client, pds_client=pds_client
             )
-        finally:
-            db.query(BlueskyBotCursor).delete()
-            db.commit()
 
-    assert drain.created_event_count == 0
-    assert drain.outcomes["skipped"] == 1
-    row = (
-        db.query(BlueskyBotMention)
-        .filter_by(mention_uri=f"at://did:plc:mapper-{kind}/app.bsky.feed.post/3kpub1")
-        .one()
-    )
-    assert row.outcome == "skipped"
-    if kind == "published":
-        assert drain.replies_posted == 1
-        assert row.reply_uri == "at://did:plc:viditbot/app.bsky.feed.post/3kreppub"
-        assert len(posted_replies) == 1
-        assert posted_replies[0]["record"]["text"] == (
-            f"✅ Already published on Vidit\nhttps://vidit.example/events/{event.id}"
+        assert drain.created_event_count == 0
+        assert drain.outcomes["skipped"] == 1
+        row = (
+            db.query(BlueskyBotMention)
+            .filter_by(mention_uri=f"at://did:plc:mapper-{kind}/app.bsky.feed.post/3kpub1")
+            .one()
         )
-    else:
-        assert drain.replies_posted == 0
-        assert row.reply_uri is None
-        assert posted_replies == []
+        assert row.outcome == "skipped"
+        if kind == "published":
+            assert drain.replies_posted == 1
+            assert row.reply_uri == "at://did:plc:viditbot/app.bsky.feed.post/3kreppub"
+            assert len(posted_replies) == 1
+            assert posted_replies[0]["record"]["text"] == (
+                f"✅ Already published on Vidit\nhttps://vidit.example/events/{event.id}"
+            )
+        else:
+            assert drain.replies_posted == 0
+            assert row.reply_uri is None
+            assert posted_replies == []
+    finally:
+        db.query(BlueskyBotMention).filter(BlueskyBotMention.mention_uri == post_uri).delete(
+            synchronize_session=False
+        )
+        db.query(BlueskyBotCursor).delete()
+        db.commit()
