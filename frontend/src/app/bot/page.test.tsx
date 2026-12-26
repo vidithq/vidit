@@ -52,6 +52,7 @@ describe("/bot", () => {
     expect(
       screen.getByText(/receives one reply naming where to request an account/),
     ).toBeInTheDocument();
+    expect(screen.getByText("Already published on Vidit:")).toBeInTheDocument();
   });
 
   it("shows the gated Assist guide link only when signed in", () => {
