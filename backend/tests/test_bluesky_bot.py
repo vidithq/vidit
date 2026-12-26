@@ -12,9 +12,16 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.models.bot_mention import BlueskyBotCursor, BlueskyBotMention
-from app.models.event import ORIGIN_BLUESKY_BOT, Event
+from app.models.event import (
+    ORIGIN_BLUESKY_BOT,
+    STATUS_CLOSED,
+    STATUS_GEOLOCATED,
+    Event,
+    EventDetection,
+)
 from app.models.user import User
 from app.services import bluesky_api, bluesky_bot, detection
+from tests._fixtures import make_event
 from tests.conftest import login_as
 
 
@@ -356,3 +363,152 @@ def test_admin_invite_code_binds_bluesky_handle_and_did(
     body = resp.json()
     assert body["bluesky_handle"] == "newanalyst.bsky.social"
     assert body["bluesky_did"] == "did:plc:invitee1"
+
+
+def test_bluesky_compose_already_published_reply_formats_and_fits_cap(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(settings, "frontend_url", "https://vidit.example")
+    event_id = str(uuid.uuid4())
+    single = bluesky_bot.compose_already_published_reply(event_id, count=1)
+    assert single == f"✅ Already published on Vidit\nhttps://vidit.example/events/{event_id}"
+    assert len(single) <= bluesky_bot.BLUESKY_REPLY_MAX_LEN
+
+    plural = bluesky_bot.compose_already_published_reply(event_id, count=3)
+    assert plural == (
+        f"✅ 3 events already published on Vidit\nhttps://vidit.example/events/{event_id}"
+    )
+    assert len(plural) <= bluesky_bot.BLUESKY_REPLY_MAX_LEN
+
+
+@pytest.mark.parametrize("kind", ["published", "closed", "deleted"])
+def test_bluesky_bot_skipped_detection_replies_only_when_published(
+    db: Session,
+    monkeypatch: pytest.MonkeyPatch,
+    kind: str,
+) -> None:
+    monkeypatch.setattr(settings, "bluesky_bot_handle", "bot.vidit.example")
+    monkeypatch.setattr(settings, "bluesky_bot_app_password", "app-pass-1234")
+    monkeypatch.setattr(settings, "bluesky_pds_url", "https://bsky.social")
+    monkeypatch.setattr(settings, "frontend_url", "https://vidit.example")
+
+    owner = _make_user(
+        db,
+        username=f"bsky_pub_{kind}",
+        email=f"bsky_pub_{kind}@example.com",
+        bluesky_handle=f"mapper-{kind}.bsky.social",
+        bluesky_did=f"did:plc:mapper-{kind}",
+    )
+    post_url = f"https://bsky.app/profile/mapper-{kind}.bsky.social/post/3kpub1"
+    post_uri = f"at://did:plc:mapper-{kind}/app.bsky.feed.post/3kpub1"
+    event = make_event(
+        db,
+        author=owner,
+        lat=47.901234,
+        lng=37.801234,
+        status=STATUS_CLOSED if kind == "closed" else STATUS_GEOLOCATED,
+        version_no=1,
+        deleted=kind == "deleted",
+        source_url=None,
+    )
+    db.add(
+        EventDetection(
+            event_id=event.id,
+            from_url=post_url,
+            thread_post_uris=[post_uri],
+        )
+    )
+    db.commit()
+
+    posted_replies: list[dict] = []
+
+    def _pds_handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/xrpc/com.atproto.server.createSession":
+            return httpx.Response(
+                200,
+                json={
+                    "did": "did:plc:viditbot",
+                    "handle": "bot.vidit.example",
+                    "accessJwt": "jwt-1",
+                    "refreshJwt": "ref-1",
+                },
+            )
+        if request.url.path == "/xrpc/app.bsky.notification.listNotifications":
+            return httpx.Response(
+                200,
+                json={
+                    "notifications": [
+                        {
+                            "uri": f"at://did:plc:mapper-{kind}/app.bsky.feed.post/3kpub1",
+                            "cid": "bafypub1",
+                            "reason": "mention",
+                            "indexedAt": "2026-12-10T16:00:00.000Z",
+                            "author": {
+                                "did": f"did:plc:mapper-{kind}",
+                                "handle": f"mapper-{kind}.bsky.social",
+                            },
+                            "record": {
+                                "text": "@bot.vidit.example Vehicle hit 47.901234, 37.801234",
+                            },
+                        }
+                    ]
+                },
+            )
+        if request.url.path == "/xrpc/com.atproto.repo.createRecord":
+            posted_replies.append(json.loads(request.content))
+            return httpx.Response(
+                200,
+                json={
+                    "uri": "at://did:plc:viditbot/app.bsky.feed.post/3kreppub",
+                    "cid": "bafyreppub",
+                },
+            )
+        return httpx.Response(404)
+
+    def _public_handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/xrpc/app.bsky.feed.getPostThread":
+            return httpx.Response(
+                200,
+                json=_bsky_thread_payload(
+                    did=f"did:plc:mapper-{kind}",
+                    handle=f"mapper-{kind}.bsky.social",
+                    rkey="3kpub1",
+                    text="@bot.vidit.example Vehicle hit 47.901234, 37.801234",
+                ),
+            )
+        return httpx.Response(404)
+
+    with (
+        httpx.Client(transport=httpx.MockTransport(_pds_handler)) as pds_client,
+        httpx.Client(transport=httpx.MockTransport(_public_handler)) as public_client,
+    ):
+        db.query(BlueskyBotCursor).delete()
+        db.commit()
+        try:
+            bluesky_bot.poll_mentions(db, pds_client=pds_client)
+            drain = bluesky_bot.drain_mentions(
+                db, public_client=public_client, pds_client=pds_client
+            )
+        finally:
+            db.query(BlueskyBotCursor).delete()
+            db.commit()
+
+    assert drain.created_event_count == 0
+    assert drain.outcomes["skipped"] == 1
+    row = (
+        db.query(BlueskyBotMention)
+        .filter_by(mention_uri=f"at://did:plc:mapper-{kind}/app.bsky.feed.post/3kpub1")
+        .one()
+    )
+    assert row.outcome == "skipped"
+    if kind == "published":
+        assert drain.replies_posted == 1
+        assert row.reply_uri == "at://did:plc:viditbot/app.bsky.feed.post/3kreppub"
+        assert len(posted_replies) == 1
+        assert posted_replies[0]["record"]["text"] == (
+            f"✅ Already published on Vidit\nhttps://vidit.example/events/{event.id}"
+        )
+    else:
+        assert drain.replies_posted == 0
+        assert row.reply_uri is None
+        assert posted_replies == []

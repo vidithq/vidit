@@ -34,7 +34,12 @@ from app.services.bluesky_api import (
     post_reply,
     refresh_session,
 )
-from app.services.detection import Outcome, linked_bluesky_owner, persist_detections
+from app.services.detection import (
+    Outcome,
+    linked_bluesky_owner,
+    persist_detections,
+    published_event_ids,
+)
 from app.services.email_layout import app_url
 from app.services.row_locks import claim_retryable_job
 from app.services.tweet_ingest import (
@@ -198,6 +203,16 @@ def compose_reply(
     return _within_reply_cap("\n".join(lines))
 
 
+def compose_already_published_reply(event_id: str, *, count: int) -> str:
+    """In-thread Bluesky reply when a mention deduplicates against an already-published event."""
+    head = (
+        f"✅ {count} events already published on Vidit"
+        if count > 1
+        else "✅ Already published on Vidit"
+    )
+    return _within_reply_cap(f"{head}\n{app_url(f'/events/{event_id}')}")
+
+
 def compose_failure_reply(reason: str | None = None) -> str:
     """The in-thread Bluesky reply for a linked author whose mention produced nothing."""
     diagnosis = REFUSAL_MESSAGES.get(reason or "")
@@ -293,9 +308,26 @@ def _process_mention(
     )
     if assembled.reason is not None:
         return "no_detection", 0, None, assembled.reason
-    if not assembled.created and not assembled.updated:
-        return ("failed" if assembled.failed else "skipped"), 0, None, None
     reply_uri: str | None = None
+    if not assembled.created and not assembled.updated:
+        if assembled.failed:
+            return "failed", 0, None, None
+        published_ids = published_event_ids(db, assembled.skipped)
+        if published_ids:
+            if reply_allowed:
+                reply_uri = _post_reply_failsoft(
+                    mention,
+                    compose_already_published_reply(
+                        str(published_ids[0]), count=len(published_ids)
+                    ),
+                    client=pds_client,
+                )
+            else:
+                logger.warning(
+                    "Bluesky reply budget reached; already-published detection without reply for %s",
+                    mention.uri,
+                )
+        return "skipped", 0, reply_uri, None
     if reply_allowed:
         reply_uri = _post_reply_failsoft(mention, _success_reply(assembled), client=pds_client)
     else:

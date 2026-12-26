@@ -18,7 +18,7 @@ from geoalchemy2.shape import to_shape
 
 from app.config import settings
 from app.models.bot_mention import BotCatchUpCursor, BotMention
-from app.models.event import STATUS_DRAFT, Event
+from app.models.event import STATUS_CLOSED, STATUS_DRAFT, STATUS_GEOLOCATED, Event
 from app.models.user import User
 from app.services.bot import (
     REPLY_MAX_WEIGHTED_LEN,
@@ -28,6 +28,7 @@ from app.services.bot import (
     _within_reply_cap,
     catch_up,
     catch_up_due,
+    compose_already_published_reply,
     compose_failure_reply,
     compose_no_account_reply,
     compose_reply,
@@ -58,6 +59,7 @@ from tests._fixtures import (
     bot_settings,
     clear_bot_state,
     ingest_client,
+    make_event,
     mentions_response,
     write_client,
     x_api_problem,
@@ -1371,3 +1373,192 @@ def test_within_reply_cap_drops_warnings_first_and_never_splits_urls():
     assert reply_weighted_len(truncated) <= REPLY_MAX_WEIGHTED_LEN
     assert truncated == prefix
     assert "https://" not in truncated
+
+
+def test_compose_already_published_reply_formats_count_tail_and_cap():
+    event_id = str(uuid.uuid4())
+    single = compose_already_published_reply(event_id, count=1, mention_id="9100000000000050025")
+    assert single == (f"✅ Already published on Vidit\n{app_url(f'/events/{event_id}')} (m50025)")
+    assert reply_weighted_len(single) <= REPLY_MAX_WEIGHTED_LEN
+
+    other = compose_already_published_reply(event_id, count=1, mention_id="9100000000000099999")
+    assert other != single
+
+    plural = compose_already_published_reply(event_id, count=2, mention_id="9100000000000050025")
+    assert plural == (
+        f"✅ 2 events already published on Vidit\n{app_url(f'/events/{event_id}')} (m50025)"
+    )
+    assert reply_weighted_len(plural) <= REPLY_MAX_WEIGHTED_LEN
+
+
+def test_already_published_detection_replies_with_event_link_and_charges_budget(
+    db, linked_owner, monkeypatch
+):
+    published = make_event(
+        db,
+        author=linked_owner,
+        lat=48.123456,
+        lng=37.654321,
+        status=STATUS_GEOLOCATED,
+        version_no=1,
+        source_url=_SOURCE_URL,
+    )
+    monkeypatch.setattr(settings, "bot_max_replies_per_hour", 1)
+
+    outcome, _, posted = _run(db, [TAGGED_ID])
+
+    assert outcome.created_event_count == 0
+    assert outcome.outcomes["skipped"] == 1
+    assert outcome.replies_posted == 1
+    (payload,) = posted
+    assert payload["reply"] == {"in_reply_to_tweet_id": TAGGED_ID}
+    assert payload["text"] == (
+        f"✅ Already published on Vidit\n{app_url(f'/events/{published.id}')} (m{TAGGED_ID[-5:]})"
+    )
+    ledger = _ledger(db, TAGGED_ID)
+    assert ledger.outcome == "skipped"
+    assert ledger.reply_post_id == 777
+
+
+def test_already_published_detection_respects_reply_budget_cap(
+    db, linked_owner, monkeypatch, caplog
+):
+    make_event(
+        db,
+        author=linked_owner,
+        lat=48.123456,
+        lng=37.654321,
+        status=STATUS_GEOLOCATED,
+        version_no=1,
+        source_url=_SOURCE_URL,
+    )
+    monkeypatch.setattr(settings, "bot_max_replies_per_hour", 0)
+
+    with caplog.at_level(logging.WARNING, logger="app.services.bot"):
+        outcome, _, posted = _run(db, [TAGGED_ID])
+
+    assert posted == []
+    assert outcome.outcomes["skipped"] == 1
+    assert outcome.replies_posted == 0
+    ledger = _ledger(db, TAGGED_ID)
+    assert ledger.outcome == "skipped"
+    assert ledger.reply_post_id is None
+    assert any("already-published detection" in rec.message for rec in caplog.records)
+
+
+def test_multi_coord_already_published_detection_replies_with_count_and_first_link(
+    db, linked_owner
+):
+    multi_id = "9100000000000000095"
+    first = make_event(
+        db,
+        author=linked_owner,
+        lat=48.111111,
+        lng=37.111111,
+        status=STATUS_GEOLOCATED,
+        version_no=1,
+        source_url=_SOURCE_URL,
+    )
+    make_event(
+        db,
+        author=linked_owner,
+        lat=48.222222,
+        lng=37.222222,
+        status=STATUS_GEOLOCATED,
+        version_no=1,
+        source_url=_SOURCE_URL,
+    )
+
+    multi_text = "@viditbot\nTwo hits\n48.111111, 37.111111\n48.222222, 37.222222\nhttps://t.co/src"
+    extra_posts = {
+        **POSTS,
+        multi_id: x_post_response(multi_id, HANDLE, multi_text, links=_SOURCE_LINKS),
+    }
+    posted: list[dict[str, object]] = []
+    with (
+        ingest_client(extra_posts) as syn,
+        httpx.Client(
+            transport=httpx.MockTransport(
+                lambda _req: mentions_response(
+                    [{"id": multi_id, "author_id": "u1", "text": multi_text}],
+                    {"u1": HANDLE},
+                )
+            )
+        ) as read,
+        write_client(posted) as write,
+    ):
+        outcome = _pass(db, ingest_client=syn, x_read_client=read, x_write_client=write)
+
+    assert outcome.created_event_count == 0
+    assert outcome.outcomes["skipped"] == 1
+    assert outcome.replies_posted == 1
+    (payload,) = posted
+    assert payload["text"] == (
+        f"✅ 2 events already published on Vidit\n"
+        f"{app_url(f'/events/{first.id}')} (m{multi_id[-5:]})"
+    )
+
+
+@pytest.mark.parametrize("kind", ["closed", "deleted", "withheld", "draft"])
+def test_non_published_skipped_detection_stays_silent(db, linked_owner, kind):
+    if kind == "draft":
+        # Create an unchanged open draft via the bot first, then re-tag under a new mention.
+        first_outcome, _, _ = _run(db, [TAGGED_ID])
+        assert first_outcome.created_event_count == 1
+        second_id = "9100000000000000096"
+        extra_posts = {
+            **POSTS,
+            second_id: x_post_response(second_id, HANDLE, _STRUCT_TEXT, links=_SOURCE_LINKS),
+        }
+        posted: list[dict[str, object]] = []
+        with (
+            ingest_client(extra_posts) as syn,
+            httpx.Client(
+                transport=httpx.MockTransport(
+                    lambda _req: mentions_response(
+                        [
+                            {
+                                "id": second_id,
+                                "author_id": "u1",
+                                "text": _STRUCT_TEXT,
+                            }
+                        ],
+                        {"u1": HANDLE},
+                    )
+                )
+            ) as read,
+            write_client(posted) as write,
+        ):
+            outcome = _pass(db, ingest_client=syn, x_read_client=read, x_write_client=write)
+        assert outcome.outcomes["skipped"] == 1
+        assert outcome.replies_posted == 0
+        assert posted == []
+        ledger = _ledger(db, second_id)
+        assert ledger.outcome == "skipped"
+        assert ledger.reply_post_id is None
+        return
+
+    status = STATUS_CLOSED if kind == "closed" else STATUS_GEOLOCATED
+    event = make_event(
+        db,
+        author=linked_owner,
+        lat=48.123456,
+        lng=37.654321,
+        status=status,
+        version_no=1,
+        deleted=kind == "deleted",
+        source_url=_SOURCE_URL,
+    )
+    if kind == "withheld":
+        event.hidden_at = datetime.now(UTC)
+        db.commit()
+
+    outcome, _, posted = _run(db, [TAGGED_ID])
+
+    assert outcome.created_event_count == 0
+    assert outcome.outcomes["skipped"] == 1
+    assert outcome.replies_posted == 0
+    assert posted == []
+    ledger = _ledger(db, TAGGED_ID)
+    assert ledger.outcome == "skipped"
+    assert ledger.reply_post_id is None
