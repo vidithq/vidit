@@ -46,6 +46,7 @@ from app.models.source import (
     SourceRole,
 )
 from app.models.user import User
+from app.services.event_filters import published_events, visible_events
 from app.services.events import ImportProvenance, stamp_provenance
 from app.services.events.sources import cited_head_ids, delete_orphan_sources
 from app.services.evidence_intake import (
@@ -1183,6 +1184,29 @@ def persist_detections(
         # A ``draft`` row is public on landing, so drop the ``/points`` cache, once per pass.
         invalidate_points()
     return outcome
+
+
+def published_event_ids(db: Session, event_ids: Sequence[uuid.UUID]) -> list[uuid.UUID]:
+    """Return the ids in ``event_ids`` that refer to live published events, preserving order."""
+    if not event_ids:
+        return []
+    live = set(
+        db.scalars(
+            select(Event.id).where(
+                Event.id.in_(event_ids),
+                published_events(),
+                Event.version_no > 0,
+                *visible_events(),
+            )
+        ).all()
+    )
+    seen: set[uuid.UUID] = set()
+    ordered: list[uuid.UUID] = []
+    for event_id in event_ids:
+        if event_id in live and event_id not in seen:
+            seen.add(event_id)
+            ordered.append(event_id)
+    return ordered
 
 
 def linked_owner(db: Session, handle: str) -> User | None:

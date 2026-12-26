@@ -37,7 +37,13 @@ from app.services.bot_assist import (
     implicit_geolocate_command,
     parse_assist_command,
 )
-from app.services.detection import Outcome, linked_owner, linked_x_handles, persist_detections
+from app.services.detection import (
+    Outcome,
+    linked_owner,
+    linked_x_handles,
+    persist_detections,
+    published_event_ids,
+)
 from app.services.email_layout import app_url
 from app.services.row_locks import claim_retryable_job
 from app.services.tweet_ingest import (
@@ -346,6 +352,18 @@ def compose_reply(
     )
 
 
+def compose_already_published_reply(event_id: str, *, count: int, mention_id: str) -> str:
+    """In-thread reply when a mention deduplicates against an already-published event."""
+    head = (
+        f"✅ {count} events already published on Vidit"
+        if count > 1
+        else "✅ Already published on Vidit"
+    )
+    # Multiple mentions can point to the same published event, so the mention tail
+    # keeps each reply unique against X's duplicate-content 403.
+    return _within_reply_cap(f"{head}\n{app_url(f'/events/{event_id}')} (m{mention_id[-5:]})")
+
+
 _SHOTS_LINK_NOTE_MAX = 400
 
 
@@ -650,9 +668,25 @@ def _process_mention(
     if assembled.reason is not None:
         return "no_detection", 0, None, assembled.reason
     if not assembled.created and not assembled.updated:
-        # ``skipped`` is dedup; a persist that raised on every detection is
-        # ``failed``, which stays on the operator's retry path (delete the row).
-        return ("failed" if assembled.failed else "skipped"), 0, None, None
+        if assembled.failed:
+            return "failed", 0, None, None
+        published_ids = published_event_ids(db, assembled.skipped)
+        reply_id = (
+            _reply_within_budget(
+                mention,
+                compose_already_published_reply(
+                    str(published_ids[0]),
+                    count=len(published_ids),
+                    mention_id=mention.tweet_id,
+                ),
+                allowed=reply_allowed,
+                written="already-published detection",
+                client=x_write_client,
+            )
+            if published_ids
+            else None
+        )
+        return "skipped", 0, reply_id, None
     reply_id = _reply_within_budget(
         mention,
         _success_reply(assembled),

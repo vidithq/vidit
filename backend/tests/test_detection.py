@@ -14,6 +14,7 @@ from app.config import settings
 from app.models.event import (
     ORIGIN_X_ARCHIVE,
     ORIGIN_X_BOT,
+    STATUS_CLOSED,
     STATUS_DRAFT,
     STATUS_GEOLOCATED,
     Event,
@@ -30,6 +31,7 @@ from app.services.detection import (
     _write_warnings,
     backfill_from_archive,
     persist_detections,
+    published_event_ids,
 )
 from app.services.sanitize import extract_image_srcs, html_text
 from app.services.storage import derivative_key, get_storage
@@ -1900,3 +1902,21 @@ def test_reimport_upgrades_link_only_secondary_sources_when_media_arrives(db, ow
     row = db.get(Event, first.created[0])
     assert row is not None
     assert all(es.source.media is not None for es in row.event_sources)
+
+
+def test_published_event_ids_filters_and_preserves_order(db, owner):
+    now = datetime.now(UTC)
+    pub_one = make_event(db, author=owner, status=STATUS_GEOLOCATED, version_no=1)
+    pub_two = make_event(db, author=owner, status=STATUS_GEOLOCATED, version_no=2)
+    draft = make_event(db, author=owner, status=STATUS_DRAFT, version_no=0)
+    closed = make_event(db, author=owner, status=STATUS_CLOSED, version_no=1)
+    deleted = make_event(db, author=owner, status=STATUS_GEOLOCATED, version_no=1, deleted=True)
+    withheld = make_event(db, author=owner, status=STATUS_GEOLOCATED, version_no=1)
+    withheld.hidden_at = now
+    db.commit()
+
+    assert published_event_ids(db, []) == []
+    assert published_event_ids(
+        db,
+        [pub_two.id, draft.id, closed.id, deleted.id, withheld.id, pub_one.id, pub_two.id],
+    ) == [pub_two.id, pub_one.id]

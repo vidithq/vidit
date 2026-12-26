@@ -338,13 +338,14 @@ The bot layers mention delivery and capped replies onto the shared engine. Manag
 |---|---|---|
 | Detections created | `✅` with count, `⚠` warnings, event link | Within reply caps |
 | Open detection updated | `✅` reading *updated*, warnings, link | Within reply caps (`updated`) |
+| Detection already published | `✅ Already published on Vidit` (or `✅ N events already published on Vidit`), event link, plus mention tail on X | Within reply caps (`skipped`) |
 | Refusal or write failure | `❌ Nothing saved`, one `⚠` line (refusal code or admin contact), guide link | Linked author and not a reply to the bot |
 | `no_account` | `❌ No Vidit account linked to this handle`, one `⚠` line (admin contact to ask for one), guide link | First `no_account` reply to the handle, no account carries the handle, not a reply to the bot, within reply caps |
 | Assist run started | `✅ Public geolocation run started` or `✅ Public proof run started` (with clips when provided), optional `⚠` warning when another active or verified run already exists on the same source, run link | Within reply caps (`created`) |
 | Assist run reused | `⚠` notice naming whether the active or verified run belongs to the caller or another analyst (with clips when provided), run link and mention tail | Within reply caps (`skipped`) |
 | Assist footage with several shots | `⚠ Several shots detected`, prefilled assist form link | Within reply caps (`skipped`) |
 | Assist command refused | `❌ Assist run not started`, one `⚠` line with the reason, guide link | Within reply caps (`skipped`) |
-| `inherited`, `skipped` detection, repeated `no_account` | None | Silent |
+| `inherited`, other `skipped` detections (deleted, withheld, closed, or unchanged draft), repeated `no_account` | None | Silent |
 
 ### Assist commands
 

@@ -296,6 +296,11 @@ export default function BotGuidePage() {
             updated its open draft.
           </li>
           <li>
+            <span className={TERM}>Already published on Vidit:</span> links to
+            the existing published event when the post matches a geolocation
+            already published on Vidit.
+          </li>
+          <li>
             <span className={TERM}>Nothing saved:</span> names why (for example,
             unaccepted Terms of Service) and links to this guide.
           </li>
@@ -322,7 +327,7 @@ export default function BotGuidePage() {
         </ul>
         <p className={NOTE}>
           Replies are rate-limited per hour, so bursts still create every draft
-          even if some tags go unanswered. No-op tags get no reply.
+          even if some tags go unanswered. Other no-op tags get no reply.
         </p>
       </Card>
     </PublicGuideShell>
