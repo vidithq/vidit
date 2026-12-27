@@ -550,3 +550,74 @@ def test_run_stream_loop_reconnects_when_catch_up_fails_and_ingests_live_mention
         x_stream._INITIAL_BACKOFF_S = monkey_backoff
         settings.x_stream_enabled = settings_prev
         clear_bot_state({live_id: {}}, unfinished=True)
+
+
+def test_handle_stream_line_drops_unmentioned_quotes_but_keeps_viral_guard_and_tagged_quotes(
+    db, make_user
+):
+    handle = f"qt{uuid.uuid4().hex[:8]}"
+    make_user("quote_analyst", x_handle=handle)
+
+    linked_quote_id = "9200000000000000051"
+    public_quote_id = "9200000000000000052"
+    tagged_quote_id = "9200000000000000053"
+
+    linked_line = json.dumps(
+        {
+            "data": {
+                "id": linked_quote_id,
+                "author_id": "u1",
+                "text": "Following up on this geolocation https://t.co/quoted",
+                "referenced_tweets": [{"type": "quoted", "id": "8888888888888888881"}],
+            },
+            "includes": {"users": [{"id": "u1", "username": handle}]},
+            "matching_rules": [{"id": "lnk", "tag": x_stream.LINKED_RULE_TAG}],
+        }
+    )
+    public_line = json.dumps(
+        {
+            "data": {
+                "id": public_quote_id,
+                "author_id": "u2",
+                "text": "Random commentary https://t.co/quoted",
+                "conversation_id": "8888888888888888882",
+                "referenced_tweets": [{"type": "quoted", "id": "8888888888888888881"}],
+            },
+            "includes": {"users": [{"id": "u2", "username": "stranger"}]},
+            "matching_rules": [{"id": "pub", "tag": x_stream.PUBLIC_RULE_TAG}],
+        }
+    )
+    tagged_note_quote_line = json.dumps(
+        {
+            "data": {
+                "id": tagged_quote_id,
+                "author_id": "u1",
+                "text": "Long post truncated...",
+                "note_tweet": {"text": "Long post with coordinates 48.0, 37.0 @ViditBot"},
+                "referenced_tweets": [{"type": "quoted", "id": "8888888888888888883"}],
+            },
+            "includes": {"users": [{"id": "u1", "username": handle}]},
+            "matching_rules": [{"id": "lnk", "tag": x_stream.LINKED_RULE_TAG}],
+        }
+    )
+
+    guard = x_stream.ViralGuard(global_threshold=1)
+    try:
+        assert x_stream.handle_stream_line(linked_line, db=db, guard=guard) == (False, False)
+        assert x_stream.handle_stream_line(public_line, db=db, guard=guard) == (False, True)
+        assert x_stream.handle_stream_line(tagged_note_quote_line, db=db, guard=guard) == (
+            True,
+            False,
+        )
+        assert (
+            db.query(BotMention)
+            .filter(BotMention.mention_post_id.in_([int(linked_quote_id), int(public_quote_id)]))
+            .count()
+            == 0
+        )
+        assert (
+            db.query(BotMention).filter(BotMention.mention_post_id == int(tagged_quote_id)).count()
+            == 1
+        )
+    finally:
+        clear_bot_state([linked_quote_id, public_quote_id, tagged_quote_id], unfinished=True)
