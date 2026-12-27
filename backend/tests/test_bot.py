@@ -33,6 +33,7 @@ from app.services.bot import (
     compose_no_account_reply,
     compose_reply,
     drain_mentions,
+    enqueue_mentions,
     next_catch_up_slot,
     reply_weighted_len,
 )
@@ -519,9 +520,46 @@ def test_the_two_post_field_format_lands_one_detection(db, linked_owner):
 def test_tagging_either_post_shares_the_parent_idempotency_key(db, linked_owner):
     # detected_from_url anchors on the parent, so a second tag and a tag on the
     # parent both collapse onto the first detection and overwrite it (``updated``, not ``skipped``).
-    outcome, _, posted = _run(
-        db, [TWO_POST_TAGGED_ID, TWO_POST_TAGGED_TWICE_ID, TWO_POST_PARENT_ID]
-    )
+    tagged_parent_text = f"@viditbot\n{_text(TWO_POST_PARENT_ID)}"
+    extra_posts = {
+        **POSTS,
+        TWO_POST_PARENT_ID: x_post_response(
+            TWO_POST_PARENT_ID,
+            HANDLE,
+            tagged_parent_text,
+            created_at="2026-03-11T19:00:00.000Z",
+        ),
+    }
+    posted: list[dict[str, object]] = []
+    with (
+        ingest_client(extra_posts) as syn,
+        httpx.Client(
+            transport=httpx.MockTransport(
+                lambda _req: mentions_response(
+                    [
+                        {
+                            "id": TWO_POST_TAGGED_ID,
+                            "author_id": "u1",
+                            "text": _text(TWO_POST_TAGGED_ID),
+                        },
+                        {
+                            "id": TWO_POST_TAGGED_TWICE_ID,
+                            "author_id": "u1",
+                            "text": _text(TWO_POST_TAGGED_TWICE_ID),
+                        },
+                        {
+                            "id": TWO_POST_PARENT_ID,
+                            "author_id": "u1",
+                            "text": tagged_parent_text,
+                        },
+                    ],
+                    {"u1": HANDLE},
+                )
+            )
+        ) as read,
+        write_client(posted) as write,
+    ):
+        outcome = _pass(db, ingest_client=syn, x_read_client=read, x_write_client=write)
 
     assert outcome.created_event_count == 1
     assert outcome.outcomes["updated"] == 2
@@ -1568,3 +1606,35 @@ def test_non_published_skipped_detection_stays_silent(db, linked_owner, kind):
     ledger = _ledger(db, TAGGED_ID)
     assert ledger.outcome == "skipped"
     assert ledger.reply_post_id is None
+
+
+def test_post_without_bot_mention_in_own_text_is_dropped_before_queue(db, linked_owner):
+    from app.services.x_api import Mention
+
+    unmentioned_id = "9100000000000000097"
+    tagged_quote_id = "9100000000000000098"
+    unmentioned = Mention(
+        tweet_id=unmentioned_id,
+        author_id="u1",
+        author_handle=HANDLE,
+        text="Quoted post commentary 48.123456, 37.654321 https://t.co/src",
+    )
+    tagged_quote = Mention(
+        tweet_id=tagged_quote_id,
+        author_id="u1",
+        author_handle=HANDLE,
+        text="Strike on depot\n48.123456, 37.654321\nhttps://t.co/src\n@ViditBot",
+    )
+    try:
+        assert enqueue_mentions(db, [unmentioned]) == []
+        assert (
+            db.query(BotMention).filter(BotMention.mention_post_id == int(unmentioned_id)).first()
+            is None
+        )
+        assert enqueue_mentions(db, [tagged_quote]) == [tagged_quote]
+        assert (
+            db.query(BotMention).filter(BotMention.mention_post_id == int(tagged_quote_id)).count()
+            == 1
+        )
+    finally:
+        clear_bot_state([unmentioned_id, tagged_quote_id], unfinished=True)

@@ -283,14 +283,22 @@ def _tag_in_prefix_only(mention: Mention) -> bool:
 def _settled_before_queue(mention: Mention) -> bool:
     """Whether the mention needs no processing, decided without a network call.
 
-    True for the bot's own post, and for a reply to the bot's post whose only
-    tag sits in X's prefix: the bot's post carried the analyst's handle, never
-    a typed tag, so the tag is inherited without reading the parent.
+    True for the bot's own post, for a post whose own text does not mention
+    the bot (X API v2 filtered stream and recent search also match
+    quote-tweets whose quoted post mentions the bot), and for a reply to the
+    bot's post whose only tag sits in X's prefix.
     """
-    return mention.author_id == settings.x_bot_user_id or (
-        mention.in_reply_to_user_id == settings.x_bot_user_id
-        and mention.in_reply_to_status_id is not None
-        and _tag_in_prefix_only(mention)
+    return (
+        mention.author_id == settings.x_bot_user_id
+        or (
+            bool(settings.x_bot_handle)
+            and not tags_bot(mention.text, settings.x_bot_handle, inherits_prefix=False)
+        )
+        or (
+            mention.in_reply_to_user_id == settings.x_bot_user_id
+            and mention.in_reply_to_status_id is not None
+            and _tag_in_prefix_only(mention)
+        )
     )
 
 
