@@ -391,12 +391,16 @@ def get_job_result(job_id: str) -> ProviderJobResult:
         )
         or header_outcome == "place"
     ):
-        outcome = header_outcome if header_outcome in ("place", "area", "none") else "place"
+        outcome = (
+            header_outcome
+            if header_outcome in ("place", "area", "multiple_locations", "none")
+            else "place"
+        )
         return ProviderJobResult(outcome=outcome, raw_bytes=resp.content, json_body=None)
 
     data = _decode_json_object(resp, action="result fetch")
     outcome = _parse_optional_str(data.get("outcome")) or header_outcome
-    if outcome not in ("area", "none"):
+    if outcome not in ("area", "multiple_locations", "none"):
         raise AssistProviderError("Geolocation assist provider returned an unknown result outcome.")
     return ProviderJobResult(outcome=outcome, raw_bytes=None, json_body=data)
 

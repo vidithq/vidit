@@ -72,6 +72,7 @@ from app.schemas.assist import (
     AssistClipRange,
     AssistConfigRead,
     AssistDraftCreateRead,
+    AssistIdentifiedShot,
     AssistLocationRead,
     AssistMetricsRead,
     AssistPointRead,
@@ -754,6 +755,54 @@ def _build_osa_from_stored_media(
     )
 
 
+def _subset_osa_to_single_media(
+    osa_zip_bytes: bytes,
+    media_index: int,
+) -> tuple[bytes, bool, tuple[str, ...]] | None:
+    """Keep only the media-bearing source at ``media_index`` inside an input OSA archive."""
+    try:
+        parsed = osa_service.read_osa_zip_bytes(osa_zip_bytes)
+    except (InvalidOsaDocumentError, InvalidOsaArchiveError, OsaArchiveTooLargeError):
+        return None
+    media_sources: list[dict[str, Any]] = [
+        dict(src)
+        for src in (parsed.document.get("sources") or ())
+        if isinstance(src, Mapping) and isinstance(src.get("media"), Mapping)
+    ]
+    if not (0 <= media_index < len(media_sources)):
+        return None
+    selected = media_sources[media_index]
+    media = selected["media"]
+    raw_sha = media.get("sha256")
+    raw_mime = media.get("mime")
+    if not isinstance(raw_sha, str) or not isinstance(raw_mime, str):
+        return None
+    sha_low = raw_sha.strip().lower()
+    data = parsed.files.get(raw_sha)
+    if data is None:
+        data = parsed.files.get(sha_low)
+    if data is None:
+        return None
+    mime = raw_mime if OSA_MIME_PATTERN.fullmatch(raw_mime) else "image/jpeg"
+
+    def _stream() -> Iterator[bytes]:
+        yield data
+
+    document: dict[str, Any] = {
+        "$schema": OSA_DOCUMENT_SCHEMA,
+        "producer": {"tool": PRODUCER_TOOL, "version": PRODUCER_VERSION},
+        "created_at": str(parsed.document.get("created_at") or format_instant(datetime.now(UTC))),
+        "events": [],
+        "sources": [selected],
+    }
+    try:
+        osa.validate(document)
+    except osa.ValidationError:
+        return None
+    is_video = mime.lower().startswith("video/")
+    return _build_zip_bytes(document, {sha_low: (_stream, mime)}), is_video, (sha_low,)
+
+
 def _prepare_retry_input(
     db: Session,
     *,
@@ -761,6 +810,7 @@ def _prepare_retry_input(
     run_id: uuid.UUID,
     title: str | None,
     additional_upload_ids: Sequence[uuid.UUID] = (),
+    retry_media_index: int | None = None,
     now: datetime | None = None,
 ) -> _PreparedAssistInput:
     prev = db.query(AssistRun).filter(AssistRun.id == run_id, *visible_runs(user)).first()
@@ -825,6 +875,31 @@ def _prepare_retry_input(
         try:
             thumb_bytes = read_stored_bytes(prev.thumbnail_key)
         except (FileNotFoundError, OSError, ValueError, ClientError):
+            thumb_bytes = None
+
+    if retry_media_index is not None:
+        if not (0 <= retry_media_index < len(source_media)):
+            raise AssistInvalidInputError("Selected media file was not found in the previous run.")
+        subset = _subset_osa_to_single_media(osa_zip_bytes, retry_media_index)
+        if subset is None and retry_media_index < len(stored_media):
+            subset = _build_osa_from_stored_media(prev, [stored_media[retry_media_index]])
+        if subset is None:
+            raise AssistInvalidInputError(
+                "Selected media file is no longer available; import the link again."
+            )
+        osa_zip_bytes, is_video, media_sha256s = subset
+        selected = source_media[retry_media_index]
+        source_media = (
+            _PreparedMedia(
+                kind=selected.kind,
+                mime=selected.mime,
+                storage_key=selected.storage_key,
+                source_index=0,
+                source_url=selected.source_url,
+                data=selected.data,
+            ),
+        )
+        if retry_media_index != 0:
             thumb_bytes = None
 
     cleaned_title = _clean_optional_text(title, max_len=255) or prev.title
@@ -1472,6 +1547,7 @@ def create_run_or_reuse(
             run_id=payload.retry_from_run_id,
             title=payload.title,
             additional_upload_ids=payload.additional_upload_ids,
+            retry_media_index=payload.retry_media_index,
             now=now,
         )
 
@@ -1989,6 +2065,43 @@ def _parse_clip_range(raw: Any) -> AssistClipRange | None:
     return AssistClipRange(start_s=round(start_s, 3), end_s=round(end_s, 3))
 
 
+def _parse_shots(raw: Any) -> list[AssistIdentifiedShot]:
+    if not isinstance(raw, list):
+        return []
+    shots: list[AssistIdentifiedShot] = []
+    for item in raw[:8]:
+        if not isinstance(item, Mapping):
+            continue
+        raw_label = item.get("label")
+        label = (
+            _clean_provider_output_text(raw_label, max_len=160)
+            if isinstance(raw_label, str)
+            else None
+        )
+        if not label:
+            continue
+        media_index: int | None = None
+        raw_idx = item.get("media_index")
+        if isinstance(raw_idx, int) and not isinstance(raw_idx, bool) and raw_idx >= 0:
+            media_index = raw_idx
+        start_s: float | None = None
+        end_s: float | None = None
+        raw_start = _finite_float(item.get("start_s"))
+        raw_end = _finite_float(item.get("end_s"))
+        if raw_start is not None and raw_end is not None and raw_start >= 0 and raw_end > raw_start:
+            start_s = round(raw_start, 2)
+            end_s = round(raw_end, 2)
+        shots.append(
+            AssistIdentifiedShot(
+                label=label,
+                media_index=media_index,
+                start_s=start_s,
+                end_s=end_s,
+            )
+        )
+    return shots
+
+
 def _parse_clues(raw: Any) -> list[str]:
     if not isinstance(raw, list):
         return []
@@ -2039,6 +2152,7 @@ def _parse_json_result(body: Mapping[str, Any]) -> AssistResultSummary:
         if isinstance(next_check, str)
         else None,
         analyzed_clip=_parse_clip_range(body.get("analyzed_clip")),
+        shots=_parse_shots(body.get("shots")),
         area=area,
         candidates=_parse_candidates(body.get("candidates")),
         proof_retry_until=assist_client.parse_datetime(body.get("proof_retry_until")),
@@ -2298,13 +2412,20 @@ def _sync_active_run(db: Session, run: AssistRun) -> bool:
                 run.thumbnail_key = f"assist/{run.id}/thumb.jpg"
             if event_title and not run.title:
                 run.title = event_title
-        elif result.outcome in ("area", "none") and result.json_body is not None:
+        elif (
+            result.outcome in ("area", "multiple_locations", "none")
+            and result.json_body is not None
+        ):
             summary = _parse_json_result(result.json_body)
             if isinstance(result.json_body.get("trace"), Mapping):
                 fallback_trace = result.json_body["trace"]
             if result.outcome != "area" or run.mode == "prove":
                 summary.area = None
-            run.outcome = "area" if summary.area else "none"
+            if result.outcome == "multiple_locations":
+                run.outcome = "multiple_locations"
+            else:
+                summary.shots = []
+                run.outcome = "area" if summary.area else "none"
             run.result_summary = summary.model_dump(mode="json")
         else:
             run.status = "failed"
@@ -2729,6 +2850,7 @@ def admin_assist_stats(db: Session, *, days: int = 30) -> AdminAssistStatsRead:
     month_prove = 0
     month_place = 0
     month_area = 0
+    month_multiple_locations = 0
     month_none = 0
     month_failed = 0
     month_cancelled = 0
@@ -2746,6 +2868,8 @@ def admin_assist_stats(db: Session, *, days: int = 30) -> AdminAssistStatsRead:
                 month_place += n
             elif mode == "geolocate" and outcome == "area":
                 month_area += n
+            elif outcome == "multiple_locations":
+                month_multiple_locations += n
             else:
                 month_none += n
         elif status_val == "failed":
@@ -2786,6 +2910,7 @@ def admin_assist_stats(db: Session, *, days: int = 30) -> AdminAssistStatsRead:
             "total": 0,
             "place": 0,
             "area": 0,
+            "multiple_locations": 0,
             "none": 0,
             "failed": 0,
             "cancelled": 0,
@@ -2800,6 +2925,7 @@ def admin_assist_stats(db: Session, *, days: int = 30) -> AdminAssistStatsRead:
     period_prove = 0
     period_place = 0
     period_area = 0
+    period_multiple_locations = 0
     period_none = 0
     period_failed = 0
     period_cancelled = 0
@@ -2813,6 +2939,7 @@ def admin_assist_stats(db: Session, *, days: int = 30) -> AdminAssistStatsRead:
     prev_total = 0
     prev_place = 0
     prev_area = 0
+    prev_multiple_locations = 0
     prev_none = 0
     prev_failed = 0
     prev_spend = 0.0
@@ -2857,6 +2984,8 @@ def admin_assist_stats(db: Session, *, days: int = 30) -> AdminAssistStatsRead:
                     prev_place += 1
                 elif norm_outcome == "area":
                     prev_area += 1
+                elif norm_outcome == "multiple_locations":
+                    prev_multiple_locations += 1
                 else:
                     prev_none += 1
             elif status_val == "failed":
@@ -2910,6 +3039,10 @@ def admin_assist_stats(db: Session, *, days: int = 30) -> AdminAssistStatsRead:
                 period_area += 1
                 if bucket is not None:
                     bucket["area"] += 1
+            elif norm_outcome == "multiple_locations":
+                period_multiple_locations += 1
+                if bucket is not None:
+                    bucket["multiple_locations"] += 1
             else:
                 period_none += 1
                 if bucket is not None:
@@ -2952,8 +3085,10 @@ def admin_assist_stats(db: Session, *, days: int = 30) -> AdminAssistStatsRead:
 
     period_durations.sort()
     prev_durations.sort()
-    period_finished = period_place + period_area + period_none + period_failed
-    prev_finished = prev_place + prev_area + prev_none + prev_failed
+    period_finished = (
+        period_place + period_area + period_multiple_locations + period_none + period_failed
+    )
+    prev_finished = prev_place + prev_area + prev_multiple_locations + prev_none + prev_failed
 
     daily_series = [
         AdminAssistDayBucketRead(
@@ -2961,6 +3096,7 @@ def admin_assist_stats(db: Session, *, days: int = 30) -> AdminAssistStatsRead:
             total_runs=b["total"],
             place_runs=b["place"],
             area_runs=b["area"],
+            multiple_locations_runs=b["multiple_locations"],
             none_runs=b["none"],
             failed_runs=b["failed"],
             cancelled_runs=b["cancelled"],
@@ -3047,6 +3183,7 @@ def admin_assist_stats(db: Session, *, days: int = 30) -> AdminAssistStatsRead:
         month_prove_runs=month_prove,
         month_place_runs=month_place,
         month_area_runs=month_area,
+        month_multiple_locations_runs=month_multiple_locations,
         month_none_runs=month_none,
         month_failed_runs=month_failed,
         month_cancelled_runs=month_cancelled,
@@ -3059,6 +3196,7 @@ def admin_assist_stats(db: Session, *, days: int = 30) -> AdminAssistStatsRead:
         period_prove_runs=period_prove,
         period_place_runs=period_place,
         period_area_runs=period_area,
+        period_multiple_locations_runs=period_multiple_locations,
         period_none_runs=period_none,
         period_failed_runs=period_failed,
         period_cancelled_runs=period_cancelled,

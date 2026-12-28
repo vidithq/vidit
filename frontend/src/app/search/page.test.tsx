@@ -254,7 +254,7 @@ describe("the search page with no kind picked", () => {
     );
     expect(rowOf("/assist/run1").querySelector("mark")).toHaveTextContent("Kakhovka");
     expect(within(runs).getByRole("link", { name: "ana" })).toHaveAttribute("href", "/profile/ana");
-    expect(runs).toHaveTextContent("Verified");
+    expect(runs).toHaveTextContent("Proof built");
     expect(runs.querySelector("img")).toHaveAttribute("src", "/proof.jpg");
   });
 

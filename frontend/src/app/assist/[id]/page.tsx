@@ -10,7 +10,7 @@ import { AssistSearchNotesCard } from "@/components/assist/AssistSearchNotesCard
 import { AssistStepsLog } from "@/components/assist/AssistStepsLog";
 import {
   AssistRunConstraintCard,
-  AssistRunContextCard,
+  AssistRunDetailsCard,
   AssistRunSourceCard,
 } from "@/components/assist/AssistSubmittedInputCard";
 import { DraftPill, RecordSubtitle } from "@/components/records/RecordBadges";
@@ -24,6 +24,7 @@ import { ErrorNotice, FieldError } from "@/components/ui/ErrorNotice";
 import { MediaLightbox } from "@/components/ui/MediaLightbox";
 import { PageColumns, PageError, PageLoading, PageShell } from "@/components/ui/PageShell";
 import { Pill } from "@/components/ui/Pill";
+import { Tooltip } from "@/components/ui/Tooltip";
 import { TEXT_LINK } from "@/components/ui/styles";
 import { WithheldBanner } from "@/components/WithheldBanner";
 import { useAssistConfig } from "@/contexts/AssistConfigContext";
@@ -32,7 +33,6 @@ import { useApiResource } from "@/hooks/useApiResource";
 import { useMutation } from "@/hooks/useMutation";
 import { apiFetch } from "@/lib/api";
 import {
-  ASSIST_MODE_LABELS,
   assistErrorMessage,
   assistRunDisplayTitle,
   assistRunPath,
@@ -45,7 +45,6 @@ import {
   isAssistRunActive,
   type AssistRunRead,
 } from "@/lib/assist";
-import { formatDate } from "@/lib/format";
 import {
   assistHref,
   assistRunHref,
@@ -291,7 +290,10 @@ function AssistRunContent() {
         </>
       )}
 
-      {run.status === "succeeded" && (run.outcome === "area" || run.outcome === "none") && (
+      {run.status === "succeeded" &&
+        (run.outcome === "area" ||
+          run.outcome === "multiple_locations" ||
+          run.outcome === "none") && (
         <>
           {isAuthor && canRetryProof && (
             <Button
@@ -304,13 +306,18 @@ function AssistRunContent() {
             </Button>
           )}
           {canContinue && (
-            <Link
-              href={continueHref}
-              className={buttonClasses("secondary")}
+            <Tooltip
+              label={
+                run.mode === "prove"
+                  ? "Open Assist prefilled to adjust the target coordinates."
+                  : "Open Assist prefilled with this media to change clip, context, or search area."
+              }
             >
-              <ActionIcon action="retry" />
-              {run.mode === "prove" ? "Adjust target" : "New run from this media"}
-            </Link>
+              <Link href={continueHref} className={buttonClasses("secondary")}>
+                <ActionIcon action="retry" />
+                {run.mode === "prove" ? "Adjust target" : "Adjust & rerun"}
+              </Link>
+            </Tooltip>
           )}
         </>
       )}
@@ -324,14 +331,10 @@ function AssistRunContent() {
     </div>
   );
 
-  const subtitleMeta = [ASSIST_MODE_LABELS[run.mode], formatDate(run.created_at), durationLabel]
-    .filter(Boolean)
-    .join(" · ");
-
   const submittedInputRail = (
     <>
       <AssistRunSourceCard run={run} wide={false} title="Submitted input" />
-      <AssistRunContextCard context={run.context} />
+      <AssistRunDetailsCard run={run} durationLabel={durationLabel} />
       <AssistRunConstraintCard run={run} />
     </>
   );
@@ -347,18 +350,14 @@ function AssistRunContent() {
       guideLabel="Assist outcomes guide"
       subtitle={
         <RecordSubtitle
-          byline={
-            <span className="inline-flex items-center gap-1.5">
-              <span className="text-neutral-500">Requested by</span>
-              <AuthorByline author={run.author} avatar />
-            </span>
-          }
+          byline={<AuthorByline author={run.author} avatar />}
           kind="assist"
           badges={
             <>
-              <Pill tone={badge.tone}>{badge.label}</Pill>
+              <Tooltip label={badge.hint}>
+                <Pill tone={badge.tone}>{badge.label}</Pill>
+              </Tooltip>
               {run.published_event_id && <DraftPill />}
-              <span className="text-xs text-neutral-500">{subtitleMeta}</span>
             </>
           }
         />
@@ -411,12 +410,15 @@ function AssistRunContent() {
         />
       )}
 
-      {run.status === "succeeded" && (run.outcome === "area" || run.outcome === "none") && (
+      {run.status === "succeeded" &&
+        (run.outcome === "area" ||
+          run.outcome === "multiple_locations" ||
+          run.outcome === "none") && (
         <PageColumns
           stickySide
           main={
             <>
-              <AssistSearchNotesCard run={run} />
+              <AssistSearchNotesCard run={run} canRelaunch={canContinue} />
               <AssistStepsLog run={run} collapsible defaultOpen={false} />
             </>
           }

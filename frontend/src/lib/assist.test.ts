@@ -101,43 +101,52 @@ describe("assist paths and routes", () => {
 
 describe("assist display and parsing helpers", () => {
   it("maps status and outcome to approved badge labels and tones", () => {
-    expect(assistStatusBadge("succeeded", "place")).toEqual({
+    expect(assistStatusBadge("succeeded", "place")).toMatchObject({
       label: "Place found",
       tone: "accent",
     });
-    expect(assistStatusBadge("succeeded", "area")).toEqual({
+    expect(assistStatusBadge("succeeded", "area")).toMatchObject({
       label: "Search lead",
       tone: "neutral",
     });
-    expect(assistStatusBadge("succeeded", "none")).toEqual({
+    expect(assistStatusBadge("succeeded", "multiple_locations")).toMatchObject({
+      label: "Multiple locations",
+      tone: "warning",
+    });
+    expect(assistStatusBadge("succeeded", "none")).toMatchObject({
       label: "Not found",
       tone: "neutral",
     });
-    expect(assistStatusBadge("succeeded", "place", "prove")).toEqual({
-      label: "Verified",
-      tone: "accent",
-    });
-    expect(assistStatusBadge("succeeded", "area", "prove").label).toBe("Unverified");
-    expect(assistStatusBadge("succeeded", "none", "prove")).toEqual({
-      label: "Unverified",
+    expect(assistStatusBadge("succeeded", "none", "geolocate", true)).toMatchObject({
+      label: "No proof",
       tone: "neutral",
     });
-    expect(assistStatusBadge("running", null)).toEqual({
+    expect(assistStatusBadge("succeeded", "place", "prove")).toMatchObject({
+      label: "Proof built",
+      tone: "accent",
+    });
+    expect(assistStatusBadge("succeeded", "area", "prove").label).toBe("No match");
+    expect(assistStatusBadge("succeeded", "none", "prove")).toMatchObject({
+      label: "No match",
+      tone: "neutral",
+    });
+    expect(assistStatusBadge("running", null)).toMatchObject({
       label: "Running",
       tone: "secondary",
     });
-    expect(assistStatusBadge("queued", null)).toEqual({
+    expect(assistStatusBadge("queued", null)).toMatchObject({
       label: "Queued",
       tone: "neutral",
     });
-    expect(assistStatusBadge("failed", null)).toEqual({
+    expect(assistStatusBadge("failed", null)).toMatchObject({
       label: "Failed",
       tone: "danger",
     });
-    expect(assistStatusBadge("cancelled", null)).toEqual({
+    expect(assistStatusBadge("cancelled", null)).toMatchObject({
       label: "Cancelled",
       tone: "neutral",
     });
+    expect(assistStatusBadge("succeeded", "multiple_locations").hint).toBeTruthy();
   });
 
   it("formats durations, quota resets, and titles", () => {
@@ -203,6 +212,7 @@ describe("assist API calls and Submit handoff", () => {
       mode: "geolocate",
       upload_id: "u1",
       retry_from_run_id: null,
+      retry_media_index: null,
       title: null,
       context: "Near river",
       search_area: null,

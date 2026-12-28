@@ -26,8 +26,9 @@ import { formatInstant, formatUsd, pluralNoun } from "@/lib/format";
 import { profileHref } from "@/lib/routes";
 
 const OUTCOME_SERIES = [
-  { key: "place", label: "Place / Verified", paint: ACCENT_RAMP[0] },
+  { key: "place", label: "Place found / Proof built", paint: ACCENT_RAMP[0] },
   { key: "area", label: "Search lead", paint: ACCENT_RAMP[2] },
+  { key: "multiple_locations", label: "Multiple locations", paint: "bg-amber-500/80" },
   { key: "none", label: "Not found", paint: "bg-neutral-500" },
   { key: "failed", label: "Failed", paint: "bg-red-500/80" },
   { key: "cancelled", label: "Cancelled", paint: CHART_NEUTRAL },
@@ -86,6 +87,7 @@ export function AdminAssistTab({
     values: {
       place: d.place_runs,
       area: d.area_runs,
+      multiple_locations: d.multiple_locations_runs ?? 0,
       none: d.none_runs,
       failed: d.failed_runs,
       cancelled: d.cancelled_runs,
@@ -115,8 +117,14 @@ export function AdminAssistTab({
   }));
 
   const outcomeSegments = [
-    { key: "place", label: "Place / Verified", count: stats.period_place_runs, paint: ACCENT_RAMP[0] },
+    { key: "place", label: "Place found / Proof built", count: stats.period_place_runs, paint: ACCENT_RAMP[0] },
     { key: "area", label: "Search lead", count: stats.period_area_runs, paint: ACCENT_RAMP[2] },
+    {
+      key: "multiple_locations",
+      label: "Multiple locations",
+      count: stats.period_multiple_locations_runs ?? 0,
+      paint: "bg-amber-500/80",
+    },
     { key: "none", label: "Not found", count: stats.period_none_runs, paint: "bg-neutral-500" },
     { key: "failed", label: "Failed", count: stats.period_failed_runs, paint: "bg-red-500/80" },
     { key: "cancelled", label: "Cancelled", count: stats.period_cancelled_runs, paint: CHART_NEUTRAL },

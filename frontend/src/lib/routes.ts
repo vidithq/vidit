@@ -49,6 +49,7 @@ export interface AssistPrefillParams {
   fromRun?: string | null;
   clipStart?: number;
   clipEnd?: number;
+  mediaIndex?: number;
   clearArea?: boolean;
 }
 
@@ -74,6 +75,13 @@ export function assistHref(params?: AssistPrefillParams): string {
   ) {
     qs.set("clip_start", String(Math.round(params.clipStart * 1000) / 1000));
     qs.set("clip_end", String(Math.round(params.clipEnd * 1000) / 1000));
+  }
+  if (
+    params.mediaIndex !== undefined &&
+    Number.isInteger(params.mediaIndex) &&
+    params.mediaIndex >= 0
+  ) {
+    qs.set("media_index", String(params.mediaIndex));
   }
   if (params.clearArea) qs.set("clear_area", "1");
   const query = qs.toString();

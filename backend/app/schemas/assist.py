@@ -144,6 +144,11 @@ class AssistRunCreate(BaseModel):
     retry_from_run_id: uuid.UUID | None = Field(
         default=None, description="Previous run whose media the new run reuses."
     )
+    retry_media_index: int | None = Field(
+        default=None,
+        ge=0,
+        description="Zero-based index of a single file from the previous run to reuse.",
+    )
     title: str | None = Field(default=None, max_length=TITLE_MAX_LENGTH)
     context: str | None = Field(default=None, max_length=ASSIST_CONTEXT_MAX_LENGTH)
     search_area: AssistSearchArea | None = None
@@ -163,6 +168,8 @@ class AssistRunCreate(BaseModel):
     def _one_media_input(self) -> Self:
         if (self.upload_id is None) == (self.retry_from_run_id is None):
             raise ValueError("Provide exactly one of upload_id or retry_from_run_id.")
+        if self.retry_media_index is not None and self.retry_from_run_id is None:
+            raise ValueError("retry_media_index requires retry_from_run_id.")
         return self
 
 
@@ -224,6 +231,13 @@ class AssistCandidateRead(BaseModel):
         return out
 
 
+class AssistIdentifiedShot(BaseModel):
+    label: str
+    media_index: int | None = Field(default=None, ge=0)
+    start_s: float | None = Field(default=None, ge=0)
+    end_s: float | None = Field(default=None, gt=0)
+
+
 class AssistResultSummary(BaseModel):
     proof_retry_until: datetime | None = None
     location: AssistLocationRead | None = None
@@ -235,6 +249,7 @@ class AssistResultSummary(BaseModel):
     blocker: str | None = None
     next_check: str | None = None
     analyzed_clip: AssistClipRange | None = None
+    shots: list[AssistIdentifiedShot] = Field(default_factory=list)
     area: AssistAreaRead | None = None
     candidates: list[AssistCandidateRead] = Field(default_factory=list)
 

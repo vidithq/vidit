@@ -11,6 +11,7 @@ export interface AssistReusedRunMedia {
   label: string;
   preview: DisplayMedia | null;
   mediaCount: number;
+  mediaIndex?: number | null;
   sourceUrl?: string | null;
   videoUrl?: string | null;
   duration: number;
@@ -117,6 +118,7 @@ export function assistInput(value: AssistSourceValue) {
       upload_id: null,
       additional_upload_ids: included.map((item) => item.id),
       retry_from_run_id: rr.runId,
+      retry_media_index: rr.mediaIndex ?? null,
       clip_ranges: normalized.length ? normalized.map(([start_s, end_s]) => ({ start_s, end_s })) : null,
     } satisfies Omit<AssistRunCreate, "mode" | "target" | "context" | "search_area" | "title">;
   }
@@ -127,6 +129,7 @@ export function assistInput(value: AssistSourceValue) {
     upload_id: first?.id ?? null,
     additional_upload_ids: rest.map((item) => item.id),
     retry_from_run_id: null,
+    retry_media_index: null,
     clip_ranges: normalized.length ? normalized.map(([start_s, end_s]) => ({ start_s, end_s })) : null,
   } satisfies Omit<AssistRunCreate, "mode" | "target" | "context" | "search_area" | "title">;
 }
