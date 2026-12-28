@@ -72,7 +72,7 @@ function renderRun(overrides: Partial<AssistRunRead> = {}) {
 const draftLink = () => screen.queryByRole("link", { name: "Review draft" });
 const createDraft = () => screen.queryByRole("button", { name: "Create draft" });
 const openInSubmit = () => screen.queryByRole("button", { name: "Open in Submit" });
-const retryLink = () => screen.queryByRole("link", { name: /New run from this media|Adjust target|Retry with|Try again/ });
+const retryLink = () => screen.queryByRole("link", { name: /Adjust & rerun|Adjust target|Retry with|Try again/ });
 
 const READERS = [
   ["another analyst", () => signedInAs("reader")],
@@ -84,8 +84,8 @@ const RETRYABLE = [
     status: "succeeded",
     outcome: "area",
     result_summary: { area: { lat: 48, lng: -4, radius_m: 650 } },
-  }, "New run from this media"],
-  [{ status: "succeeded", outcome: "none" }, "New run from this media"],
+  }, "Adjust & rerun"],
+  [{ status: "succeeded", outcome: "none" }, "Adjust & rerun"],
   [{ status: "succeeded", outcome: "none", mode: "prove" }, "Adjust target"],
   [{ status: "failed", outcome: null }, "Try again"],
   [{ status: "cancelled", outcome: null }, "Try again"],
@@ -136,8 +136,8 @@ describe("AssistRunPage actions", () => {
       status: "succeeded",
       outcome: "area",
       result_summary: { area: { lat: 48, lng: -4, radius_m: 650 } },
-    }, "New run from this media"],
-    [{ status: "succeeded", outcome: "none" }, "New run from this media"],
+    }, "Adjust & rerun"],
+    [{ status: "succeeded", outcome: "none" }, "Adjust & rerun"],
     [{ status: "succeeded", outcome: "none", mode: "prove" }, "Adjust target"],
   ] as const)("lets another signed-in analyst continue a public %o run", (overrides, name) => {
     useAuth.mockReturnValue(signedInAs("reader"));
@@ -259,7 +259,7 @@ describe("AssistRunPage search notes", () => {
     expect(places.queryByRole("link", { name: /Build proof|Geolocate/ })).toBeNull();
 
     const actions = within(screen.getByRole("complementary", { name: "Actions" }));
-    expect(actions.getByRole("link", { name: "New run from this media" })).toHaveAttribute(
+    expect(actions.getByRole("link", { name: "Adjust & rerun" })).toHaveAttribute(
       "href",
       "/assist?from_run=run-1&clip_start=21&clip_end=24.8",
     );
@@ -303,15 +303,46 @@ describe("AssistRunPage search notes", () => {
       outcome: "area",
       result_summary: { area: { lat: 48, lng: -4, radius_m: 650 }, text: "No visual match." },
     });
-    expect(screen.getByText("Unverified")).toBeInTheDocument();
+    expect(screen.getByText("No match")).toBeInTheDocument();
     expect(screen.getByText("No visual match.")).toBeInTheDocument();
     expect(screen.queryByText("Suggested search area")).toBeNull();
+  });
+
+  it("renders identified shots with prefilled relaunch links on multiple_locations runs", () => {
+    useAuth.mockReturnValue(signedInAs("ana"));
+    renderRun({
+      outcome: "multiple_locations",
+      source_media: [
+        { kind: "video", url: "/part1.mp4" },
+        { kind: "image", url: "/part2.jpg" },
+      ],
+      result_summary: {
+        text: "Two unrelated scenes detected.",
+        blocker: "No shared landmark links the two scenes.",
+        shots: [
+          { label: "Daytime strike", media_index: 0, start_s: 0, end_s: 14.5 },
+          { label: "Street photo", media_index: 1 },
+        ],
+      },
+    });
+    expect(screen.getAllByText("Multiple locations").length).toBeGreaterThanOrEqual(2);
+    const shots = within(screen.getByRole("region", { name: "Identified shots" }));
+    expect(shots.getByText("File 1")).toBeInTheDocument();
+    expect(shots.getByText("File 2")).toBeInTheDocument();
+    expect(shots.getByRole("link", { name: "Geolocate clip" })).toHaveAttribute(
+      "href",
+      "/assist?mode=geolocate&from_run=run-1&clip_start=0&clip_end=14.5&media_index=0",
+    );
+    expect(shots.getByRole("link", { name: "Geolocate file" })).toHaveAttribute(
+      "href",
+      "/assist?mode=geolocate&from_run=run-1&media_index=1",
+    );
   });
 });
 
 describe("AssistRunPage report and takedown", () => {
   it.each([
-    ["another analyst", () => signedInAs("reader"), ["Copy link", "Report", "New run from this media"]],
+    ["another analyst", () => signedInAs("reader"), ["Copy link", "Report", "Adjust & rerun"]],
     ["a visitor", signedOut, ["Copy link", "Report"]],
   ] as const)("offers %s Copy link then Report", (_label, auth, expected) => {
     useAuth.mockReturnValue(auth());

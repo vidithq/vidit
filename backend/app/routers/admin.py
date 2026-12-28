@@ -87,7 +87,7 @@ def list_assist_runs(
     status: Literal["active", "queued", "running", "succeeded", "failed", "cancelled"]
     | None = Query(None),
     mode: Literal["geolocate", "prove"] | None = Query(None),
-    outcome: Literal["place", "area", "none"] | None = Query(None),
+    outcome: Literal["place", "area", "multiple_locations", "none"] | None = Query(None),
     author: str | None = Query(None),
 ) -> list[AdminAssistRunSummaryRead]:
     """Filterable, keyset-paged list of geolocation assist runs across all accounts."""

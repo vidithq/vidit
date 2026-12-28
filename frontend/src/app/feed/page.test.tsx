@@ -177,7 +177,7 @@ describe("FeedPage", () => {
     const [run] = screen.getAllByRole("article");
     expect(within(run).getByRole("link", { name: RUN.title! })).toHaveAttribute("href", "/assist/run1");
     expect(within(run).getByRole("link", { name: "bob" })).toHaveAttribute("href", "/profile/bob");
-    expect(run).toHaveTextContent("Verified");
+    expect(run).toHaveTextContent("Proof built");
     expect(run).toHaveTextContent("Build proof");
     expect(run).toHaveTextContent("2 Jun 2026");
     expect(run.querySelector("img")).toHaveAttribute("src", "/proof.jpg");

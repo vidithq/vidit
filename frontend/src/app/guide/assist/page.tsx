@@ -68,7 +68,7 @@ const OUTCOMES: {
   note: string;
 }[] = [
   {
-    badge: "Place found / Verified",
+    badge: "Place found / Proof built",
     accent: true,
     title: "Matched location and visual proof",
     note: "Shows the proof figure, summary, and coordinates. Authors see Create draft (or Review draft once created); other signed-in analysts see Open in Submit. Everyone signed in can Download .osa.zip.",
@@ -76,12 +76,17 @@ const OUTCOMES: {
   {
     badge: "Search lead",
     title: "Suggested search area",
-    note: "Returns search notes, a next-check hint, a suggested search circle, and considered or ruled-out candidates. Click Retry with this area to narrow further.",
+    note: "Returns search notes, a next-check hint, a suggested search circle, and considered or ruled-out candidates. Click Adjust & rerun to narrow further.",
   },
   {
-    badge: "Unverified",
-    title: "Unverified location or proof",
-    note: "Shows candidate coordinates or ruled-out spots without a confirmed visual proof. Click Retry proof only when offered, or Retry with adjusted target in Build proof mode.",
+    badge: "Multiple locations",
+    title: "Separate scenes or files",
+    note: "Stops early when submitted media mixes unrelated locations across files or video cuts. Use the shot action button to relaunch Assist on one clip or file.",
+  },
+  {
+    badge: "No match / No proof",
+    title: "Target not matched or proof incomplete",
+    note: "Shows candidate coordinates or ruled-out spots without a completed visual proof. Click Retry proof only when offered, or Adjust target in Build proof mode.",
   },
   {
     badge: "Not found",

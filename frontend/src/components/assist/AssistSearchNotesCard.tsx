@@ -2,15 +2,18 @@
 
 import { useState } from "react";
 import dynamic from "next/dynamic";
+import Link from "next/link";
 
 import { CoordinateValue } from "@/components/records/CoordinateActions";
-import { Button } from "@/components/ui/Button";
+import { ActionIcon, Button, buttonClasses } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Pill } from "@/components/ui/Pill";
 import { SectionEyebrow } from "@/components/ui/SectionEyebrow";
+import { Tooltip } from "@/components/ui/Tooltip";
 import { META_LINE } from "@/components/ui/styles";
-import type { AssistRunRead } from "@/lib/assist";
+import { formatClip, type AssistRunRead } from "@/lib/assist";
 import { formatDistance } from "@/lib/format";
+import { assistHref } from "@/lib/routes";
 
 const PointMap = dynamic(() => import("@/components/map/PointMap"), { ssr: false });
 
@@ -119,10 +122,16 @@ function statusPillLabel(entry: PlaceEntry, hasUnverifiedLocation: boolean): str
   if (entry.status === "lead") return "Lead";
   if (entry.status === "inconclusive") return "Inconclusive";
   if (entry.status === "ruled_out") return "Ruled out";
-  return hasUnverifiedLocation ? "Unverified" : "Considered";
+  return hasUnverifiedLocation ? "No proof" : "Considered";
 }
 
-export function AssistSearchNotesCard({ run }: { run: AssistRunRead }) {
+export function AssistSearchNotesCard({
+  run,
+  canRelaunch = false,
+}: {
+  run: AssistRunRead;
+  canRelaunch?: boolean;
+}) {
   const [showAllRuledOut, setShowAllRuledOut] = useState(false);
   const summary = run.result_summary ?? null;
   const area = run.mode === "geolocate" && run.outcome === "area" ? summary?.area : null;
@@ -167,7 +176,10 @@ export function AssistSearchNotesCard({ run }: { run: AssistRunRead }) {
 
               {summary?.blocker && (
                 <p className="text-sm leading-relaxed text-neutral-400 [overflow-wrap:anywhere]">
-                  <span className="font-medium text-neutral-200">Unconfirmed</span> · {summary.blocker}
+                  <span className="font-medium text-neutral-200">
+                    {run.outcome === "multiple_locations" ? "Multiple locations" : "No match"}
+                  </span>{" "}
+                  · {summary.blocker}
                 </p>
               )}
             </>
@@ -208,6 +220,70 @@ export function AssistSearchNotesCard({ run }: { run: AssistRunRead }) {
           )}
         </Card>
       </section>
+
+      {!!summary?.shots?.length && (
+        <section aria-label="Identified shots">
+          <SectionEyebrow title="Identified shots" />
+          <Card dense className="divide-y divide-neutral-800">
+            {summary.shots.map((shot, index) => {
+              const hasClip =
+                shot.start_s !== null &&
+                shot.start_s !== undefined &&
+                shot.end_s !== null &&
+                shot.end_s !== undefined &&
+                shot.end_s > shot.start_s;
+              const hasMediaIndex =
+                shot.media_index !== null &&
+                shot.media_index !== undefined &&
+                Number.isInteger(shot.media_index) &&
+                shot.media_index >= 0;
+              const showFilePill = hasMediaIndex && (run.source_media?.length ?? 0) > 1;
+              const canOpenShot = canRelaunch && (hasClip || hasMediaIndex);
+              const shotActionLabel = hasClip ? "Geolocate clip" : "Geolocate file";
+              const shotHref = assistHref({
+                mode: "geolocate",
+                fromRun: run.id,
+                clipStart: hasClip ? (shot.start_s ?? undefined) : undefined,
+                clipEnd: hasClip ? (shot.end_s ?? undefined) : undefined,
+                mediaIndex: hasMediaIndex ? (shot.media_index ?? undefined) : undefined,
+              });
+              return (
+                <div
+                  key={`${shot.media_index ?? "v"}-${shot.start_s ?? "s"}-${index}`}
+                  className="flex items-center justify-between gap-3 py-2.5 first:pt-0 last:pb-0"
+                >
+                  <div className="flex min-w-0 flex-1 items-start gap-2">
+                    {showFilePill && (
+                      <Pill tone="neutral" className="shrink-0">
+                        {`File ${(shot.media_index ?? 0) + 1}`}
+                      </Pill>
+                    )}
+                    {hasClip && (
+                      <Pill tone="neutral" className="shrink-0">
+                        {formatClip({ start_s: shot.start_s!, end_s: shot.end_s! })}
+                      </Pill>
+                    )}
+                    <span className="min-w-0 text-sm leading-snug text-neutral-200 [overflow-wrap:anywhere]">
+                      {shot.label}
+                    </span>
+                  </div>
+                  {canOpenShot && (
+                    <Tooltip label={shotActionLabel}>
+                      <Link
+                        href={shotHref}
+                        aria-label={shotActionLabel}
+                        className={buttonClasses("secondary", { icon: true, className: "shrink-0" })}
+                      >
+                        <ActionIcon action="assist" />
+                      </Link>
+                    </Tooltip>
+                  )}
+                </div>
+              );
+            })}
+          </Card>
+        </section>
+      )}
 
       {summary?.next_check && (
         <section aria-label="Next step">

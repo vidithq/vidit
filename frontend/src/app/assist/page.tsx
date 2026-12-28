@@ -74,7 +74,8 @@ type AssistShotsTourTarget = "shots" | "clips";
 const ASSIST_OUTCOMES = [
   { label: "Place found", tone: "accent" as const, note: "Matched pin, proof figure, and Create draft." },
   { label: "Search lead", tone: "neutral" as const, note: "Suggested search area and candidate notes." },
-  { label: "Unverified / Not found", tone: "neutral" as const, note: "Ruled-out candidates and retry options." },
+  { label: "Multiple locations", tone: "warning" as const, note: "Separate scenes or files to rerun individually." },
+  { label: "Not found / No match", tone: "neutral" as const, note: "Ruled-out candidates and retry options." },
 ];
 
 const ASSIST_TOUR_STEPS: readonly WalkthroughStep<AssistTourTarget>[] = [
@@ -139,6 +140,7 @@ function clampRadius(raw: string | null): number {
 
 function retryFingerprint(input: {
   reusedRunId: string | null;
+  mediaIndex: number | null;
   additionalUploadIds: string[];
   ranges: Range[];
   context: string;
@@ -150,6 +152,7 @@ function retryFingerprint(input: {
 }): string {
   return JSON.stringify({
     reusedRunId: input.reusedRunId,
+    mediaIndex: input.mediaIndex,
     additionalUploadIds: input.additionalUploadIds,
     ranges: input.ranges,
     context: input.context.trim(),
@@ -191,6 +194,11 @@ function AssistWorkspace() {
       : null;
   const prefillNote = (searchParams.get("note") ?? "").trim().slice(0, ASSIST_CONTEXT_MAX_LEN);
   const fromRunId = searchParams.get("from_run")?.trim() || null;
+  const rawMediaIndex = searchParams.get("media_index");
+  const parsedMediaIndex =
+    rawMediaIndex !== null && rawMediaIndex.trim() !== "" ? Number(rawMediaIndex) : NaN;
+  const prefillMediaIndex =
+    Number.isInteger(parsedMediaIndex) && parsedMediaIndex >= 0 ? parsedMediaIndex : null;
   const prefillClipStart = cleanNumber(searchParams.get("clip_start") ?? "");
   const prefillClipEnd = cleanNumber(searchParams.get("clip_end") ?? "");
   const prefillClip: Range | null =
@@ -251,9 +259,19 @@ function AssistWorkspace() {
         if (prev.context) setContext(prev.context);
 
         const summary = prev.result_summary;
-        const videoUrl = prev.source_media?.find((m) => m.kind === "video")?.url ?? null;
-        const nextRanges: Range[] =
-          prefillClipStartVal !== null && prefillClipEndVal !== null
+        const selectedMedia =
+          prefillMediaIndex !== null && prev.source_media?.[prefillMediaIndex]
+            ? prev.source_media[prefillMediaIndex]
+            : null;
+        const resolvedMediaIndex = selectedMedia ? prefillMediaIndex : null;
+        const videoUrl = selectedMedia
+          ? selectedMedia.kind === "video"
+            ? selectedMedia.url
+            : null
+          : (prev.source_media?.find((m) => m.kind === "video")?.url ?? null);
+        const nextRanges: Range[] = !videoUrl
+          ? []
+          : prefillClipStartVal !== null && prefillClipEndVal !== null
             ? [[prefillClipStartVal, prefillClipEndVal]]
             : prev.clip_ranges?.length
               ? prev.clip_ranges.map((c): Range => [c.start_s, c.end_s])
@@ -266,9 +284,19 @@ function AssistWorkspace() {
           reusedRun: {
             runId: prev.id,
             label: assistRunDisplayTitle(prev),
-            preview: assistRunPreview(prev),
-            mediaCount: prev.source_media?.length ?? 0,
-            sourceUrl: prev.source_url ?? null,
+            preview: selectedMedia
+              ? selectedMedia.kind === "video"
+                ? { storage_url: selectedMedia.url, kind: "video", role: "source" }
+                : {
+                    storage_url: selectedMedia.url,
+                    kind: "image",
+                    role: "source",
+                    hasDerivatives: false,
+                  }
+              : assistRunPreview(prev),
+            mediaCount: selectedMedia ? 1 : (prev.source_media?.length ?? 0),
+            mediaIndex: resolvedMediaIndex,
+            sourceUrl: selectedMedia?.source_url ?? prev.source_url ?? null,
             videoUrl,
             duration: 0,
             ranges: nextRanges,
@@ -340,10 +368,20 @@ function AssistWorkspace() {
           }
         }
 
-        if (prev.status === "succeeded" && (prev.outcome === "area" || prev.outcome === "none")) {
+        const isMultipleShotRelaunch =
+          prev.outcome === "multiple_locations" &&
+          (prefillClipStartVal !== null || resolvedMediaIndex !== null);
+        if (
+          prev.status === "succeeded" &&
+          !isMultipleShotRelaunch &&
+          (prev.outcome === "area" ||
+            prev.outcome === "multiple_locations" ||
+            prev.outcome === "none")
+        ) {
           setRetryBaseline(
             retryFingerprint({
               reusedRunId: prev.id,
+              mediaIndex: resolvedMediaIndex,
               additionalUploadIds: [],
               ranges: nextRanges,
               context: nextContext,
@@ -362,7 +400,15 @@ function AssistWorkspace() {
         // Ignore prefill errors; the analyst can still fill the form directly.
       });
     return () => controller.abort();
-  }, [fromRunId, enabled, prefillClipStartVal, prefillClipEndVal, clearArea, explicitProve]);
+  }, [
+    fromRunId,
+    enabled,
+    prefillMediaIndex,
+    prefillClipStartVal,
+    prefillClipEndVal,
+    clearArea,
+    explicitProve,
+  ]);
 
   const { data: recentRuns, loading: recentRunsLoading } = useApiResource<AssistRunListItem[]>(
     user && enabled ? assistRunsPath({ author: user.username, limit: 5 }) : null,
@@ -473,6 +519,7 @@ function AssistWorkspace() {
       : [];
   const currentFingerprint = retryFingerprint({
     reusedRunId: source.reusedRun?.runId ?? null,
+    mediaIndex: source.reusedRun?.mediaIndex ?? null,
     additionalUploadIds: source.items.map((item) => item.id),
     ranges: activeRanges,
     context,

@@ -2773,6 +2773,8 @@ export interface components {
             date: string;
             /** Failed Runs */
             failed_runs: number;
+            /** Multiple Locations Runs */
+            multiple_locations_runs?: number;
             /** None Runs */
             none_runs: number;
             /** Place Runs */
@@ -2862,7 +2864,7 @@ export interface components {
              */
             mode: "geolocate" | "prove";
             /** Outcome */
-            outcome?: ("place" | "area" | "none") | null;
+            outcome?: ("place" | "area" | "multiple_locations" | "none") | null;
             /** Published Event Id */
             published_event_id?: string | null;
             /** Published Event Status */
@@ -2918,6 +2920,8 @@ export interface components {
             month_failed_runs: number;
             /** Month Geolocate Runs */
             month_geolocate_runs: number;
+            /** Month Multiple Locations Runs */
+            month_multiple_locations_runs?: number;
             /** Month None Runs */
             month_none_runs: number;
             /** Month Place Runs */
@@ -2965,6 +2969,11 @@ export interface components {
             period_geolocate_runs: number;
             /** Period Median Duration S */
             period_median_duration_s?: number | null;
+            /**
+             * Period Multiple Locations Runs
+             * @default 0
+             */
+            period_multiple_locations_runs?: number;
             /**
              * Period None Runs
              * @default 0
@@ -4057,12 +4066,23 @@ export interface components {
              */
             mode: "geolocate" | "prove";
             /** Outcome */
-            outcome?: ("place" | "area" | "none") | null;
+            outcome?: ("place" | "area" | "multiple_locations" | "none") | null;
             /**
              * Status
              * @enum {string}
              */
             status: "queued" | "running" | "succeeded" | "failed" | "cancelled";
+        };
+        /** AssistIdentifiedShot */
+        AssistIdentifiedShot: {
+            /** End S */
+            end_s?: number | null;
+            /** Label */
+            label: string;
+            /** Media Index */
+            media_index?: number | null;
+            /** Start S */
+            start_s?: number | null;
         };
         /** AssistResultSummary */
         AssistResultSummary: {
@@ -4084,6 +4104,8 @@ export interface components {
             proof_retry_until?: string | null;
             /** Proof Text */
             proof_text?: string | null;
+            /** Shots */
+            shots?: components["schemas"]["AssistIdentifiedShot"][];
             /** Text */
             text?: string | null;
         };
@@ -4122,6 +4144,12 @@ export interface components {
              * @default null
              */
             retry_from_run_id: string | null;
+            /**
+             * Retry Media Index
+             * @description Zero-based index of a single file from the previous run to reuse.
+             * @default null
+             */
+            retry_media_index?: number | null;
             /**
              * Search Area
              * @default null
@@ -4169,7 +4197,7 @@ export interface components {
              */
             mode: "geolocate" | "prove";
             /** Outcome */
-            outcome?: ("place" | "area" | "none") | null;
+            outcome?: ("place" | "area" | "multiple_locations" | "none") | null;
             /** Proof Image Url */
             proof_image_url?: string | null;
             /** Published Event Id */
@@ -4260,7 +4288,7 @@ export interface components {
              */
             mode: "geolocate" | "prove";
             /** Outcome */
-            outcome?: ("place" | "area" | "none") | null;
+            outcome?: ("place" | "area" | "multiple_locations" | "none") | null;
             /** Progress */
             progress?: number | null;
             /** Proof Image Url */
@@ -5438,7 +5466,7 @@ export interface components {
              */
             mode: "geolocate" | "prove";
             /** Outcome */
-            outcome?: ("place" | "area" | "none") | null;
+            outcome?: ("place" | "area" | "multiple_locations" | "none") | null;
             /** Proof Image Url */
             proof_image_url?: string | null;
             /** Published Event Id */
@@ -6082,7 +6110,7 @@ export interface components {
              */
             mode: "geolocate" | "prove";
             /** Outcome */
-            outcome?: ("place" | "area" | "none") | null;
+            outcome?: ("place" | "area" | "multiple_locations" | "none") | null;
             /** Proof Image Url */
             proof_image_url?: string | null;
             /** Published Event Id */
@@ -7834,7 +7862,7 @@ export interface operations {
                 cursor?: string | null;
                 status?: ("active" | "queued" | "running" | "succeeded" | "failed" | "cancelled") | null;
                 mode?: ("geolocate" | "prove") | null;
-                outcome?: ("place" | "area" | "none") | null;
+                outcome?: ("place" | "area" | "multiple_locations" | "none") | null;
                 author?: string | null;
             };
             header?: never;

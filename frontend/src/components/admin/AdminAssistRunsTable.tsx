@@ -92,9 +92,10 @@ export function AdminAssistRunsTable() {
           onChange={(e) => setOutcome(e.target.value as OutcomeFilter)}
         >
           <option value="">All outcomes</option>
-          <option value="place">Place found / Verified</option>
+          <option value="place">Place found / Proof built</option>
           <option value="area">Search lead</option>
-          <option value="none">Not found / Unverified</option>
+          <option value="multiple_locations">Multiple locations</option>
+          <option value="none">Not found / No match</option>
         </Select>
         <Input
           variant="compact"

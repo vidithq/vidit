@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { apiFetch } from "@/lib/api";
-import { detectAssistShots } from "@/lib/assist";
+import { createAssistRun, detectAssistShots } from "@/lib/assist";
 import { resetClientStores } from "@/lib/clientStorage";
 import { setHelpHidden } from "@/lib/helpPreference";
 import { importSourceFile } from "@/lib/sources";
@@ -25,6 +25,7 @@ vi.mock("@/lib/api", async (importOriginal) => ({
 }));
 vi.mock("@/lib/assist", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/assist")>()),
+  createAssistRun: vi.fn(),
   detectAssistShots: vi.fn(),
 }));
 vi.mock("@/lib/sources", async (importOriginal) => ({
@@ -180,6 +181,54 @@ describe("Assist retry", () => {
     await screen.findByRole("region", { name: "Source 2" });
     await waitFor(() => expect(startBtn).toBeEnabled());
   });
+
+  it("prefills media_index and clip range from a multiple_locations run without blocking Start", async () => {
+    navState.search = "mode=geolocate&from_run=previous&media_index=1&clip_start=2&clip_end=9.5";
+    vi.mocked(apiFetch).mockResolvedValue({
+      id: "previous",
+      mode: "geolocate",
+      status: "succeeded",
+      outcome: "multiple_locations",
+      source_kind: "link",
+      source_url: "https://x.com/user/status/99",
+      source_media: [
+        { kind: "image", url: "/first.jpg" },
+        { kind: "video", url: "/second.mp4" },
+      ],
+      context: "Two scenes posted together.",
+      result_summary: {
+        text: "Two unrelated scenes detected.",
+      },
+    });
+    vi.mocked(detectAssistShots).mockResolvedValueOnce({
+      duration_s: 20,
+      shots: [
+        { index: 1, start_s: 0, end_s: 10, duration_s: 10, thumbnail_url: "/s1.jpg" },
+        { index: 2, start_s: 10, end_s: 20, duration_s: 10, thumbnail_url: "/s2.jpg" },
+      ],
+    });
+    vi.mocked(createAssistRun).mockResolvedValueOnce({
+      run: { id: "new-run", status: "queued" },
+      reused: false,
+    } as never);
+
+    render(<AssistPage />);
+    const startBtn = await screen.findByRole("button", { name: "Start geolocation" });
+    await waitFor(() => expect(startBtn).toBeEnabled());
+    fireEvent.click(startBtn);
+    const dialog = await screen.findByRole("dialog");
+    const confirmBtn = within(dialog).getByRole("button", { name: /Start|Confirm/i });
+    fireEvent.click(confirmBtn);
+    await waitFor(() => expect(createAssistRun).toHaveBeenCalledTimes(1));
+    expect(createAssistRun).toHaveBeenCalledWith(
+      expect.objectContaining({
+        mode: "geolocate",
+        retry_from_run_id: "previous",
+        retry_media_index: 1,
+        clip_ranges: [{ start_s: 2, end_s: 9.5 }],
+      }),
+    );
+  });
 });
 
 describe("Assist walkthroughs", () => {
@@ -221,7 +270,7 @@ describe("Assist walkthroughs", () => {
     expect(screen.getByText("Step 4 of 4")).toBeInTheDocument();
     expect(screen.getByText("Place found")).toBeInTheDocument();
     expect(screen.getByText("Search lead")).toBeInTheDocument();
-    expect(screen.getByText("Unverified / Not found")).toBeInTheDocument();
+    expect(screen.getByText("Not found / No match")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Done" }));
     expect(screen.queryByRole("region", { name: "Assist walkthrough" })).toBeNull();

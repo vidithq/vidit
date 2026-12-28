@@ -10,7 +10,7 @@ from app.database import Base, CreatedAt, literal_check
 
 AssistMode = Literal["geolocate", "prove"]
 AssistStatus = Literal["queued", "running", "succeeded", "failed", "cancelled"]
-AssistOutcome = Literal["place", "area", "none"]
+AssistOutcome = Literal["place", "area", "multiple_locations", "none"]
 AssistSourceKind = Literal["link", "upload", "osa", "source"]
 AssistSourceMediaKind = Literal["image", "video"]
 
@@ -27,7 +27,7 @@ class AssistRun(Base):
     stage: Mapped[str | None] = mapped_column(String(24))
     stage_detail: Mapped[str | None] = mapped_column(String(240))
     progress: Mapped[float | None] = mapped_column(Float)
-    outcome: Mapped[AssistOutcome | None] = mapped_column(String(16))
+    outcome: Mapped[AssistOutcome | None] = mapped_column(String(24))
     provider_job_id: Mapped[str | None] = mapped_column(String(128))
     source_kind: Mapped[AssistSourceKind] = mapped_column(String(16))
     source_url: Mapped[str | None] = mapped_column(Text)

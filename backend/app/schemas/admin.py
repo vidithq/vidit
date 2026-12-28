@@ -377,7 +377,7 @@ class AdminAssistRunSummaryRead(BaseModel):
     id: uuid.UUID
     mode: Literal["geolocate", "prove"]
     status: Literal["queued", "running", "succeeded", "failed", "cancelled"]
-    outcome: Literal["place", "area", "none"] | None = None
+    outcome: Literal["place", "area", "multiple_locations", "none"] | None = None
     source_kind: Literal["link", "upload", "osa", "source"] = "link"
     title: str | None = None
     author_username: str
@@ -396,6 +396,7 @@ class AdminAssistDayBucketRead(BaseModel):
     total_runs: int
     place_runs: int
     area_runs: int
+    multiple_locations_runs: int = 0
     none_runs: int
     failed_runs: int
     cancelled_runs: int
@@ -444,6 +445,7 @@ class AdminAssistStatsRead(BaseModel):
     month_prove_runs: int
     month_place_runs: int
     month_area_runs: int
+    month_multiple_locations_runs: int = 0
     month_none_runs: int
     month_failed_runs: int
     month_cancelled_runs: int
@@ -456,6 +458,7 @@ class AdminAssistStatsRead(BaseModel):
     period_prove_runs: int = 0
     period_place_runs: int = 0
     period_area_runs: int = 0
+    period_multiple_locations_runs: int = 0
     period_none_runs: int = 0
     period_failed_runs: int = 0
     period_cancelled_runs: int = 0

@@ -235,7 +235,7 @@ export function adminAssistStatsPath(days: AdminWindowDays): string {
 export interface AdminAssistRunsFilter {
   status?: "active" | "succeeded" | "failed" | "cancelled" | "";
   mode?: "geolocate" | "prove" | "";
-  outcome?: "place" | "area" | "none" | "";
+  outcome?: "place" | "area" | "multiple_locations" | "none" | "";
   author?: string;
 }
 

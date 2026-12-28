@@ -537,7 +537,7 @@ erDiagram
         UUID user_id FK
         VARCHAR mode "geolocate | prove"
         VARCHAR status "queued | running | succeeded | failed | cancelled"
-        VARCHAR outcome "nullable, place | area | none"
+        VARCHAR outcome "nullable, place | area | multiple_locations | none"
         VARCHAR source_kind "link | upload | osa | source"
         JSONB source_media "nullable, key, kind, source_index and optional source_url per file"
         TIMESTAMPTZ source_posted_at "nullable"
@@ -711,7 +711,7 @@ Coordinates and site contours use PostGIS `GEOMETRY` columns (`POINT` SRID 4326 
 
 New runs have `source_kind` `link`. The other values describe runs created from an uploaded file, an OSA archive or a Vidit source. A retry keeps the value of the run it reuses.
 
-Only a verified `place` produces an archive and an event draft. A `geolocate` run can also return an `area` (a search lead) or `none`. A `prove` run verifies the submitted target or returns `none`. Reads treat legacy `prove` circles as unverified and keep the notes.
+Only a verified `place` produces an archive and an event draft. A `geolocate` run can also return an `area` (a search lead), `multiple_locations` (when submitted media combines unrelated scenes or files, with optional `shots` entries to relaunch on one clip or file), or `none`. A `prove` run verifies the submitted target or returns `none`. Reads treat legacy `prove` circles as unverified and keep the notes.
 
 The run stores structured output in `assist_runs.result_summary`: a concise `text` conclusion, up to four `clues`, an optional `blocker`, an optional `next_check`, an optional `analyzed_clip` (`start_s`, `end_s`), an optional `area`, and `candidates`. Each candidate carries coordinates, a `label`, a `status` (`lead`, `inconclusive`, or `ruled_out`), and a concise `reason`; legacy records with `rejection_reason` coerce to `status: "ruled_out"` and `reason`. The run can carry these checked candidates alongside a verified place without adding them to the proof or the draft.
 

@@ -107,18 +107,81 @@ export function assistStatusBadge(
   outcome?: AssistOutcome | null,
   mode?: AssistMode,
   hasUnverifiedLocation = false,
-): { label: string; tone: AssistBadgeTone } {
+): { label: string; tone: AssistBadgeTone; hint: string } {
   if (status === "succeeded") {
     if (outcome === "place") {
-      return { label: mode === "prove" ? "Verified" : "Place found", tone: "accent" };
+      return mode === "prove"
+        ? {
+            label: "Proof built",
+            tone: "accent",
+            hint: "Assist built a visual proof for the target location. Review it before publishing.",
+          }
+        : {
+            label: "Place found",
+            tone: "accent",
+            hint: "Assist matched this media to a location. Review the visual proof before publishing.",
+          };
     }
-    if (outcome === "area" && mode !== "prove") return { label: "Search lead", tone: "neutral" };
-    return { label: mode === "prove" || hasUnverifiedLocation ? "Unverified" : "Not found", tone: "neutral" };
+    if (outcome === "area" && mode !== "prove") {
+      return {
+        label: "Search lead",
+        tone: "neutral",
+        hint: "Assist narrowed the search to a suggested area without a confirmed match.",
+      };
+    }
+    if (outcome === "multiple_locations") {
+      return {
+        label: "Multiple locations",
+        tone: "warning",
+        hint: "The submitted media combines unrelated scenes or files. Run Assist on one clip or file.",
+      };
+    }
+    if (mode === "prove") {
+      return {
+        label: "No match",
+        tone: "neutral",
+        hint: "Assist could not match the media to the submitted target.",
+      };
+    }
+    if (hasUnverifiedLocation) {
+      return {
+        label: "No proof",
+        tone: "neutral",
+        hint: "Assist proposed a location without completing a visual proof.",
+      };
+    }
+    return {
+      label: "Not found",
+      tone: "neutral",
+      hint: "Assist could not narrow this media to a verified location.",
+    };
   }
-  if (status === "running") return { label: "Running", tone: "secondary" };
-  if (status === "queued") return { label: "Queued", tone: "neutral" };
-  if (status === "failed") return { label: "Failed", tone: "danger" };
-  return { label: "Cancelled", tone: "neutral" };
+  if (status === "running") {
+    return {
+      label: "Running",
+      tone: "secondary",
+      hint: "Assist is currently analyzing this media.",
+    };
+  }
+  if (status === "queued") {
+    return {
+      label: "Queued",
+      tone: "neutral",
+      hint: "Waiting for an Assist worker to start.",
+    };
+  }
+  if (status === "failed") {
+    return {
+      label: "Failed",
+      tone: "danger",
+      hint: "This Assist run stopped with an error.",
+    };
+  }
+  return {
+    label: "Cancelled",
+    tone: "neutral",
+    hint: "This Assist run was cancelled.",
+  };
 }
 
 export function assistRunPreview(run: AssistRunListItem): DisplayMedia | null {

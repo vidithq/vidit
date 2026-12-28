@@ -220,24 +220,10 @@ export function AssistRunConstraintCard({
   return null;
 }
 
-/** User-submitted context notes displayed in the submitted-input rail. */
-export function AssistRunContextCard({ context }: { context: string | null | undefined }) {
-  if (!context) return null;
-  return (
-    <section aria-label="Submitted context">
-      <SectionEyebrow title="Submitted context" />
-      <Card dense>
-        <p className="whitespace-pre-wrap text-sm leading-relaxed text-neutral-300 [overflow-wrap:anywhere]">
-          {context}
-        </p>
-      </Card>
-    </section>
-  );
-}
-
 /**
- * Side-column run metadata card (`Details`), mirroring event detail pages: mode, submission
- * time, optional duration, and analyst context.
+ * Side-column run metadata (`Details`) and optional analyst `Context` cards, mirroring event
+ * detail pages: compact mode, submission date, and duration rows, followed by a separate context
+ * block when present.
  */
 export function AssistRunDetailsCard({
   run,
@@ -247,22 +233,26 @@ export function AssistRunDetailsCard({
   durationLabel?: string | null;
 }) {
   return (
-    <section>
-      <SectionEyebrow title="Details" />
-      <DetailCard label="Details">
-        <DetailRow label="Mode" value={ASSIST_MODE_LABELS[run.mode]} />
-        <DetailRow label="Submitted" value={formatDate(run.created_at)} />
-        {durationLabel && <DetailRow label="Duration" value={durationLabel} />}
-        {run.context && (
-          <div className="space-y-1 px-4 py-3">
-            <span className="block text-sm text-neutral-500">Context</span>
-            <p className="whitespace-pre-wrap text-sm leading-relaxed text-neutral-200 [overflow-wrap:anywhere]">
+    <>
+      <section aria-label="Details">
+        <SectionEyebrow title="Details" />
+        <DetailCard label="Details">
+          <DetailRow label="Mode" value={ASSIST_MODE_LABELS[run.mode]} />
+          <DetailRow label="Submitted" value={formatDate(run.created_at)} />
+          {durationLabel && <DetailRow label="Duration" value={durationLabel} />}
+        </DetailCard>
+      </section>
+      {run.context && (
+        <section aria-label="Context">
+          <SectionEyebrow title="Context" />
+          <Card dense>
+            <p className="whitespace-pre-wrap text-sm leading-relaxed text-neutral-300 [overflow-wrap:anywhere]">
               {run.context}
             </p>
-          </div>
-        )}
-      </DetailCard>
-    </section>
+          </Card>
+        </section>
+      )}
+    </>
   );
 }
 

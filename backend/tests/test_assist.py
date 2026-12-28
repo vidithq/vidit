@@ -3196,3 +3196,121 @@ def test_retry_run_merges_additional_upload_ids_and_enforces_single_video(
     assert photo_plus_video.json()["clip_ranges"] == [{"start_s": 0.5, "end_s": 3.0}]
     parsed_pv = read_osa_zip_bytes(submitted[-1][1])
     assert len(parsed_pv.document["sources"]) == 2
+
+
+def test_multiple_locations_outcome_and_retry_media_index(
+    client, regular_user, db, monkeypatch
+):
+    _enable_assist(monkeypatch, geolocate_limit=5)
+    submitted: list[tuple[dict[str, Any], bytes]] = []
+    monkeypatch.setattr(
+        assist_client,
+        "submit_job",
+        lambda req, raw_zip, **_kw: (
+            submitted.append((req, raw_zip))
+            or assist_client.ProviderSubmitResponse(
+                job_id=f"prov-multi-{len(submitted)}",
+                mode=req["mode"],
+                status="queued",
+                created_at=datetime.now(UTC),
+            )
+        ),
+    )
+
+    headers = login_as(client, regular_user)
+    img1 = _stage_image_upload(client, regular_user, url=POST_URL)
+    from io import BytesIO
+
+    from PIL import Image
+
+    buf = BytesIO()
+    Image.new("RGB", (8, 8), (20, 120, 220)).save(buf, format="JPEG")
+    img2 = _stage_image_upload(
+        client, regular_user, content=buf.getvalue(), url="https://t.me/channel/200"
+    )
+    created = client.post(
+        "/api/v1/assist/runs",
+        json={"mode": "geolocate", "upload_id": img1, "additional_upload_ids": [img2]},
+        headers=headers,
+    )
+    assert created.status_code == 201, created.text
+    run_id = created.json()["id"]
+    assert len(created.json()["source_media"]) == 2
+
+    monkeypatch.setattr(
+        assist_client,
+        "get_job",
+        lambda _jid: assist_client.ProviderJobStatus(
+            job_id="prov-multi-1",
+            mode="geolocate",
+            status="succeeded",
+            stage="package_result",
+            stage_detail=None,
+            progress=1.0,
+            outcome="multiple_locations",
+            created_at=datetime.now(UTC),
+            started_at=datetime.now(UTC),
+            finished_at=datetime.now(UTC),
+            duration_s=35.0,
+            error=None,
+        ),
+    )
+    monkeypatch.setattr(
+        assist_client,
+        "get_job_result",
+        lambda _jid: assist_client.ProviderJobResult(
+            outcome="multiple_locations",
+            json_body={
+                "outcome": "multiple_locations",
+                "text": "The two files show separate locations.",
+                "blocker": "No shared landmark links the two photos.",
+                "next_check": "Resubmit one file at a time.",
+                "shots": [
+                    {"label": "Bridge scene", "media_index": 0},
+                    {"label": "Depot yard", "media_index": 1, "start_s": 2.0, "end_s": 8.5},
+                    {"label": "Bad range ignored", "start_s": 9.0, "end_s": 3.0},
+                ],
+            },
+        ),
+    )
+    synced = client.get(f"/api/v1/assist/runs/{run_id}", headers=headers)
+    assert synced.status_code == 200, synced.text
+    body = synced.json()
+    assert body["outcome"] == "multiple_locations"
+    assert body["result_summary"]["shots"] == [
+        {"label": "Bridge scene", "media_index": 0, "start_s": None, "end_s": None},
+        {"label": "Depot yard", "media_index": 1, "start_s": 2.0, "end_s": 8.5},
+        {"label": "Bad range ignored", "media_index": None, "start_s": None, "end_s": None},
+    ]
+
+    # Retrying with retry_media_index sends only the selected file.
+    single_retry = client.post(
+        "/api/v1/assist/runs",
+        json={
+            "mode": "geolocate",
+            "retry_from_run_id": run_id,
+            "retry_media_index": 1,
+        },
+        headers=headers,
+    )
+    assert single_retry.status_code == 201, single_retry.text
+    assert len(single_retry.json()["source_media"]) == 1
+    parsed_single = read_osa_zip_bytes(submitted[-1][1])
+    assert len(parsed_single.document["sources"]) == 1
+
+    # Out-of-range retry_media_index is rejected.
+    bad_idx = client.post(
+        "/api/v1/assist/runs",
+        json={"mode": "geolocate", "retry_from_run_id": run_id, "retry_media_index": 5},
+        headers=headers,
+    )
+    assert bad_idx.status_code == 422
+    assert error_code(bad_idx) == "assist_invalid_input"
+
+    # retry_media_index without retry_from_run_id is rejected by schema validation.
+    no_parent = client.post(
+        "/api/v1/assist/runs",
+        json={"mode": "geolocate", "upload_id": img1, "retry_media_index": 0},
+        headers=headers,
+    )
+    assert no_parent.status_code == 422
