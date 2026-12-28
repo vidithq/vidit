@@ -129,6 +129,7 @@ export function assistInput(value: AssistSourceValue) {
     upload_id: first?.id ?? null,
     additional_upload_ids: rest.map((item) => item.id),
     retry_from_run_id: null,
+    retry_media_index: null,
     clip_ranges: normalized.length ? normalized.map(([start_s, end_s]) => ({ start_s, end_s })) : null,
   } satisfies Omit<AssistRunCreate, "mode" | "target" | "context" | "search_area" | "title">;
 }

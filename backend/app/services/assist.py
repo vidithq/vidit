@@ -879,9 +879,7 @@ def _prepare_retry_input(
 
     if retry_media_index is not None:
         if not (0 <= retry_media_index < len(source_media)):
-            raise AssistInvalidInputError(
-                "Selected media file was not found in the previous run."
-            )
+            raise AssistInvalidInputError("Selected media file was not found in the previous run.")
         subset = _subset_osa_to_single_media(osa_zip_bytes, retry_media_index)
         if subset is None and retry_media_index < len(stored_media):
             subset = _build_osa_from_stored_media(prev, [stored_media[retry_media_index]])
@@ -2075,7 +2073,11 @@ def _parse_shots(raw: Any) -> list[AssistIdentifiedShot]:
         if not isinstance(item, Mapping):
             continue
         raw_label = item.get("label")
-        label = _clean_provider_output_text(raw_label, max_len=160) if isinstance(raw_label, str) else None
+        label = (
+            _clean_provider_output_text(raw_label, max_len=160)
+            if isinstance(raw_label, str)
+            else None
+        )
         if not label:
             continue
         media_index: int | None = None
@@ -2410,7 +2412,10 @@ def _sync_active_run(db: Session, run: AssistRun) -> bool:
                 run.thumbnail_key = f"assist/{run.id}/thumb.jpg"
             if event_title and not run.title:
                 run.title = event_title
-        elif result.outcome in ("area", "multiple_locations", "none") and result.json_body is not None:
+        elif (
+            result.outcome in ("area", "multiple_locations", "none")
+            and result.json_body is not None
+        ):
             summary = _parse_json_result(result.json_body)
             if isinstance(result.json_body.get("trace"), Mapping):
                 fallback_trace = result.json_body["trace"]
@@ -3080,7 +3085,9 @@ def admin_assist_stats(db: Session, *, days: int = 30) -> AdminAssistStatsRead:
 
     period_durations.sort()
     prev_durations.sort()
-    period_finished = period_place + period_area + period_multiple_locations + period_none + period_failed
+    period_finished = (
+        period_place + period_area + period_multiple_locations + period_none + period_failed
+    )
     prev_finished = prev_place + prev_area + prev_multiple_locations + prev_none + prev_failed
 
     daily_series = [

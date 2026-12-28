@@ -212,6 +212,7 @@ describe("assist API calls and Submit handoff", () => {
       mode: "geolocate",
       upload_id: "u1",
       retry_from_run_id: null,
+      retry_media_index: null,
       title: null,
       context: "Near river",
       search_area: null,

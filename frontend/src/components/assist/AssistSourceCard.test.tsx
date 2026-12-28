@@ -483,6 +483,7 @@ describe("Post links", () => {
       upload_id: null,
       additional_upload_ids: [],
       retry_from_run_id: "prev-run-1",
+      retry_media_index: null,
       clip_ranges: [{ start_s: 4, end_s: 9 }],
     });
 
@@ -500,6 +501,7 @@ describe("Post links", () => {
       upload_id: null,
       additional_upload_ids: ["extra-photo"],
       retry_from_run_id: "prev-run-1",
+      retry_media_index: null,
       clip_ranges: [{ start_s: 4, end_s: 9 }],
     });
 

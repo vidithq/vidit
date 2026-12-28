@@ -3198,9 +3198,7 @@ def test_retry_run_merges_additional_upload_ids_and_enforces_single_video(
     assert len(parsed_pv.document["sources"]) == 2
 
 
-def test_multiple_locations_outcome_and_retry_media_index(
-    client, regular_user, db, monkeypatch
-):
+def test_multiple_locations_outcome_and_retry_media_index(client, regular_user, db, monkeypatch):
     _enable_assist(monkeypatch, geolocate_limit=5)
     submitted: list[tuple[dict[str, Any], bytes]] = []
     monkeypatch.setattr(

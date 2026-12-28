@@ -2773,8 +2773,11 @@ export interface components {
             date: string;
             /** Failed Runs */
             failed_runs: number;
-            /** Multiple Locations Runs */
-            multiple_locations_runs?: number;
+            /**
+             * Multiple Locations Runs
+             * @default 0
+             */
+            multiple_locations_runs: number;
             /** None Runs */
             none_runs: number;
             /** Place Runs */
@@ -2920,8 +2923,11 @@ export interface components {
             month_failed_runs: number;
             /** Month Geolocate Runs */
             month_geolocate_runs: number;
-            /** Month Multiple Locations Runs */
-            month_multiple_locations_runs?: number;
+            /**
+             * Month Multiple Locations Runs
+             * @default 0
+             */
+            month_multiple_locations_runs: number;
             /** Month None Runs */
             month_none_runs: number;
             /** Month Place Runs */
@@ -2973,7 +2979,7 @@ export interface components {
              * Period Multiple Locations Runs
              * @default 0
              */
-            period_multiple_locations_runs?: number;
+            period_multiple_locations_runs: number;
             /**
              * Period None Runs
              * @default 0
@@ -3979,6 +3985,17 @@ export interface components {
              */
             event_id: string;
         };
+        /** AssistIdentifiedShot */
+        AssistIdentifiedShot: {
+            /** End S */
+            end_s?: number | null;
+            /** Label */
+            label: string;
+            /** Media Index */
+            media_index?: number | null;
+            /** Start S */
+            start_s?: number | null;
+        };
         /** AssistLocationRead */
         AssistLocationRead: {
             /** Confidence */
@@ -4073,17 +4090,6 @@ export interface components {
              */
             status: "queued" | "running" | "succeeded" | "failed" | "cancelled";
         };
-        /** AssistIdentifiedShot */
-        AssistIdentifiedShot: {
-            /** End S */
-            end_s?: number | null;
-            /** Label */
-            label: string;
-            /** Media Index */
-            media_index?: number | null;
-            /** Start S */
-            start_s?: number | null;
-        };
         /** AssistResultSummary */
         AssistResultSummary: {
             analyzed_clip?: components["schemas"]["ClipRange"] | null;
@@ -4149,7 +4155,7 @@ export interface components {
              * @description Zero-based index of a single file from the previous run to reuse.
              * @default null
              */
-            retry_media_index?: number | null;
+            retry_media_index: number | null;
             /**
              * Search Area
              * @default null
