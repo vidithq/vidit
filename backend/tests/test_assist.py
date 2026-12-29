@@ -2954,6 +2954,105 @@ def test_non_iso_or_unreusable_runs_start_a_new_run(
         db.commit()
 
 
+def test_related_run_surfaces_finished_outcomes_with_priority_and_excludes_retry_parent(
+    client, db, regular_user, second_user, monkeypatch
+):
+    from app.schemas.assist import AssistRelatedRunRead
+    from app.services.bot import _related_assist_warning
+
+    _enable_assist(monkeypatch, geolocate_limit=10)
+    monkeypatch.setattr(
+        assist_client,
+        "submit_job",
+        lambda req, _zip, **_kw: assist_client.ProviderSubmitResponse(
+            job_id=f"ubi-{uuid.uuid4().hex[:8]}",
+            mode=req["mode"],
+            status="queued",
+            created_at=datetime.now(UTC),
+        ),
+    )
+
+    u1 = _stage_image_upload(client, regular_user, url=POST_URL)
+    r_none = client.post(
+        "/api/v1/assist/runs",
+        json={"mode": "geolocate", "upload_id": u1, "context": "First try"},
+        headers=login_as(client, regular_user),
+    )
+    assert r_none.status_code == 201
+    none_row = db.get(AssistRun, uuid.UUID(r_none.json()["id"]))
+    assert none_row is not None
+    none_row.status = "succeeded"
+    none_row.outcome = "none"
+    db.commit()
+
+    # An explicit retry from none_row does not self-warn about its own parent.
+    retry_self = client.post(
+        "/api/v1/assist/runs",
+        json={"mode": "geolocate", "retry_from_run_id": str(none_row.id), "context": "Second try"},
+        headers=login_as(client, regular_user),
+    )
+    assert retry_self.status_code == 201
+    assert retry_self.json()["related_run"] is None
+    area_row = db.get(AssistRun, uuid.UUID(retry_self.json()["id"]))
+    assert area_row is not None
+    area_row.status = "succeeded"
+    area_row.outcome = "area"
+    db.commit()
+
+    # A fresh submission by another user links the higher-priority area run over none.
+    u2 = _stage_image_upload(client, second_user, url=POST_URL)
+    other = client.post(
+        "/api/v1/assist/runs",
+        json={"mode": "geolocate", "upload_id": u2, "context": "Fresh look"},
+        headers=login_as(client, second_user),
+    )
+    assert other.status_code == 201
+    assert other.json()["related_run"] == {
+        "id": str(area_row.id),
+        "mode": "geolocate",
+        "status": "succeeded",
+        "outcome": "area",
+        "author_username": regular_user.username,
+        "differences": ["context"],
+    }
+
+    # Withheld, failed, and cancelled runs are never surfaced in related_run.
+    other_row = db.get(AssistRun, uuid.UUID(other.json()["id"]))
+    assert other_row is not None
+    none_row.status = "failed"
+    area_row.hidden_at = datetime.now(UTC)
+    other_row.status = "cancelled"
+    db.commit()
+
+    clean = client.post(
+        "/api/v1/assist/runs",
+        json={"mode": "geolocate", "upload_id": u2, "context": "Fresh look"},
+        headers=login_as(client, second_user),
+    )
+    assert clean.status_code == 201
+    assert clean.json()["related_run"] is None
+
+    # Bot warning copy reflects area, multiple_locations, and none outcomes accurately.
+    for outcome, expected in (
+        ("area", "already found a search area on this source"),
+        ("multiple_locations", "already ran this source (multiple locations found)"),
+        ("none", "already ran this source with no exact match"),
+    ):
+        msg = _related_assist_warning(
+            AssistRelatedRunRead(
+                id=area_row.id,
+                mode="geolocate",
+                status="succeeded",
+                outcome=outcome,
+                author_username=regular_user.username,
+                differences=[],
+            ),
+            own_run=False,
+        )
+        assert expected in msg
+        assert "(same input)" in msg
+
+
 def test_video_clip_ranges_dedup_only_when_clips_match(
     client, regular_user, second_user, monkeypatch
 ):

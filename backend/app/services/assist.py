@@ -503,14 +503,28 @@ def _find_reusable_run(db: Session, *, dedup_key: str, now: datetime) -> AssistR
     )
 
 
+def _related_run_criteria(now: datetime) -> tuple[Any, ...]:
+    active_cutoff = now - _STALE_RUN_TIMEOUT
+    return (
+        AssistRun.hidden_at.is_(None),
+        AssistRun.user.has(User.deleted_at.is_(None)),
+        or_(
+            AssistRun.status == "succeeded",
+            AssistRun.status.in_(_ACTIVE_STATUSES)
+            & (func.coalesce(AssistRun.started_at, AssistRun.created_at) > active_cutoff),
+        ),
+    )
+
+
 def _find_related_source_run(
     db: Session,
     *,
     media_key: str | None,
     source_url: str | None,
     now: datetime,
+    exclude_run_id: uuid.UUID | None = None,
 ) -> AssistRun | None:
-    """Return an active or verified-place public run on the same media or post URL, if any."""
+    """Return an active or finished public run on the same media or post URL, if any."""
     source_filters = []
     if media_key is not None:
         source_filters.append(AssistRun.media_key == media_key)
@@ -518,17 +532,27 @@ def _find_related_source_run(
         source_filters.append(AssistRun.source_url == source_url)
     if not source_filters:
         return None
-    return (
+    query = (
         db.query(AssistRun)
         .options(joinedload(AssistRun.user))
-        .filter(or_(*source_filters), *_reusable_run_criteria(now))
-        .order_by(
-            case((AssistRun.status == "succeeded", 0), else_=1),
-            AssistRun.created_at.desc(),
-            AssistRun.id.desc(),
-        )
-        .first()
+        .filter(or_(*source_filters), *_related_run_criteria(now))
     )
+    if exclude_run_id is not None:
+        query = query.filter(AssistRun.id != exclude_run_id)
+    return query.order_by(
+        case(
+            ((AssistRun.status == "succeeded") & (AssistRun.outcome == "place"), 0),
+            (AssistRun.status.in_(_ACTIVE_STATUSES), 1),
+            ((AssistRun.status == "succeeded") & (AssistRun.outcome == "area"), 2),
+            (
+                (AssistRun.status == "succeeded") & (AssistRun.outcome == "multiple_locations"),
+                3,
+            ),
+            else_=4,
+        ),
+        AssistRun.created_at.desc(),
+        AssistRun.id.desc(),
+    ).first()
 
 
 _CONTROL_AND_BIDI_RE = re.compile(
@@ -1577,7 +1601,11 @@ def create_run_or_reuse(
             )
 
     related_row = _find_related_source_run(
-        db, media_key=media_key, source_url=prepared.source_url, now=now
+        db,
+        media_key=media_key,
+        source_url=prepared.source_url,
+        now=now,
+        exclude_run_id=payload.retry_from_run_id,
     )
     related_read = (
         AssistRelatedRunRead(
