@@ -39,7 +39,15 @@ def _get(path: str, user=None):
 def _report_and_withhold(source_id: str, admin) -> None:
     report = client.post(
         "/api/v1/reports",
-        json={"kind": "source", "target_id": source_id, "reason": "illegal_content"},
+        json={
+            "kind": "source",
+            "target_id": source_id,
+            "reason": "illegal_content",
+            "details": "Illegal footage requiring takedown.",
+            "reporter_name": "Jane Doe",
+            "reporter_email": "jane@example.org",
+            "good_faith_confirmed": True,
+        },
     )
     assert report.status_code == 201, report.text
     resolved = client.post(

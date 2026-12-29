@@ -10,6 +10,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
+from app.models.content_report import ContentReport
 from app.models.event import STATUS_GEOLOCATED
 from app.models.password_reset_token import (
     PasswordResetToken,
@@ -66,6 +67,56 @@ def test_reap_password_reset_tokens_drops_expired_and_old_consumed(db, regular_u
     assert (
         db.query(PasswordResetToken).filter(PasswordResetToken.id == fresh_id).first() is not None
     )
+
+
+def test_reap_report_contacts_clears_only_old_resolved_reports(db):
+    now = datetime.now(UTC)
+    old_resolved = ContentReport(
+        reason="illegal_content",
+        details="Old resolved notice.",
+        reporter_name="Old Reporter",
+        reporter_email="old@example.org",
+        good_faith_confirmed=True,
+        resolved_at=now - timedelta(days=maintenance_service.REPORT_CONTACT_RETENTION_DAYS + 1),
+        resolution="dismissed",
+    )
+    recent_resolved = ContentReport(
+        reason="illegal_content",
+        details="Recent resolved notice.",
+        reporter_name="Recent Reporter",
+        reporter_email="recent@example.org",
+        good_faith_confirmed=True,
+        resolved_at=now - timedelta(days=10),
+        resolution="dismissed",
+    )
+    still_open = ContentReport(
+        reason="illegal_content",
+        details="Open notice.",
+        reporter_name="Open Reporter",
+        reporter_email="open@example.org",
+        good_faith_confirmed=True,
+    )
+    db.add_all([old_resolved, recent_resolved, still_open])
+    db.commit()
+    old_id, recent_id, open_id = old_resolved.id, recent_resolved.id, still_open.id
+
+    cleared = maintenance_service.reap_report_contacts(db)
+    assert cleared >= 1
+
+    db.expire_all()
+    old_row = db.query(ContentReport).filter(ContentReport.id == old_id).one()
+    assert old_row.reporter_name is None
+    assert old_row.reporter_email is None
+    assert old_row.details == "Old resolved notice."
+    assert old_row.resolution == "dismissed"
+
+    recent_row = db.query(ContentReport).filter(ContentReport.id == recent_id).one()
+    assert recent_row.reporter_name == "Recent Reporter"
+    assert recent_row.reporter_email == "recent@example.org"
+
+    open_row = db.query(ContentReport).filter(ContentReport.id == open_id).one()
+    assert open_row.reporter_name == "Open Reporter"
+    assert open_row.reporter_email == "open@example.org"
 
 
 # ── send_completion_digests ────────────────────────────────────────────

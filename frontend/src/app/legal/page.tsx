@@ -89,8 +89,11 @@ export default function LegalPage() {
             Send any request, notice of illegal content or intellectual property
             complaint to the same address. Every published content item can also be reported from its own
             page, without an account, using the red &quot;Report&quot; button.
-            Reports are reviewed by an administrator, who can remove the
-            content from public view.
+            Takedown reports collect the elements required by article 16 of the
+            DSA (reason, name, email address except for anonymous child sexual
+            abuse reports, and good-faith declaration). Reports are reviewed by
+            an administrator, who sends a receipt and the decision by email when
+            an address is provided, and can remove the content from public view.
           </p>
           <p className={PARAGRAPH}>
             Anyone named or identifiable in a publication has a right of reply.

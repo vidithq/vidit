@@ -8,6 +8,7 @@ import { TEXT_LINK } from "@/components/ui/styles";
 import {
   CONFIRMATION_TOKEN_MINUTES,
   PASSWORD_RESET_TOKEN_RETENTION_DAYS,
+  REPORT_CONTACT_RETENTION_DAYS,
 } from "@/lib/api-constants";
 import { countLabel, formatMinutes } from "@/lib/format";
 import { staticPageMetadata } from "../_og/metadata";
@@ -83,9 +84,12 @@ export default function PrivacyPage() {
             </li>
             <li>
               <span className="text-neutral-100">Reports</span>: the reason,
-              the optional report text and, if the report comes from an
-              account, that account&apos;s identifier. An anonymous report is
-              not linked to anyone.
+              the report text, the good-faith declaration and, for takedown
+              requests (except anonymous child sexual abuse reports under DSA
+              article 16), the name or organization and email address you
+              provide, plus your account identifier if you are signed in.
+              Graphic-content flags and anonymous reports without contact
+              details are not linked to anyone.
             </li>
             <li>
               <span className="text-neutral-100">Connection data</span>: the
@@ -167,9 +171,12 @@ export default function PrivacyPage() {
               long as the account exists.
             </li>
             <li>
-              The authentication log and the reports are kept without a time
-              limit: they are the records that establish what happened on an
-              account and what was decided about a content item.
+              The authentication log and report moderation records are kept
+              without a time limit: they establish what happened on an account
+              and what was decided about a content item. The reporter&apos;s
+              name and email address on a resolved report are erased
+              automatically after{" "}
+              {countLabel(REPORT_CONTACT_RETENTION_DAYS, "day")}.
             </li>
             <li>
               Closing an account removes the account and its contributions from

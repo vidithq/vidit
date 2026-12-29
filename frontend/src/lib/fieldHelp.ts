@@ -157,8 +157,12 @@ export const FIELD_HELP = {
     label: "Which reason fits?",
   },
   report_details: {
-    text: "Optional. Anything an admin needs to judge the report, in your own words. The reason is often the whole report.",
+    text: "Optional for graphic content flags. Required for takedown requests: explain why the content is illegal or infringes a right.",
     label: "What goes in the details?",
+  },
+  report_contact: {
+    text: "Required under DSA article 16 for takedown notices (except child sexual abuse reports). Used only to send a receipt and the moderation decision, and erased automatically after the retention period.",
+    label: "Why do we ask for your name and email?",
   },
   approval: {
     text: "An approval means an analyst checked this geolocation and agrees with it. It covers one version: when the event gets a new version, approvers are asked to approve again. An approval is final.",

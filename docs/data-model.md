@@ -218,11 +218,15 @@ erDiagram
         UUID source_id FK "nullable, a fourth target"
         UUID assist_run_id FK "nullable, a fifth target; one target per row"
         VARCHAR reason "illegal_content | graphic_not_flagged | copyright | privacy | other"
-        TEXT details "nullable, capped at 2000 chars by the schema"
+        TEXT details "nullable for graphic flags, required (10-2000 chars) for takedown notices"
         UUID reporter_id FK "nullable, anonymous reports leave this NULL"
+        VARCHAR reporter_name "nullable, full name or organization; reaped 365 days after resolution"
+        VARCHAR reporter_email "nullable, normalized email for DSA receipt/decision; reaped 365 days after resolution"
+        BOOLEAN good_faith_confirmed "DSA art. 16 good-faith declaration"
         TIMESTAMPTZ created_at
         TIMESTAMPTZ resolved_at "nullable"
         VARCHAR resolution "nullable, marked_graphic | hidden | dismissed"
+        TEXT resolution_note "nullable, optional moderator note sent with the decision email"
         UUID resolved_by_id FK "nullable"
     }
 

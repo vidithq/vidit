@@ -309,12 +309,26 @@ describe("CasePage", () => {
     // The panel names its subject so the flag is not mistaken for a report on an event.
     expect(screen.getByText("Report this case")).toBeInTheDocument();
     pickOption("Reason", "Copyright");
+    fireEvent.change(screen.getByLabelText("Details"), {
+      target: { value: "This case republishes our copyrighted footage without permission." },
+    });
+    fireEvent.change(screen.getByLabelText("Full name or organization"), {
+      target: { value: "Claire Martin" },
+    });
+    fireEvent.change(screen.getByLabelText("Email address"), {
+      target: { value: "claire@example.org" },
+    });
+    fireEvent.click(screen.getByLabelText(/I confirm in good faith/i));
     fireEvent.click(screen.getByRole("button", { name: "Send report" }));
 
     await waitFor(() =>
       expect(reportContent).toHaveBeenCalledWith("case", "c1", {
         reason: "copyright",
-        details: null,
+        details: "This case republishes our copyrighted footage without permission.",
+        good_faith_confirmed: true,
+        anonymous_csam: false,
+        reporter_name: "Claire Martin",
+        reporter_email: "claire@example.org",
       }),
     );
     await waitFor(() =>

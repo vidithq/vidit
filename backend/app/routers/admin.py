@@ -1,7 +1,7 @@
 import uuid
 from typing import Literal
 
-from fastapi import APIRouter, Query, Request, Response, status
+from fastapi import APIRouter, BackgroundTasks, Query, Request, Response, status
 
 from app.core.constants import MAX_PAGE_SIZE
 from app.dependencies import DB, AdminUser, Cursor
@@ -388,6 +388,7 @@ def resolve_report(
     request: Request,
     report_id: uuid.UUID,
     body: ContentReportUpdate,
+    background_tasks: BackgroundTasks,
     db: DB,
     current_user: AdminUser,
 ) -> ContentReportRead:
@@ -396,7 +397,9 @@ def resolve_report(
         db,
         report_id=report_id,
         resolution=body.resolution,
+        resolution_note=body.resolution_note,
         actor_id=current_user.id,
+        background_tasks=background_tasks,
     )
     return ContentReportRead.model_validate(report)
 

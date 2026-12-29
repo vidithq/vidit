@@ -455,7 +455,15 @@ def test_source_content_report_and_admin_moderation(db, make_user):
 
     rep2 = client.post(
         "/api/v1/reports",
-        json={"kind": "source", "target_id": src_id, "reason": "illegal_content"},
+        json={
+            "kind": "source",
+            "target_id": src_id,
+            "reason": "illegal_content",
+            "details": "Illegal footage that must be withheld.",
+            "reporter_name": "Jane Doe",
+            "reporter_email": "jane@example.org",
+            "good_faith_confirmed": True,
+        },
     )
     assert rep2.status_code == 201
     res2 = client.post(

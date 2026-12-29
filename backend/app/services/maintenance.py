@@ -7,10 +7,11 @@ import uuid
 from datetime import UTC, datetime, timedelta
 
 import httpx
-from sqlalchemy import func
+from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
 from app.models.audit_log import ACTION_MAINTENANCE_COMPLETION_DIGESTS
+from app.models.content_report import ContentReport
 from app.models.event import STATUS_DRAFT, Event
 from app.models.password_reset_token import PasswordResetToken
 from app.models.user import User
@@ -23,6 +24,31 @@ logger = logging.getLogger(__name__)
 
 # Consumed tokens stay for replay debugging; expired unconsumed rows are dropped at once.
 RESET_LINK_RETENTION_DAYS = 30
+# Reporter contact details are erased once a resolved report ages past this window (GDPR).
+REPORT_CONTACT_RETENTION_DAYS = 365
+
+
+def reap_report_contacts(db: Session, *, commit: bool = True) -> int:
+    """Clear reporter name and email on resolved reports older than ``REPORT_CONTACT_RETENTION_DAYS``."""
+    cutoff = datetime.now(UTC) - timedelta(days=REPORT_CONTACT_RETENTION_DAYS)
+    cleared = (
+        db.query(ContentReport)
+        .filter(
+            ContentReport.resolved_at.is_not(None),
+            ContentReport.resolved_at < cutoff,
+            or_(
+                ContentReport.reporter_name.is_not(None),
+                ContentReport.reporter_email.is_not(None),
+            ),
+        )
+        .update(
+            {ContentReport.reporter_name: None, ContentReport.reporter_email: None},
+            synchronize_session=False,
+        )
+    )
+    if commit:
+        db.commit()
+    return cleared or 0
 
 
 def reap_password_reset_tokens(db: Session, *, commit: bool = True) -> dict[str, int]:

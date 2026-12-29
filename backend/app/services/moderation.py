@@ -5,6 +5,7 @@ from __future__ import annotations
 import uuid
 from datetime import UTC, datetime
 
+from fastapi import BackgroundTasks
 from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload
 
@@ -40,7 +41,7 @@ from app.models.content_report import ContentReport, ContentReportResolution
 from app.models.event import Event, EventVersion
 from app.models.site import Site
 from app.models.source import EventSource, Source
-from app.services import versions
+from app.services import email, versions
 from app.services.audit import log_admin_event
 from app.services.cases import CaseNotFoundError, erase_if_released
 from app.services.event_filters import published_events
@@ -216,12 +217,41 @@ def _mark_graphic(db: Session, *, event: Event, actor_id: uuid.UUID, graphic: bo
     return True
 
 
+def _report_target_summary(
+    db: Session, report: ContentReport
+) -> tuple[str, str | None, str | None]:
+    """Return ``(target_label, target_id, target_title)`` for decision emails before erasure."""
+    if report.event_id is not None:
+        title = db.scalar(select(Event.title).where(Event.id == report.event_id))
+        return "event", str(report.event_id), title
+    if report.case_id is not None:
+        title = db.scalar(select(Case.title).where(Case.id == report.case_id))
+        return "case", str(report.case_id), title
+    if report.site_id is not None:
+        title = db.scalar(select(Site.name).where(Site.id == report.site_id))
+        return "site", str(report.site_id), title
+    if report.source_id is not None:
+        title = db.scalar(select(Source.title).where(Source.id == report.source_id))
+        return "source", str(report.source_id), title
+    if report.assist_run_id is not None:
+        row = db.execute(
+            select(AssistRun.title, AssistRun.source_url).where(
+                AssistRun.id == report.assist_run_id
+            )
+        ).first()
+        title = (row.title or row.source_url or "Assist run") if row is not None else None
+        return "assist run", str(report.assist_run_id), title
+    return "item", None, None
+
+
 def resolve_report(
     db: Session,
     *,
     report_id: uuid.UUID,
     resolution: ContentReportResolution,
     actor_id: uuid.UUID,
+    resolution_note: str | None = None,
+    background_tasks: BackgroundTasks | None = None,
 ) -> ContentReport:
     """Close one report with a verdict, applying it to what the report names."""
     report = lock_row(db, ContentReport, ContentReport.id == report_id).first()
@@ -277,30 +307,62 @@ def resolve_report(
                 "The reported item was deleted, so this report can only be dismissed"
             )
 
+    target_label, target_id, target_title = (
+        _report_target_summary(db, report) if report.reporter_email else ("item", None, None)
+    )
     ids = {f"{kind}_id": getattr(report, f"{kind}_id") for kind in TARGETS}
     report.resolved_at = datetime.now(UTC)
     report.resolution = resolution
+    report.resolution_note = resolution_note
     report.resolved_by_id = actor_id
+    audit_target: dict[str, object] = {
+        "report_id": str(report.id),
+        **{key: str(value) if value is not None else None for key, value in ids.items()},
+        "resolution": resolution,
+    }
+    if resolution_note is not None:
+        audit_target["resolution_note"] = resolution_note
     log_admin_event(
         db,
         actor_id=actor_id,
         action=ACTION_REPORT_RESOLVED,
-        target={
-            "report_id": str(report.id),
-            **{key: str(value) if value is not None else None for key, value in ids.items()},
-            "resolution": resolution,
-        },
+        target=audit_target,
     )
     if case is not None:
         erased = {"case_id": str(case.id), "title": case.title}
         if erase_if_released(db, case=case):
             log_admin_event(db, actor_id=actor_id, action=ACTION_CASE_ERASED, target=erased)
+            if target_id == str(case.id):
+                target_id = None
     db.commit()
     if hidden_changed:
         invalidate_points()
-    return (
+
+    resolved = (
         db.query(ContentReport).options(*REPORT_LOADS).filter(ContentReport.id == report_id).one()
     )
+    if (
+        background_tasks is not None
+        and resolved.reporter_email
+        and resolved.resolved_at is not None
+    ):
+        notice = email.content_report_resolution_email(
+            to=resolved.reporter_email,
+            report_id=str(resolved.id),
+            target=target_label,
+            target_id=target_id,
+            target_title=target_title,
+            reason=resolved.reason,
+            resolution=resolution,
+            resolution_note=resolved.resolution_note,
+            resolved_at=resolved.resolved_at,
+        )
+        background_tasks.add_task(
+            email.send_best_effort,
+            notice,
+            what=f"content report resolution for report {resolved.id}",
+        )
+    return resolved
 
 
 def set_event_moderation(

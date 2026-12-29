@@ -18,9 +18,13 @@ const report = (id: string) => ({
   reason: "other",
   details: `Report ${id}`,
   reporter_id: null,
+  reporter_name: null,
+  reporter_email: null,
+  good_faith_confirmed: false,
   created_at: "2026-10-01T00:00:00Z",
   resolved_at: null,
   resolution: null,
+  resolution_note: null,
 });
 
 const page = (ids: string[], pageNo: number, total: number) => ({
@@ -173,5 +177,39 @@ describe("<ReportsPanel>", () => {
     expect(screen.getByRole("button", { name: "Withhold the assist run" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Mark graphic" })).toBeNull();
     expect(screen.queryByText("Reported item deleted")).toBeNull();
+  });
+
+  it("displays reporter contact details and forwards an optional resolution note", async () => {
+    const withContact = {
+      ...report("r1"),
+      reporter_name: "Claire Martin",
+      reporter_email: "claire@example.org",
+      good_faith_confirmed: true,
+    };
+    apiFetchPage.mockResolvedValue({
+      items: { items: [withContact], total: 1, page: 1, per_page: 20 },
+      nextCursor: null,
+    });
+    apiFetch.mockResolvedValue({});
+    render(<ReportsPanel />);
+
+    expect(await screen.findByText("Claire Martin")).toBeInTheDocument();
+    expect(screen.getByText("claire@example.org")).toBeInTheDocument();
+    expect(screen.getByText("Good faith")).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText("Resolution note"), {
+      target: { value: "  Public documentary record.  " },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+
+    await waitFor(() =>
+      expect(apiFetch).toHaveBeenCalledWith("/admin/reports/r1/resolve", {
+        method: "POST",
+        body: JSON.stringify({
+          resolution: "dismissed",
+          resolution_note: "Public documentary record.",
+        }),
+      }),
+    );
   });
 });

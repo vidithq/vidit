@@ -347,6 +347,27 @@ def completion_digest_email(*, to: str, count: int, link: str) -> Email:
     )
 
 
+_REPORT_TARGET_PATHS: dict[str, str] = {
+    "event": "/events",
+    "case": "/cases",
+    "site": "/sites",
+    "source": "/sources",
+    "assist run": "/assist",
+    "assist_run": "/assist",
+}
+
+_REPORT_RESOLUTION_PROSE: dict[str, str] = {
+    "hidden": "Removed from public view.",
+    "marked_graphic": "Marked as sensitive (graphic content warning applied).",
+    "dismissed": "Kept online after review.",
+}
+
+
+def _report_target_url(target: str, target_id: str) -> str:
+    prefix = _REPORT_TARGET_PATHS.get(target, f"/{target}s")
+    return app_url(f"{prefix}/{target_id}")
+
+
 def content_report_email(
     *,
     to: str,
@@ -357,19 +378,33 @@ def content_report_email(
     details: str | None,
     reporter: str,
     created_at: datetime,
+    reporter_name: str | None = None,
+    reporter_email: str | None = None,
+    good_faith_confirmed: bool = False,
+    anonymous_csam: bool = False,
 ) -> Email:
     """``target`` is ``event``, ``case``, ``site``, ``source`` or ``assist run`` and names every
     line that describes the thing."""
     label = target.capitalize()
+    summary_lines = [
+        f"{label}: {target_title}",
+        f"{label} id: {target_id}",
+        f"Reason: {reason}",
+        f"Account: {reporter}",
+    ]
+    if reporter_name:
+        summary_lines.append(f"Name: {reporter_name}")
+    if reporter_email:
+        summary_lines.append(f"Email: {reporter_email}")
+    if anonymous_csam:
+        summary_lines.append("Contact: anonymous (CSAM exception, DSA art. 16)")
+    if good_faith_confirmed:
+        summary_lines.append("Good-faith declaration: confirmed")
+    summary_lines.append(f"Filed: {created_at.isoformat()}")
+
     blocks: list[Block] = [
         f"A viewer reported {'an' if target[0] in 'aeiou' else 'a'} {target} on Vidit.",
-        (
-            f"{label}: {target_title}",
-            f"{label} id: {target_id}",
-            f"Reason: {reason}",
-            f"Reporter: {reporter}",
-            f"Filed: {created_at.isoformat()}",
-        ),
+        tuple(summary_lines),
     ]
     if details:
         blocks += ["Details:", details]
@@ -380,7 +415,105 @@ def content_report_email(
             heading="New content report",
             blocks=blocks,
             action=Action("Resolve it in the admin console", app_url("/admin")),
-            note=f"The reported {target}: {app_url(f'/{target}s/{target_id}')}",
+            note=f"The reported {target}: {_report_target_url(target, target_id)}",
+        ),
+    )
+
+
+def content_report_receipt_email(
+    *,
+    to: str,
+    report_id: str,
+    target: str,
+    target_id: str,
+    target_title: str,
+    reason: str,
+    created_at: datetime,
+) -> Email:
+    """Confirmation of receipt sent to a reporter who supplied an email address (DSA art. 16(4))."""
+    label = target.capitalize()
+    target_url = _report_target_url(target, target_id)
+    blocks: list[Block] = [
+        f"We received your report about {'an' if target[0] in 'aeiou' else 'a'} {target} on Vidit.",
+        (
+            f"Report id: {report_id}",
+            f"{label}: {target_title}",
+            f"Reason: {reason}",
+            f"Received: {created_at.isoformat()}",
+        ),
+        "An administrator will review it and send the decision to this email address.",
+    ]
+    return _compose(
+        to=to,
+        subject="We received your Vidit report",
+        content=Content(
+            heading="Report received",
+            blocks=blocks,
+            action=Action(f"View the reported {target}", target_url),
+            note=(
+                "Your name and email address are kept only to process this report and are "
+                "erased automatically after the retention period described in the privacy policy."
+            ),
+        ),
+    )
+
+
+def content_report_resolution_email(
+    *,
+    to: str,
+    report_id: str,
+    target: str,
+    target_id: str | None,
+    target_title: str | None,
+    reason: str,
+    resolution: str,
+    resolution_note: str | None,
+    resolved_at: datetime,
+) -> Email:
+    """Decision notice sent to a reporter who supplied an email address (DSA art. 16(5))."""
+    label = target.capitalize()
+    verdict = _REPORT_RESOLUTION_PROSE.get(resolution, resolution)
+    summary_lines = [
+        f"Report id: {report_id}",
+        f"Reason: {reason}",
+        f"Decision: {verdict}",
+        f"Decided: {resolved_at.isoformat()}",
+    ]
+    if target_title:
+        summary_lines.insert(1, f"{label}: {target_title}")
+
+    blocks: list[Block] = [
+        f"An administrator has reviewed your report on Vidit ({report_id}).",
+        tuple(summary_lines),
+    ]
+    if resolution_note:
+        blocks += ["Moderator note:", resolution_note]
+
+    contact = settings.report_notify_email
+    if contact:
+        redress = (
+            f"If you disagree with this decision, write to {contact} referencing report "
+            f"{report_id} to request a review. You may also seek redress before the competent courts."
+        )
+    else:
+        redress = (
+            "If you disagree with this decision, you can contact the site operator listed on "
+            "the legal notice page or seek redress before the competent courts."
+        )
+
+    action = (
+        Action(f"View the {target}", _report_target_url(target, target_id))
+        if target_id is not None and resolution != "hidden"
+        else Action("Open the legal notice", app_url("/legal"))
+    )
+    return _compose(
+        to=to,
+        subject="Decision on your Vidit report",
+        content=Content(
+            heading="Decision on your report",
+            blocks=blocks,
+            action=action,
+            note=redress,
         ),
     )
 

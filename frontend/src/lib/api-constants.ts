@@ -145,7 +145,13 @@ export const PROOF_TEXT_TAGS = [
   "strong",
   "ul"
 ] as const;
+export const REPORT_CONTACT_RETENTION_DAYS = 365;
 export const REPORT_DETAILS_MAX_LEN = 2000;
+export const REPORT_DETAILS_MIN_LEN = 10;
+export const REPORT_EMAIL_MAX_LEN = 254;
+export const REPORT_NAME_MAX_LEN = 200;
+export const REPORT_NAME_MIN_LEN = 2;
+export const REPORT_RESOLUTION_NOTE_MAX_LEN = 1000;
 export const SITE_MARGIN_M = 10000;
 export const SITE_NAME_MAX_LEN = 255;
 export const SITE_SOURCE_NOTE_MAX_LEN = 500;
