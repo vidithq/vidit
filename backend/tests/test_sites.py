@@ -888,7 +888,15 @@ def test_a_reported_site_is_withheld_from_every_public_read_and_restored(db, mak
     client.cookies.clear()
     report = client.post(
         "/api/v1/reports",
-        json={"kind": "site", "target_id": str(site["id"]), "reason": "other", "details": "Fake"},
+        json={
+            "kind": "site",
+            "target_id": str(site["id"]),
+            "reason": "other",
+            "details": "Fake site coordinates fabricated for testing.",
+            "reporter_name": "Jane Doe",
+            "reporter_email": "jane@example.org",
+            "good_faith_confirmed": True,
+        },
     )
     assert report.status_code == 201, report.text
     assert report.json()["site"]["name"] == site["name"]
@@ -914,7 +922,15 @@ def test_a_reported_site_is_withheld_from_every_public_read_and_restored(db, mak
     assert (
         client.post(
             "/api/v1/reports",
-            json={"kind": "site", "target_id": str(site["id"]), "reason": "other"},
+            json={
+                "kind": "site",
+                "target_id": str(site["id"]),
+                "reason": "other",
+                "details": "Follow-up report on withheld site.",
+                "reporter_name": "Jane Doe",
+                "reporter_email": "jane@example.org",
+                "good_faith_confirmed": True,
+            },
         ).status_code
         == 404
     )

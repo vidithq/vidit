@@ -28,6 +28,7 @@ from app.core.constants import (
 from app.main import app
 from app.models.api_token import LABEL_MAX_LENGTH
 from app.models.conflict import CONFLICT_ESCAPE_NAME
+from app.models.content_report import REPORTER_EMAIL_MAX_LENGTH, REPORTER_NAME_MAX_LENGTH
 from app.models.event import (
     LAT_MAX,
     LAT_MIN,
@@ -53,7 +54,12 @@ from app.schemas.auth import BCRYPT_MAX_BYTES, MIN_LENGTH_CHARS
 from app.schemas.case import DESCRIPTION_MAX_LENGTH, MAX_CREATE_EVENTS
 from app.schemas.event import CLOSE_REASON_MAX_LENGTH, VERSION_NOTE_MAX_LENGTH
 from app.schemas.preferences import DISPLAY_DEFAULTS
-from app.schemas.report import DETAILS_MAX_LENGTH
+from app.schemas.report import (
+    DETAILS_MAX_LENGTH,
+    DETAILS_MIN_LENGTH,
+    REPORTER_NAME_MIN_LENGTH,
+    RESOLUTION_NOTE_MAX_LENGTH,
+)
 from app.schemas.site import MAX_ZONE_AREA_KM2, SITE_SOURCE_NOTE_MAX_LENGTH
 from app.schemas.user import BIO_MAX_LEN, SOCIAL_HANDLE_PATTERNS, SOCIAL_PROFILE_HOSTS
 from app.services.auth_cookies import CSRF_COOKIE, CSRF_HEADER
@@ -62,7 +68,7 @@ from app.services.event_filters import (
     CASE_EVENT_STATUSES,
     SOURCE_STATUSES,
 )
-from app.services.maintenance import RESET_LINK_RETENTION_DAYS
+from app.services.maintenance import REPORT_CONTACT_RETENTION_DAYS, RESET_LINK_RETENTION_DAYS
 from app.services.osa.package import MAX_OSA_JSON_BYTES, MAX_OSA_ZIP_BYTES
 from app.services.registration import CONFIRMATION_TOKEN_MINUTES
 from app.services.sanitize import TEXT_TAGS
@@ -172,7 +178,13 @@ def frontend_constants() -> dict[str, object]:
         "PASSWORD_RESET_TOKEN_MINUTES": DEFAULT_RESET_LINK_TTL_MINUTES,
         "PASSWORD_RESET_TOKEN_RETENTION_DAYS": RESET_LINK_RETENTION_DAYS,
         "PROOF_TEXT_TAGS": sorted(TEXT_TAGS),
+        "REPORT_CONTACT_RETENTION_DAYS": REPORT_CONTACT_RETENTION_DAYS,
         "REPORT_DETAILS_MAX_LEN": DETAILS_MAX_LENGTH,
+        "REPORT_DETAILS_MIN_LEN": DETAILS_MIN_LENGTH,
+        "REPORT_EMAIL_MAX_LEN": REPORTER_EMAIL_MAX_LENGTH,
+        "REPORT_NAME_MAX_LEN": REPORTER_NAME_MAX_LENGTH,
+        "REPORT_NAME_MIN_LEN": REPORTER_NAME_MIN_LENGTH,
+        "REPORT_RESOLUTION_NOTE_MAX_LEN": RESOLUTION_NOTE_MAX_LENGTH,
         "SITE_MARGIN_M": DEFAULT_MARGIN_M,
         "SITE_NAME_MAX_LEN": TITLE_MAX_LENGTH,
         "SITE_SOURCE_NOTE_MAX_LEN": SITE_SOURCE_NOTE_MAX_LENGTH,

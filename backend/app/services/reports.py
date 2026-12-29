@@ -112,27 +112,50 @@ def create_report(
         reason=body.reason,
         details=body.details,
         reporter_id=reporter.id if reporter is not None else None,
+        reporter_name=body.reporter_name,
+        reporter_email=body.reporter_email,
+        good_faith_confirmed=body.good_faith_confirmed,
         **{f"{kind}_id": target_id},
     )
     db.add(report)
     db.commit()
 
+    target_label = kind.replace("_", " ")
     address = settings.report_notify_email
     if address:
         message = email.content_report_email(
             to=address,
-            target=kind.replace("_", " "),
+            target=target_label,
             target_id=str(target_id),
             target_title=visible.title,
             reason=report.reason,
             details=report.details,
             reporter=(reporter and reporter.username) or "anonymous",
             created_at=report.created_at,
+            reporter_name=report.reporter_name,
+            reporter_email=report.reporter_email,
+            good_faith_confirmed=report.good_faith_confirmed,
+            anonymous_csam=body.anonymous_csam,
         )
         background_tasks.add_task(
             email.send_best_effort,
             message,
             what=f"content report notification for report {report.id}",
+        )
+    if report.reporter_email:
+        receipt = email.content_report_receipt_email(
+            to=report.reporter_email,
+            report_id=str(report.id),
+            target=target_label,
+            target_id=str(target_id),
+            target_title=visible.title,
+            reason=report.reason,
+            created_at=report.created_at,
+        )
+        background_tasks.add_task(
+            email.send_best_effort,
+            receipt,
+            what=f"content report receipt for report {report.id}",
         )
     return report
 

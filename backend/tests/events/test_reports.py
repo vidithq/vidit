@@ -17,6 +17,13 @@ from tests._fixtures import make_event
 from tests.conftest import login_as
 from tests.events._helpers import WORLD_BBOX, client
 
+_TAKEDOWN_FIELDS = {
+    "details": "Hosting this footage is unlawful.",
+    "reporter_name": "Jane Doe",
+    "reporter_email": "Jane.Doe@example.org",
+    "good_faith_confirmed": True,
+}
+
 
 @pytest.fixture
 def notify_address(monkeypatch):
@@ -26,7 +33,7 @@ def notify_address(monkeypatch):
     return address
 
 
-def test_anonymous_report_is_accepted(db, author):
+def test_anonymous_report_is_accepted(db, author, sent_emails):
     geo = make_event(db, author=author)
     response = client.post(
         "/api/v1/reports",
@@ -34,13 +41,16 @@ def test_anonymous_report_is_accepted(db, author):
             "kind": "event",
             "target_id": str(geo.id),
             "reason": "illegal_content",
-            "details": "Hosting this is unlawful.",
+            **_TAKEDOWN_FIELDS,
         },
     )
     assert response.status_code == 201, response.text
     body = response.json()
     assert body["event_id"] == str(geo.id)
     assert body["reason"] == "illegal_content"
+    assert body["reporter_name"] == "Jane Doe"
+    assert body["reporter_email"] == "jane.doe@example.org"
+    assert body["good_faith_confirmed"] is True
     # No account behind it, and no verdict yet.
     assert body["reporter_id"] is None
     assert body["resolved_at"] is None
@@ -48,7 +58,41 @@ def test_anonymous_report_is_accepted(db, author):
 
     db.expire_all()
     row = db.query(ContentReport).filter(ContentReport.id == body["id"]).one()
-    assert row.details == "Hosting this is unlawful."
+    assert row.details == "Hosting this footage is unlawful."
+    assert row.reporter_name == "Jane Doe"
+    assert row.reporter_email == "jane.doe@example.org"
+    assert row.good_faith_confirmed is True
+
+    # Receipt email is sent to the reporter even when operator notifications are unset.
+    assert len(sent_emails) == 1
+    assert sent_emails[0].to == "jane.doe@example.org"
+    assert body["id"] in sent_emails[0].text
+    assert f"{settings.frontend_url}/events/{geo.id}" in sent_emails[0].text
+
+
+def test_anonymous_csam_report_omits_contact_details(db, author, sent_emails, notify_address):
+    geo = make_event(db, author=author)
+    response = client.post(
+        "/api/v1/reports",
+        json={
+            "kind": "event",
+            "target_id": str(geo.id),
+            "reason": "illegal_content",
+            "details": "Suspected child sexual abuse material.",
+            "good_faith_confirmed": True,
+            "anonymous_csam": True,
+        },
+    )
+    assert response.status_code == 201, response.text
+    body = response.json()
+    assert body["reporter_name"] is None
+    assert body["reporter_email"] is None
+    assert body["good_faith_confirmed"] is True
+
+    # Operator gets the alert with the CSAM marker; no receipt is sent.
+    assert len(sent_emails) == 1
+    assert sent_emails[0].to == notify_address
+    assert "CSAM exception" in sent_emails[0].text
 
 
 def test_authenticated_report_records_the_reporter(db, author, second_user):
@@ -76,7 +120,13 @@ def test_report_rejects_over_long_details(db, author):
     geo = make_event(db, author=author)
     response = client.post(
         "/api/v1/reports",
-        json={"kind": "event", "target_id": str(geo.id), "reason": "other", "details": "x" * 2001},
+        json={
+            "kind": "event",
+            "target_id": str(geo.id),
+            "reason": "other",
+            **_TAKEDOWN_FIELDS,
+            "details": "x" * 2001,
+        },
     )
     assert response.status_code == 422
 
@@ -84,7 +134,12 @@ def test_report_rejects_over_long_details(db, author):
 def test_report_404_for_unknown_event(author):
     response = client.post(
         "/api/v1/reports",
-        json={"kind": "event", "target_id": str(uuid.uuid4()), "reason": "other"},
+        json={
+            "kind": "event",
+            "target_id": str(uuid.uuid4()),
+            "reason": "other",
+            **_TAKEDOWN_FIELDS,
+        },
     )
     assert response.status_code == 404
     assert response.json()["detail"]["code"] == "event_not_found"
@@ -95,7 +150,7 @@ def test_report_404_for_hidden_event(db, author):
     geo = make_event(db, author=author, hidden=True)
     response = client.post(
         "/api/v1/reports",
-        json={"kind": "event", "target_id": str(geo.id), "reason": "other"},
+        json={"kind": "event", "target_id": str(geo.id), "reason": "other", **_TAKEDOWN_FIELDS},
     )
     assert response.status_code == 404
 
@@ -110,26 +165,33 @@ def test_notification_carries_the_report_for_an_anonymous_reporter(
             "kind": "event",
             "target_id": str(geo.id),
             "reason": "illegal_content",
+            **_TAKEDOWN_FIELDS,
             "details": "This footage is unlawful to host.",
         },
     )
     assert response.status_code == 201, response.text
 
-    assert len(sent_emails) == 1, "expected exactly one notification per report"
-    message = sent_emails[0]
-    assert message.to == notify_address
-    assert "illegal_content" in message.subject
-    text = message.text
+    assert len(sent_emails) == 2, "expected operator notification and reporter receipt"
+    admin_msg, receipt_msg = sent_emails
+    assert admin_msg.to == notify_address
+    assert "illegal_content" in admin_msg.subject
+    text = admin_msg.text
     assert str(geo.id) in text
     assert "Shelling on Market Street" in text
     assert "illegal_content" in text
     assert "This footage is unlawful to host." in text
+    assert "Jane Doe" in text
+    assert "jane.doe@example.org" in text
+    assert "Good-faith declaration: confirmed" in text
     # No account behind the report, so the operator is told so in as many words.
     assert "anonymous" in text
     assert response.json()["created_at"][:10] in text
     # Both ways in: the queue that resolves it, and the event it is about.
     assert f"{settings.frontend_url}/admin" in text
     assert f"{settings.frontend_url}/events/{geo.id}" in text
+
+    assert receipt_msg.to == "jane.doe@example.org"
+    assert "Shelling on Market Street" in receipt_msg.text
 
 
 def test_notification_names_a_signed_in_reporter(
@@ -138,7 +200,7 @@ def test_notification_names_a_signed_in_reporter(
     geo = make_event(db, author=author)
     response = client.post(
         "/api/v1/reports",
-        json={"kind": "event", "target_id": str(geo.id), "reason": "privacy"},
+        json={"kind": "event", "target_id": str(geo.id), "reason": "graphic_not_flagged"},
         headers=login_as(client, second_user),
     )
     assert response.status_code == 201, response.text
@@ -152,13 +214,13 @@ def test_notification_names_a_signed_in_reporter(
 
 
 def test_no_notification_when_no_address_is_configured(db, author, sent_emails, monkeypatch):
-    """The shipped default sends nothing, and the row is still written and queued."""
+    """The shipped default sends nothing to operators, and the row is still written and queued."""
     monkeypatch.setattr(settings, "report_notify_email", None)
     geo = make_event(db, author=author)
 
     response = client.post(
         "/api/v1/reports",
-        json={"kind": "event", "target_id": str(geo.id), "reason": "other"},
+        json={"kind": "event", "target_id": str(geo.id), "reason": "graphic_not_flagged"},
     )
     assert response.status_code == 201, response.text
     assert sent_emails == []
@@ -178,7 +240,7 @@ def test_report_survives_a_notification_send_failure(db, author, monkeypatch, no
 
     response = client.post(
         "/api/v1/reports",
-        json={"kind": "event", "target_id": str(geo.id), "reason": "copyright"},
+        json={"kind": "event", "target_id": str(geo.id), "reason": "copyright", **_TAKEDOWN_FIELDS},
     )
     assert response.status_code == 201, response.text
 
@@ -294,6 +356,57 @@ def test_hidden_event_is_frozen_for_its_owner(db, author):
             "target_id": str(uuid.uuid4()),
             "reason": "other",
             "unexpected_field": 1,
+        },
+        # Takedown reports require details (min 10 chars), contact details, and good-faith confirmation.
+        {
+            "kind": "event",
+            "target_id": str(uuid.uuid4()),
+            "reason": "illegal_content",
+            "reporter_name": "Jane Doe",
+            "reporter_email": "jane@example.org",
+            "good_faith_confirmed": True,
+        },
+        {
+            "kind": "event",
+            "target_id": str(uuid.uuid4()),
+            "reason": "illegal_content",
+            "details": "too short",
+            "reporter_name": "Jane Doe",
+            "reporter_email": "jane@example.org",
+            "good_faith_confirmed": True,
+        },
+        {
+            "kind": "event",
+            "target_id": str(uuid.uuid4()),
+            "reason": "copyright",
+            "details": "This clip belongs to our newsroom.",
+            "reporter_name": "Jane Doe",
+            "reporter_email": "jane@example.org",
+            "good_faith_confirmed": False,
+        },
+        {
+            "kind": "event",
+            "target_id": str(uuid.uuid4()),
+            "reason": "privacy",
+            "details": "This clip reveals a home address.",
+            "good_faith_confirmed": True,
+        },
+        {
+            "kind": "event",
+            "target_id": str(uuid.uuid4()),
+            "reason": "copyright",
+            "details": "Anonymous CSAM flag is rejected outside illegal_content.",
+            "good_faith_confirmed": True,
+            "anonymous_csam": True,
+        },
+        {
+            "kind": "event",
+            "target_id": str(uuid.uuid4()),
+            "reason": "illegal_content",
+            "details": "Invalid email address is rejected.",
+            "reporter_name": "Jane Doe",
+            "reporter_email": "not-an-email",
+            "good_faith_confirmed": True,
         },
     ],
 )

@@ -494,7 +494,7 @@ _DOCUMENTED_LIMITS = [
         "/api/v1/reports",
         10,
         "anon",
-        {"json": {"kind": "event", "target_id": str(_MISSING_ID), "reason": "other"}},
+        {"json": {"kind": "event", "target_id": str(_MISSING_ID), "reason": "graphic_not_flagged"}},
     ),
     _Case(
         "post",

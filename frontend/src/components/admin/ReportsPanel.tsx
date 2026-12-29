@@ -12,7 +12,11 @@ import {
 import { caseHref } from "@/lib/cases";
 import { siteHref } from "@/lib/sites";
 import { assistRunDisplayTitle } from "@/lib/assist";
-import { REPORT_REASON_LABELS, type ContentReport } from "@/lib/reports";
+import {
+  REPORT_REASON_LABELS,
+  REPORT_RESOLUTION_NOTE_MAX_LEN,
+  type ContentReport,
+} from "@/lib/reports";
 import { formatInstant } from "@/lib/format";
 import { useCursorList } from "@/hooks/useCursorList";
 import { useMutation } from "@/hooks/useMutation";
@@ -20,6 +24,7 @@ import { AuthorByline } from "@/components/ui/AuthorByline";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { ConfirmButton } from "@/components/ui/ConfirmButton";
+import { Input } from "@/components/ui/Input";
 import { LoadMoreRow } from "@/components/ui/LoadMoreRow";
 import { Pill } from "@/components/ui/Pill";
 import { SectionEyebrow } from "@/components/ui/SectionEyebrow";
@@ -72,8 +77,10 @@ function ReportRow({
   report: ContentReport;
   onResolved: () => void;
 }) {
+  const [resolutionNote, setResolutionNote] = useState("");
   const resolveMutation = useMutation(
-    (resolution: ContentReportResolution) => resolveReport(report.id, resolution),
+    (resolution: ContentReportResolution) =>
+      resolveReport(report.id, resolution, resolutionNote),
     { fallback: "Resolve failed", onSuccess: onResolved },
   );
 
@@ -160,42 +167,76 @@ function ReportRow({
         )}
       </div>
 
+      {(report.reporter_name || report.reporter_email) && (
+        <div className="flex flex-wrap items-center gap-2 text-xs text-neutral-400">
+          {report.reporter_name && (
+            <span className="text-neutral-200">{report.reporter_name}</span>
+          )}
+          {report.reporter_email && (
+            <span className="font-mono text-neutral-400">{report.reporter_email}</span>
+          )}
+          {report.good_faith_confirmed && (
+            <Pill tone="neutral">Good faith</Pill>
+          )}
+        </div>
+      )}
+
       {report.details && (
         <p className="text-xs text-neutral-400 whitespace-pre-wrap [overflow-wrap:anywhere]">
           {report.details}
         </p>
       )}
 
+      {report.resolution_note && (
+        <p className="text-xs text-neutral-500 whitespace-pre-wrap [overflow-wrap:anywhere]">
+          Moderator note: {report.resolution_note}
+        </p>
+      )}
+
       {resolveMutation.error && <ErrorNotice error={resolveMutation.error} />}
 
       {open && (
-        <div className="flex flex-wrap items-center gap-2">
-          {(report.event_id !== null || reportedSource !== null) && (
+        <div className="space-y-2">
+          <Input
+            variant="compact"
+            aria-label="Resolution note"
+            maxLength={REPORT_RESOLUTION_NOTE_MAX_LEN}
+            value={resolutionNote}
+            onChange={(e) => setResolutionNote(e.target.value)}
+            placeholder={
+              report.reporter_email
+                ? "Optional note included in the decision email"
+                : "Optional resolution note"
+            }
+          />
+          <div className="flex flex-wrap items-center gap-2">
+            {(report.event_id !== null || reportedSource !== null) && (
+              <Button
+                action="graphic"
+                variant="secondary"
+                disabled={busy}
+                onClick={() => void resolveMutation.run("marked_graphic")}
+              >
+                Mark graphic
+              </Button>
+            )}
+            {!targetGone && (
+              <ConfirmButton
+                action="hide"
+                label={`Withhold the ${noun}`}
+                disabled={busy}
+                onConfirm={() => resolveMutation.run("hidden")}
+              />
+            )}
             <Button
-              action="graphic"
-              variant="secondary"
+              action="dismiss"
+              variant="ghost"
               disabled={busy}
-              onClick={() => void resolveMutation.run("marked_graphic")}
+              onClick={() => void resolveMutation.run("dismissed")}
             >
-              Mark graphic
+              Dismiss
             </Button>
-          )}
-          {!targetGone && (
-            <ConfirmButton
-              action="hide"
-              label={`Withhold the ${noun}`}
-              disabled={busy}
-              onConfirm={() => resolveMutation.run("hidden")}
-            />
-          )}
-          <Button
-            action="dismiss"
-            variant="ghost"
-            disabled={busy}
-            onClick={() => void resolveMutation.run("dismissed")}
-          >
-            Dismiss
-          </Button>
+          </div>
         </div>
       )}
     </li>

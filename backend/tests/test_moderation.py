@@ -133,7 +133,7 @@ def test_resolve_hidden_takes_the_event_off_the_public_list(db, admin_user, even
     assert audit_row(db, admin_user, "event_hidden").target == {"event_id": str(event.id)}
 
 
-def test_resolve_dismissed_leaves_the_event_untouched(db, admin_user, event):
+def test_resolve_dismissed_leaves_the_event_untouched(db, admin_user, event, sent_emails):
     report = _report(db, event)
 
     response = client.post(
@@ -142,6 +142,7 @@ def test_resolve_dismissed_leaves_the_event_untouched(db, admin_user, event):
         headers=login_as(client, admin_user),
     )
     assert response.status_code == 200, response.text
+    assert sent_emails == []
 
     db.expire_all()
     refreshed = db.query(Event).filter(Event.id == event.id).one()
@@ -149,6 +150,45 @@ def test_resolve_dismissed_leaves_the_event_untouched(db, admin_user, event):
     assert refreshed.hidden_at is None
     assert audit_row(db, admin_user, "report_resolved") is not None
     assert audit_row(db, admin_user, "event_hidden") is None
+
+
+def test_resolve_sends_decision_email_and_stores_resolution_note(
+    db, admin_user, event, sent_emails
+):
+    report = ContentReport(
+        event_id=event.id,
+        reason="illegal_content",
+        details="Claiming this event is unlawful.",
+        reporter_name="Claire Martin",
+        reporter_email="claire@example.org",
+        good_faith_confirmed=True,
+    )
+    db.add(report)
+    db.commit()
+
+    response = client.post(
+        f"/api/v1/admin/reports/{report.id}/resolve",
+        json={
+            "resolution": "dismissed",
+            "resolution_note": "Public conflict documentation, no legal ground for removal.",
+        },
+        headers=login_as(client, admin_user),
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["resolution_note"] == "Public conflict documentation, no legal ground for removal."
+
+    assert len(sent_emails) == 1
+    decision = sent_emails[0]
+    assert decision.to == "claire@example.org"
+    assert str(report.id) in decision.text
+    assert "Kept online after review." in decision.text
+    assert "Public conflict documentation, no legal ground for removal." in decision.text
+
+    audit = audit_row(db, admin_user, "report_resolved")
+    assert audit.target["resolution_note"] == (
+        "Public conflict documentation, no legal ground for removal."
+    )
 
 
 def test_resolving_twice_is_a_conflict(db, admin_user, event):

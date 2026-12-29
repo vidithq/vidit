@@ -4775,8 +4775,18 @@ export interface components {
          * @description Body for ``POST /reports``: ``kind`` and ``target_id`` name what is reported.
          */
         ContentReportCreate: {
+            /**
+             * Anonymous Csam
+             * @default false
+             */
+            anonymous_csam: boolean;
             /** Details */
             details?: string | null;
+            /**
+             * Good Faith Confirmed
+             * @default false
+             */
+            good_faith_confirmed: boolean;
             /**
              * Kind
              * @enum {string}
@@ -4787,6 +4797,10 @@ export interface components {
              * @enum {string}
              */
             reason: "illegal_content" | "graphic_not_flagged" | "copyright" | "privacy" | "other";
+            /** Reporter Email */
+            reporter_email?: string | null;
+            /** Reporter Name */
+            reporter_name?: string | null;
             /**
              * Target Id
              * Format: uuid
@@ -4828,6 +4842,11 @@ export interface components {
             /** Event Id */
             event_id: string | null;
             /**
+             * Good Faith Confirmed
+             * @default false
+             */
+            good_faith_confirmed: boolean;
+            /**
              * Id
              * Format: uuid
              */
@@ -4837,10 +4856,16 @@ export interface components {
              * @enum {string}
              */
             reason: "illegal_content" | "graphic_not_flagged" | "copyright" | "privacy" | "other";
+            /** Reporter Email */
+            reporter_email?: string | null;
             /** Reporter Id */
             reporter_id: string | null;
+            /** Reporter Name */
+            reporter_name?: string | null;
             /** Resolution */
             resolution: ("marked_graphic" | "hidden" | "dismissed") | null;
+            /** Resolution Note */
+            resolution_note?: string | null;
             /** Resolved At */
             resolved_at: string | null;
             site?: components["schemas"]["ReportedSite"] | null;
@@ -4856,6 +4881,8 @@ export interface components {
              * @enum {string}
              */
             resolution: "marked_graphic" | "hidden" | "dismissed";
+            /** Resolution Note */
+            resolution_note?: string | null;
         };
         /**
          * CoordsCreate

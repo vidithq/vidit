@@ -4,47 +4,49 @@ import { useState, type ReactNode } from "react";
 import { Flag } from "lucide-react";
 
 import {
+  REPORT_CONTACT_RETENTION_DAYS,
   REPORT_DETAILS_MAX_LEN,
+  REPORT_DETAILS_MIN_LEN,
+  REPORT_EMAIL_MAX_LEN,
+  REPORT_NAME_MAX_LEN,
+  REPORT_NAME_MIN_LEN,
   REPORT_REASON_LABELS,
+  isTakedownReason,
   kindNoun,
   reportContent,
   type ContentReportReason,
   type ReportTargetKind,
 } from "@/lib/reports";
+import { useOptionalAuth } from "@/contexts/AuthContext";
 import { useMutation } from "@/hooks/useMutation";
 import { Button } from "@/components/ui/Button";
 import { CharCounter } from "@/components/ui/CharCounter";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { FieldHelp } from "@/components/ui/FieldHelp";
-import { Textarea } from "@/components/ui/Input";
+import { Input, Textarea } from "@/components/ui/Input";
 import { OptionSearch } from "@/components/ui/OptionSearch";
 import { FORM_LABEL, FORM_SUCCESS_BANNER } from "@/components/ui/form-styles";
 
 /**
  * The reader's "something is wrong with this" control, on every detail surface. One state machine,
  * two nodes: `trigger` is the red flag icon button closing the utilities tier next to the share
- * controls, and `panel` is the `ConfirmDialog` it opens (the reason, the details, then **Cancel**
- * and **Send report**), or the receipt once a report lands, rendered in the surface's body.
- * `useEventActions` assembles both into the event cluster, and the case page into its own.
- *
- * Icon-only like the share pair: `aria-label` plus `title` carry the name. Red because reporting
- * is the destructive-in-intent act a reader can do to a published claim: the `danger` variant of
- * quiet destructive triggers, not the loud `DANGER_CONFIRM` fill reserved for an armed second click.
+ * controls, and `panel` is the `ConfirmDialog` it opens, or the receipt once a report lands.
  *
  * Works signed out: those who most need to flag illegal or mislabelled footage rarely hold an
  * account, so the endpoint takes an anonymous write and `apiFetch` omits the CSRF header with no
  * session cookie.
  *
- * The bucket is the one vocabulary selector, `<OptionSearch>` in its single mode. The reporter's words are optional, since the bucket is often the whole
- * report; the details' `?` says so rather than the label.
+ * No reason is preselected. `graphic_not_flagged` stays a fast report (optional details, no
+ * identity fields). Takedown reasons (`illegal_content`, `copyright`, `privacy`, `other`) collect
+ * the DSA article 16 notice elements: substantiated explanation, full name or organization, email
+ * address (omitted when reporting CSAM anonymously under Directive 2011/93/EU), and good-faith
+ * confirmation.
  *
- * One hook for every reportable kind, parameterised by `kind`: the endpoints take the same
- * body under the same cap, so a second copy would be a second place for the buckets and the
- * 2000-character ceiling to drift.
+ * One hook for every reportable kind, parameterised by `kind`.
  */
 
-// The select's order, from the shared label map so the form and the admin queue name buckets alike.
 const REASONS = Object.keys(REPORT_REASON_LABELS) as ContentReportReason[];
+const SIMPLE_EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export function useReportContent(
   kind: ReportTargetKind,
@@ -53,38 +55,79 @@ export function useReportContent(
   trigger: ReactNode;
   panel: ReactNode;
 } {
+  const auth = useOptionalAuth();
+  const signedInEmail = auth?.user?.email ?? "";
+
   const [open, setOpen] = useState(false);
-  const [reason, setReason] = useState<ContentReportReason>("illegal_content");
+  const [reason, setReason] = useState<ContentReportReason | null>(null);
   const [details, setDetails] = useState("");
+  const [reporterName, setReporterName] = useState("");
+  const [reporterEmail, setReporterEmail] = useState(signedInEmail);
+  const [anonymousCsam, setAnonymousCsam] = useState(false);
+  const [goodFaith, setGoodFaith] = useState(false);
   const [sent, setSent] = useState(false);
+  const [sentEmail, setSentEmail] = useState<string | null>(null);
   const noun = kindNoun(kind);
 
   // The hook outlives the row it reports on (the map panel and client navigation swap `targetId`
-  // under a mounted component). Reset, or an open form, typed reason, details or the "report
-  // received" receipt carry to the next row, and the receipt would hide the trigger for something
-  // not reported.
+  // under a mounted component). Reset so no draft or receipt carries to the next row.
   const targetKey = `${kind}:${targetId}`;
   const [prevTarget, setPrevTarget] = useState(targetKey);
   if (targetKey !== prevTarget) {
     setPrevTarget(targetKey);
     setOpen(false);
-    setReason("illegal_content");
+    setReason(null);
     setDetails("");
+    setReporterName("");
+    setReporterEmail(signedInEmail);
+    setAnonymousCsam(false);
+    setGoodFaith(false);
     setSent(false);
+    setSentEmail(null);
   }
 
+  const takedown = isTakedownReason(reason);
+  const csamAnon = reason === "illegal_content" && anonymousCsam;
+  const needsContact = takedown && !csamAnon;
+  const trimmedDetails = details.trim();
+  const trimmedName = reporterName.trim();
+  const trimmedEmail = reporterEmail.trim().toLowerCase();
+
+  const canSubmit =
+    reason !== null &&
+    (!takedown ||
+      (trimmedDetails.length >= REPORT_DETAILS_MIN_LEN &&
+        goodFaith &&
+        (!needsContact ||
+          (trimmedName.length >= REPORT_NAME_MIN_LEN &&
+            SIMPLE_EMAIL_RE.test(trimmedEmail)))));
+
   const reportMutation = useMutation(
-    () =>
-      reportContent(kind, targetId, {
+    () => {
+      if (!reason) throw new Error("Reason is required");
+      return reportContent(kind, targetId, {
         reason,
-        details: details.trim() || null,
-      }),
+        details: trimmedDetails || null,
+        ...(takedown
+          ? {
+              good_faith_confirmed: goodFaith,
+              anonymous_csam: csamAnon,
+              reporter_name: csamAnon ? null : trimmedName || null,
+              reporter_email: csamAnon ? null : trimmedEmail || null,
+            }
+          : {}),
+      });
+    },
     {
       fallback: "Report failed",
       onSuccess: () => {
+        setSentEmail(needsContact && trimmedEmail ? trimmedEmail : null);
         setSent(true);
         setOpen(false);
         setDetails("");
+        setReporterName("");
+        setAnonymousCsam(false);
+        setGoodFaith(false);
       },
     }
   );
@@ -97,8 +140,9 @@ export function useReportContent(
       trigger: null,
       panel: (
         <div className={FORM_SUCCESS_BANNER} role="status">
-          Report received. An admin reviews it and decides what happens to the{" "}
-          {noun}.
+          {sentEmail
+            ? `Report received. A confirmation was sent to ${sentEmail}, and the decision will be sent to that address.`
+            : `Report received. An admin reviews it and decides what happens to the ${noun}.`}
         </div>
       ),
     };
@@ -113,6 +157,7 @@ export function useReportContent(
       aria-haspopup="dialog"
       onClick={() => {
         reportMutation.reset();
+        setReporterEmail((prev) => prev || signedInEmail);
         setOpen(true);
       }}
     >
@@ -131,13 +176,14 @@ export function useReportContent(
         confirmAction="report"
         busyLabel="Sending…"
         busy={busy}
+        confirmDisabled={!canSubmit}
         error={reportMutation.error}
         onConfirm={() => void reportMutation.run()}
         onCancel={() => setOpen(false)}
       >
         <p>
-          No account needed. Say what is wrong with it and an admin reviews the{" "}
-          {noun}.
+          No account needed. Choose a reason and explain what is wrong so an admin
+          can review this {noun}.
         </p>
 
         <div className="space-y-1.5 pt-1">
@@ -151,34 +197,118 @@ export function useReportContent(
             single
             id="report_reason"
             aria-label="Reason"
-            placeholder="Search reasons"
+            placeholder="Select a reason"
             options={REASONS.map((value) => ({ value, label: REPORT_REASON_LABELS[value] }))}
-            selected={[reason]}
+            selected={reason ? [reason] : []}
             onChange={(next) => {
-              if (next[0]) setReason(next[0] as ContentReportReason);
+              const picked = (next[0] as ContentReportReason | undefined) ?? null;
+              setReason(picked);
+              if (picked !== "illegal_content") setAnonymousCsam(false);
             }}
           />
         </div>
 
-        <div className="space-y-1.5 pt-1">
-          <span className="flex items-center justify-between gap-2">
-            <span className="flex items-center gap-1.5">
-              <label htmlFor="report_details" className={FORM_LABEL}>
-                Details
-              </label>
-              <FieldHelp concept="report_details" />
+        {reason !== null && (
+          <div className="space-y-1.5 pt-1">
+            <span className="flex items-center justify-between gap-2">
+              <span className="flex items-center gap-1.5">
+                <label htmlFor="report_details" className={FORM_LABEL}>
+                  Details
+                </label>
+                <FieldHelp concept="report_details" />
+              </span>
+              <CharCounter length={details.length} max={REPORT_DETAILS_MAX_LEN} />
             </span>
-            <CharCounter length={details.length} max={REPORT_DETAILS_MAX_LEN} />
-          </span>
-          <Textarea
-            id="report_details"
-            rows={3}
-            maxLength={REPORT_DETAILS_MAX_LEN}
-            value={details}
-            onChange={(e) => setDetails(e.target.value)}
-            placeholder="Anything the admin needs to judge this, in your own words."
-          />
-        </div>
+            <Textarea
+              id="report_details"
+              rows={3}
+              maxLength={REPORT_DETAILS_MAX_LEN}
+              value={details}
+              onChange={(e) => setDetails(e.target.value)}
+              placeholder={
+                takedown
+                  ? `Explain why this ${noun} is illegal or infringes a right (at least ${REPORT_DETAILS_MIN_LEN} characters).`
+                  : "Optional. Anything the admin needs to judge this, in your own words."
+              }
+            />
+            {takedown && trimmedDetails.length > 0 && trimmedDetails.length < REPORT_DETAILS_MIN_LEN && (
+              <p className="text-xs text-neutral-500">
+                At least {REPORT_DETAILS_MIN_LEN} characters required.
+              </p>
+            )}
+          </div>
+        )}
+
+        {reason === "illegal_content" && (
+          <label className="flex cursor-pointer items-start gap-2 pt-0.5 text-xs text-neutral-400">
+            <input
+              type="checkbox"
+              className="mt-0.5 accent-orange-400"
+              checked={anonymousCsam}
+              onChange={(e) => setAnonymousCsam(e.target.checked)}
+            />
+            <span>
+              Report anonymously (child sexual abuse material, DSA art. 16). Name
+              and email are not required.
+            </span>
+          </label>
+        )}
+
+        {needsContact && (
+          <div className="space-y-2.5 pt-1">
+            <div className="space-y-1.5">
+              <span className="flex items-center gap-1.5">
+                <label htmlFor="report_reporter_name" className={FORM_LABEL}>
+                  Full name or organization
+                </label>
+                <FieldHelp concept="report_contact" />
+              </span>
+              <Input
+                id="report_reporter_name"
+                type="text"
+                autoComplete="name"
+                maxLength={REPORT_NAME_MAX_LEN}
+                value={reporterName}
+                onChange={(e) => setReporterName(e.target.value)}
+                placeholder="Jane Doe or Example NGO"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <label htmlFor="report_reporter_email" className={FORM_LABEL}>
+                Email address
+              </label>
+              <Input
+                id="report_reporter_email"
+                type="email"
+                autoComplete="email"
+                maxLength={REPORT_EMAIL_MAX_LEN}
+                value={reporterEmail}
+                onChange={(e) => setReporterEmail(e.target.value)}
+                placeholder="you@example.org"
+              />
+              <p className="text-xs text-neutral-500">
+                Used only for the receipt and decision emails. Erased{" "}
+                {REPORT_CONTACT_RETENTION_DAYS} days after resolution.
+              </p>
+            </div>
+          </div>
+        )}
+
+        {takedown && (
+          <label className="flex cursor-pointer items-start gap-2 pt-1 text-xs text-neutral-300">
+            <input
+              type="checkbox"
+              className="mt-0.5 accent-orange-400"
+              checked={goodFaith}
+              onChange={(e) => setGoodFaith(e.target.checked)}
+            />
+            <span>
+              I confirm in good faith that the information and allegations in this
+              report are accurate and complete.
+            </span>
+          </label>
+        )}
       </ConfirmDialog>
     ),
   };

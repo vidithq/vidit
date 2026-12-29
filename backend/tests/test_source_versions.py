@@ -733,9 +733,17 @@ def test_moderation_applies_to_every_version(db, make_user, conflict):
     [pinned] = _event(published["id"])["sources"]
 
     def resolve(target_id: str, reason: str, resolution: str) -> None:
-        report = client.post(
-            "/api/v1/reports", json={"kind": "source", "target_id": target_id, "reason": reason}
-        )
+        payload: dict[str, object] = {"kind": "source", "target_id": target_id, "reason": reason}
+        if reason != "graphic_not_flagged":
+            payload.update(
+                {
+                    "details": "Takedown report for moderation test.",
+                    "reporter_name": "Jane Doe",
+                    "reporter_email": "jane@example.org",
+                    "good_faith_confirmed": True,
+                }
+            )
+        report = client.post("/api/v1/reports", json=payload)
         assert report.status_code == 201, report.text
         resolved = client.post(
             f"/api/v1/admin/reports/{report.json()['id']}/resolve",

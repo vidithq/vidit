@@ -1,16 +1,28 @@
 import uuid
 from datetime import datetime
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 from app.models.assist_run import AssistMode
-from app.models.content_report import ContentReportReason, ContentReportResolution
+from app.models.content_report import (
+    REPORTER_EMAIL_MAX_LENGTH,
+    REPORTER_NAME_MAX_LENGTH,
+    ContentReportReason,
+    ContentReportResolution,
+)
+from app.schemas import NormalizedEmail
 from app.schemas.user import AuthorRef
 
-# Ceiling on the reporter's free text (the column is unbounded ``Text``).
-# Generated into the frontend's ``lib/api-constants.ts``.
+# Bounds generated into the frontend's ``lib/api-constants.ts``.
+DETAILS_MIN_LENGTH = 10
 DETAILS_MAX_LENGTH = 2000
+REPORTER_NAME_MIN_LENGTH = 2
+RESOLUTION_NOTE_MAX_LENGTH = 1000
+
+TAKEDOWN_REASONS: frozenset[ContentReportReason] = frozenset(
+    {"illegal_content", "copyright", "privacy", "other"}
+)
 
 
 ReportKind = Literal["event", "case", "site", "source", "assist_run"]
@@ -31,6 +43,47 @@ class ContentReportCreate(BaseModel):
         ]
         | None
     ) = None
+    reporter_name: (
+        Annotated[
+            str,
+            StringConstraints(
+                strip_whitespace=True,
+                min_length=REPORTER_NAME_MIN_LENGTH,
+                max_length=REPORTER_NAME_MAX_LENGTH,
+            ),
+        ]
+        | None
+    ) = None
+    reporter_email: NormalizedEmail | None = None
+    good_faith_confirmed: bool = False
+    # Directive 2011/93/EU (DSA art. 16(2)(c)): child sexual abuse reports may omit contact details.
+    anonymous_csam: bool = False
+
+    @model_validator(mode="after")
+    def _validate_dsa_requirements(self) -> Self:
+        if self.reporter_email is not None and len(self.reporter_email) > REPORTER_EMAIL_MAX_LENGTH:
+            raise ValueError(
+                f"Email address must be at most {REPORTER_EMAIL_MAX_LENGTH} characters."
+            )
+        if self.anonymous_csam and self.reason != "illegal_content":
+            raise ValueError("Anonymous CSAM reporting applies only to illegal content reports.")
+        if self.reason in TAKEDOWN_REASONS:
+            if self.details is None or len(self.details) < DETAILS_MIN_LENGTH:
+                raise ValueError(
+                    f"Explain why this content should be removed in at least "
+                    f"{DETAILS_MIN_LENGTH} characters."
+                )
+            if not self.good_faith_confirmed:
+                raise ValueError("Good-faith confirmation is required for takedown requests.")
+            if self.anonymous_csam:
+                self.reporter_name = None
+                self.reporter_email = None
+            else:
+                if self.reporter_name is None:
+                    raise ValueError("Full name or organization is required.")
+                if self.reporter_email is None:
+                    raise ValueError("Email address is required.")
+        return self
 
 
 class ReportedEvent(BaseModel):
@@ -114,9 +167,13 @@ class ContentReportRead(BaseModel):
     details: str | None
     # NULL for an anonymous report and after the reporter's erasure.
     reporter_id: uuid.UUID | None
+    reporter_name: str | None = None
+    reporter_email: str | None = None
+    good_faith_confirmed: bool = False
     created_at: datetime
     resolved_at: datetime | None
     resolution: ContentReportResolution | None
+    resolution_note: str | None = None
 
 
 class ContentReportUpdate(BaseModel):
@@ -125,6 +182,17 @@ class ContentReportUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     resolution: ContentReportResolution
+    resolution_note: (
+        Annotated[
+            str,
+            StringConstraints(
+                strip_whitespace=True,
+                min_length=1,
+                max_length=RESOLUTION_NOTE_MAX_LENGTH,
+            ),
+        ]
+        | None
+    ) = None
 
 
 class ContentReportList(BaseModel):

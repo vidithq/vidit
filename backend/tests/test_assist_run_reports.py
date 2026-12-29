@@ -38,10 +38,17 @@ def _get(path: str, user=None):
 
 
 def _report(run: AssistRun, reason: str = "privacy"):
-    resp = client.post(
-        "/api/v1/reports",
-        json={"kind": "assist_run", "target_id": str(run.id), "reason": reason},
-    )
+    payload: dict[str, object] = {"kind": "assist_run", "target_id": str(run.id), "reason": reason}
+    if reason != "graphic_not_flagged":
+        payload.update(
+            {
+                "details": "This assist run exposes private information.",
+                "reporter_name": "Jane Doe",
+                "reporter_email": "jane@example.org",
+                "good_faith_confirmed": True,
+            }
+        )
+    resp = client.post("/api/v1/reports", json=payload)
     client.cookies.clear()
     return resp
 
@@ -90,7 +97,15 @@ def test_a_reader_reports_a_run_and_the_queue_names_it(run, regular_user, admin_
 def test_a_report_of_an_unknown_run_is_refused(run):
     missing = client.post(
         "/api/v1/reports",
-        json={"kind": "assist_run", "target_id": str(uuid.uuid4()), "reason": "other"},
+        json={
+            "kind": "assist_run",
+            "target_id": str(uuid.uuid4()),
+            "reason": "other",
+            "details": "Reporting an assist run that does not exist.",
+            "reporter_name": "Jane Doe",
+            "reporter_email": "jane@example.org",
+            "good_faith_confirmed": True,
+        },
     )
     assert missing.status_code == 404
     assert error_code(missing) == "assist_run_not_found"

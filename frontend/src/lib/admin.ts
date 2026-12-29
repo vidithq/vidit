@@ -146,11 +146,14 @@ export function reportsPath(
 
 export function resolveReport(
   reportId: string,
-  resolution: ContentReportResolution
+  resolution: ContentReportResolution,
+  resolutionNote?: string | null,
 ): Promise<ContentReport> {
+  const trimmed = resolutionNote?.trim();
+  const body = trimmed ? { resolution, resolution_note: trimmed } : { resolution };
   return apiFetch<ContentReport>(
     `/admin/reports/${reportId}/resolve`,
-    { method: "POST", body: JSON.stringify({ resolution }) }
+    { method: "POST", body: JSON.stringify(body) }
   );
 }
 

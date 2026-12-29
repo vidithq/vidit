@@ -770,6 +770,9 @@ def test_anonymous_report_of_a_case_is_accepted(db, owner):
             "target_id": str(case.id),
             "reason": "privacy",
             "details": "This shelf names a private address.",
+            "reporter_name": "Jane Doe",
+            "reporter_email": "jane@example.org",
+            "good_faith_confirmed": True,
         },
     )
     assert response.status_code == 201, response.text
@@ -793,7 +796,7 @@ def test_authenticated_report_of_a_case_records_the_reporter(db, owner, stranger
     case = _make_case(db, owner=owner)
     response = client.post(
         "/api/v1/reports",
-        json={"kind": "case", "target_id": str(case.id), "reason": "copyright"},
+        json={"kind": "case", "target_id": str(case.id), "reason": "graphic_not_flagged"},
         headers=login_as(client, stranger),
     )
     assert response.status_code == 201, response.text
@@ -809,7 +812,7 @@ def test_report_a_withheld_case_is_404(db, owner, admin_user):
 
     response = client.post(
         "/api/v1/reports",
-        json={"kind": "case", "target_id": str(case.id), "reason": "other"},
+        json={"kind": "case", "target_id": str(case.id), "reason": "graphic_not_flagged"},
     )
     assert response.status_code == 404
     assert response.json()["detail"]["code"] == "case_not_found"
@@ -818,7 +821,7 @@ def test_report_a_withheld_case_is_404(db, owner, admin_user):
 def test_report_an_unknown_case_is_404():
     response = client.post(
         "/api/v1/reports",
-        json={"kind": "case", "target_id": str(uuid.uuid4()), "reason": "other"},
+        json={"kind": "case", "target_id": str(uuid.uuid4()), "reason": "graphic_not_flagged"},
     )
     assert response.status_code == 404
 
@@ -838,7 +841,15 @@ def _report(case: Case, report_ids: list[uuid.UUID]) -> str:
     client.cookies.clear()
     response = client.post(
         "/api/v1/reports",
-        json={"kind": "case", "target_id": str(case.id), "reason": "other"},
+        json={
+            "kind": "case",
+            "target_id": str(case.id),
+            "reason": "other",
+            "details": "Takedown request on a reported case.",
+            "reporter_name": "Jane Doe",
+            "reporter_email": "jane@example.org",
+            "good_faith_confirmed": True,
+        },
     )
     assert response.status_code == 201, response.text
     report_ids.append(uuid.UUID(response.json()["id"]))
@@ -894,7 +905,7 @@ def test_owner_delete_under_an_open_report_withholds_the_case(
     assert (
         client.post(
             "/api/v1/reports",
-            json={"kind": "case", "target_id": str(case.id), "reason": "other"},
+            json={"kind": "case", "target_id": str(case.id), "reason": "graphic_not_flagged"},
         ).status_code
         == 404
     )

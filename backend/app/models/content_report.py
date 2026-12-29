@@ -3,16 +3,21 @@ from datetime import datetime
 from typing import Literal
 
 from sqlalchemy import (
+    Boolean,
     CheckConstraint,
     ForeignKey,
     Index,
     String,
     Text,
+    false,
     text,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base, CreatedAt, literal_check
+
+REPORTER_NAME_MAX_LENGTH = 200
+REPORTER_EMAIL_MAX_LENGTH = 254
 
 ContentReportReason = Literal[
     "illegal_content",
@@ -49,9 +54,15 @@ class ContentReport(Base):
     reporter_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL")
     )
+    reporter_name: Mapped[str | None] = mapped_column(String(REPORTER_NAME_MAX_LENGTH))
+    reporter_email: Mapped[str | None] = mapped_column(String(REPORTER_EMAIL_MAX_LENGTH))
+    good_faith_confirmed: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=false()
+    )
     created_at: Mapped[CreatedAt]
     resolved_at: Mapped[datetime | None]
     resolution: Mapped[ContentReportResolution | None] = mapped_column(String(30))
+    resolution_note: Mapped[str | None] = mapped_column(Text)
     resolved_by_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL")
     )

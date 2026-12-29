@@ -35,7 +35,7 @@ function ReportHarness({
 }
 
 describe("useReportContent state per target", () => {
-  it("opens the report as a dialog, Cancel first", () => {
+  it("opens the report as a dialog with no preselected reason and Cancel first", () => {
     render(<ReportHarness eventId="e1" />);
     const trigger = screen.getByRole("button", { name: "Report" });
     expect(trigger).toHaveAttribute("aria-haspopup", "dialog");
@@ -43,10 +43,10 @@ describe("useReportContent state per target", () => {
     fireEvent.click(trigger);
     const dialog = screen.getByRole("dialog", { name: "Report this event" });
     expect(dialog).toContainElement(screen.getByLabelText("Reason"));
+    expect(screen.getByLabelText("Reason")).toHaveValue("");
     expect(screen.getByRole("button", { name: "Cancel" })).toHaveFocus();
-    // Each label explains itself through the shared `?`, not an "(optional)" marker.
+    expect(screen.getByRole("button", { name: "Send report" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Which reason fits?" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "What goes in the details?" })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -65,56 +65,127 @@ describe("useReportContent state per target", () => {
     // Closed, and nothing of the previous event's draft survives.
     expect(screen.queryByLabelText("Details")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Report" }));
-    expect(screen.getByLabelText("Details")).toHaveValue("");
-    expect(screen.getByLabelText("Reason")).toHaveValue("Illegal content");
+    expect(screen.getByLabelText("Reason")).toHaveValue("");
+    expect(screen.queryByLabelText("Details")).toBeNull();
   });
 
-  it("does not carry one event's receipt onto the next", async () => {
+  it("sends a fast graphic_not_flagged report without contact fields and resets on next row", async () => {
     apiFetch.mockResolvedValue(undefined);
     const { rerender } = render(<ReportHarness eventId="e1" />);
     fireEvent.click(screen.getByRole("button", { name: "Report" }));
+    pickOption("Reason", "Graphic content, not flagged");
+    expect(screen.queryByLabelText("Full name or organization")).toBeNull();
+    expect(screen.getByRole("button", { name: "Send report" })).toBeEnabled();
     fireEvent.click(screen.getByRole("button", { name: "Send report" }));
 
     await waitFor(() =>
-      expect(screen.getByRole("status")).toHaveTextContent("Report received")
+      expect(screen.getByRole("status")).toHaveTextContent(
+        "Report received. An admin reviews it and decides what happens to the event."
+      )
     );
-    // The receipt replaces the trigger for the event just reported.
+    expect(apiFetch).toHaveBeenCalledWith("/reports", {
+      method: "POST",
+      body: JSON.stringify({
+        kind: "event",
+        target_id: "e1",
+        reason: "graphic_not_flagged",
+        details: null,
+      }),
+    });
     expect(screen.queryByRole("button", { name: "Report" })).toBeNull();
 
     rerender(<ReportHarness eventId="e2" />);
 
-    // A different event was never reported, so its flag is back.
     expect(screen.queryByRole("status")).toBeNull();
-    expect(
-      screen.getByRole("button", { name: "Report" })
-    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Report" })).toBeInTheDocument();
   });
-});
 
-describe("useReportContent per kind", () => {
-  it.each(["event", "case", "site"] as const)("sends a %s report", async (kind) => {
+  it("allows anonymous CSAM reporting under illegal_content without name or email", async () => {
+    authState.user = null;
     apiFetch.mockResolvedValue(undefined);
-    render(<ReportHarness kind={kind} eventId="x1" />);
-
+    render(<ReportHarness eventId="e1" />);
     fireEvent.click(screen.getByRole("button", { name: "Report" }));
-    // The form names what it is about, so a reader knows what they are flagging.
-    expect(screen.getByText(`Report this ${kind}`)).toBeInTheDocument();
+    pickOption("Reason", "Illegal content");
+
     fireEvent.change(screen.getByLabelText("Details"), {
-      target: { value: "  not what it says  " },
+      target: { value: "Suspected CSAM content requiring removal." },
     });
+    fireEvent.click(screen.getByLabelText(/Report anonymously/i));
+    expect(screen.queryByLabelText("Full name or organization")).toBeNull();
+    expect(screen.queryByLabelText("Email address")).toBeNull();
+
+    expect(screen.getByRole("button", { name: "Send report" })).toBeDisabled();
+    fireEvent.click(screen.getByLabelText(/I confirm in good faith/i));
+    expect(screen.getByRole("button", { name: "Send report" })).toBeEnabled();
     fireEvent.click(screen.getByRole("button", { name: "Send report" }));
 
     await waitFor(() =>
       expect(apiFetch).toHaveBeenCalledWith("/reports", {
         method: "POST",
         body: JSON.stringify({
-          kind,
-          target_id: "x1",
+          kind: "event",
+          target_id: "e1",
           reason: "illegal_content",
-          details: "not what it says",
+          details: "Suspected CSAM content requiring removal.",
+          good_faith_confirmed: true,
+          anonymous_csam: true,
+          reporter_name: null,
+          reporter_email: null,
         }),
       })
     );
-    expect(apiFetch).toHaveBeenCalledTimes(1);
   });
+});
+
+describe("useReportContent per kind", () => {
+  it.each(["event", "case", "site"] as const)(
+    "sends a DSA takedown report for a %s with name, email, and good faith",
+    async (kind) => {
+      authState.user = null;
+      apiFetch.mockResolvedValue(undefined);
+      render(<ReportHarness kind={kind} eventId="x1" />);
+
+      fireEvent.click(screen.getByRole("button", { name: "Report" }));
+      expect(screen.getByText(`Report this ${kind}`)).toBeInTheDocument();
+      pickOption("Reason", "Illegal content");
+
+      const submit = screen.getByRole("button", { name: "Send report" });
+      expect(submit).toBeDisabled();
+
+      fireEvent.change(screen.getByLabelText("Details"), {
+        target: { value: "  Unlawful footage that violates local law.  " },
+      });
+      fireEvent.change(screen.getByLabelText("Full name or organization"), {
+        target: { value: "  Jane Doe  " },
+      });
+      fireEvent.change(screen.getByLabelText("Email address"), {
+        target: { value: "  Jane@Example.org  " },
+      });
+      expect(submit).toBeDisabled();
+
+      fireEvent.click(screen.getByLabelText(/I confirm in good faith/i));
+      expect(submit).toBeEnabled();
+      fireEvent.click(submit);
+
+      await waitFor(() =>
+        expect(apiFetch).toHaveBeenCalledWith("/reports", {
+          method: "POST",
+          body: JSON.stringify({
+            kind,
+            target_id: "x1",
+            reason: "illegal_content",
+            details: "Unlawful footage that violates local law.",
+            good_faith_confirmed: true,
+            anonymous_csam: false,
+            reporter_name: "Jane Doe",
+            reporter_email: "jane@example.org",
+          }),
+        })
+      );
+      expect(screen.getByRole("status")).toHaveTextContent(
+        "A confirmation was sent to jane@example.org"
+      );
+      expect(apiFetch).toHaveBeenCalledTimes(1);
+    }
+  );
 });

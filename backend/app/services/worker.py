@@ -14,7 +14,7 @@ from app.database import SessionLocal
 from app.services import assist as assist_service
 from app.services import bluesky_bot, bot, x_stream
 from app.services.archive_jobs import run_once as run_archive_jobs
-from app.services.maintenance import reap_password_reset_tokens
+from app.services.maintenance import reap_password_reset_tokens, reap_report_contacts
 from app.services.notification_delivery import drain as drain_notification_emails
 from app.services.registration import reap_pending_registrations
 from app.services.uploads import reap_expired_uploads
@@ -133,6 +133,7 @@ def _drain(
         if reap:
             _isolated(reap_expired_uploads, db)
             _isolated(lambda session: sum(reap_password_reset_tokens(session).values()), db)
+            _isolated(reap_report_contacts, db)
             _isolated(lambda session: sum(reap_pending_registrations(session).values()), db)
             _isolated(assist_service.reap_stale_runs, db)
         if catch_up:
