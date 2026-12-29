@@ -68,6 +68,14 @@ function formatRelatedDiffPhrase(diffs: readonly string[]): string {
   return `different ${diffs.slice(0, -1).join(", ")}, and ${diffs[diffs.length - 1]}`;
 }
 
+function relatedRunKindLabel(run: AssistRunRead): string {
+  if (isAssistRunActive(run.status)) return "run already in progress";
+  if (run.outcome === "place") return "verified run";
+  if (run.outcome === "area") return "search area run";
+  if (run.outcome === "multiple_locations") return "multi-location run";
+  return "earlier run";
+}
+
 export default function AssistRunPage() {
   return (
     <Suspense fallback={<PageLoading />}>
@@ -215,10 +223,7 @@ function AssistRunContent() {
       ? relatedRun
       : null;
   const relatedIsActive = activeRelated ? isAssistRunActive(activeRelated.status) : false;
-  const relatedIsPlace =
-    activeRelated !== null &&
-    activeRelated.status === "succeeded" &&
-    activeRelated.outcome === "place";
+  const relatedIsFinished = activeRelated !== null && activeRelated.status === "succeeded";
   const relatedIsOwn =
     activeRelated !== null && user !== null && user.username === activeRelated.author.username;
 
@@ -376,15 +381,15 @@ function AssistRunContent() {
               : `An identical run by @${run.author.username} already found this location. Your daily quota was not used.`}
         </Callout>
       )}
-      {activeRelated && (relatedIsActive || relatedIsPlace) && (
+      {activeRelated && (relatedIsActive || relatedIsFinished) && (
         <Callout role="status">
-          {relatedIsOwn
-            ? relatedIsActive
-              ? `This run uses ${relatedDiffPhrase} from your run already in progress on this source. `
-              : `This run uses ${relatedDiffPhrase} from your verified run on this source. `
-            : relatedIsActive
-              ? `This run uses ${relatedDiffPhrase} from @${activeRelated.author.username}'s run already in progress on this source. `
-              : `This run uses ${relatedDiffPhrase} from @${activeRelated.author.username}'s verified run on this source. `}
+          {relatedDiffs.length > 0
+            ? relatedIsOwn
+              ? `This run uses ${relatedDiffPhrase} from your ${relatedRunKindLabel(activeRelated)} on this source. `
+              : `This run uses ${relatedDiffPhrase} from @${activeRelated.author.username}'s ${relatedRunKindLabel(activeRelated)} on this source. `
+            : relatedIsOwn
+              ? `This run repeats your ${relatedRunKindLabel(activeRelated)} on this source. `
+              : `This run repeats @${activeRelated.author.username}'s ${relatedRunKindLabel(activeRelated)} on this source. `}
           <Link href={assistRunHref(activeRelated.id)} className={TEXT_LINK}>
             View existing run
           </Link>

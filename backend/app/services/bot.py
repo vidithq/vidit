@@ -377,24 +377,38 @@ _SHOTS_LINK_NOTE_MAX = 400
 
 def _related_assist_warning(related: AssistRelatedRunRead, *, own_run: bool) -> str:
     url = app_url(f"/assist/{related.id}")
-    reason = (
-        f"different {', '.join(related.differences)}" if related.differences else "different input"
-    )
+    reason = f"different {', '.join(related.differences)}" if related.differences else "same input"
     if own_run:
         if related.status == "succeeded":
-            existing = (
-                "You already geolocated this source"
-                if related.mode == "geolocate"
-                else "You already verified a proof on this source"
-            )
+            if related.outcome == "place":
+                existing = (
+                    "You already geolocated this source"
+                    if related.mode == "geolocate"
+                    else "You already verified a proof on this source"
+                )
+            elif related.outcome == "area":
+                existing = "You already found a search area on this source"
+            elif related.outcome == "multiple_locations":
+                existing = "You already ran this source (multiple locations found)"
+            else:
+                existing = "You already ran this source with no exact match"
         else:
             existing = "Your earlier run on this source is still in progress"
     elif related.status == "succeeded":
-        existing = (
-            f"Already geolocated by {related.author_username}"
-            if related.mode == "geolocate"
-            else f"Proof already verified by {related.author_username}"
-        )
+        if related.outcome == "place":
+            existing = (
+                f"Already geolocated by {related.author_username}"
+                if related.mode == "geolocate"
+                else f"Proof already verified by {related.author_username}"
+            )
+        elif related.outcome == "area":
+            existing = f"{related.author_username} already found a search area on this source"
+        elif related.outcome == "multiple_locations":
+            existing = (
+                f"{related.author_username} already ran this source (multiple locations found)"
+            )
+        else:
+            existing = f"{related.author_username} already ran this source with no exact match"
     else:
         existing = f"{related.author_username} already has a run in progress on this source"
     return f"⚠ {existing} ({reason}): {url}"
