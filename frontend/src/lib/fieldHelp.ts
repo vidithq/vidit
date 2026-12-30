@@ -362,7 +362,7 @@ export const FIELD_HELP = {
     label: "What goes in Assist Location?",
   },
   assist_quota: {
-    text: "Daily run limits per account for Geolocate and Build proof, resetting at 00:00 UTC. Every run is public as soon as it starts and usually takes 4 to 8 minutes.",
+    text: "Daily run limits per account for Geolocate and Build proof, resetting at 00:00 UTC. Failed runs and multiple-location stops do not count against your daily limit (up to 5 per mode per day). Every run is public as soon as it starts and usually takes 4 to 8 minutes.",
     label: "How does Assist quota work?",
   },
 } as const satisfies Record<string, HelpEntry>;

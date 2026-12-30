@@ -7,7 +7,7 @@ from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import ColumnElement, Date, exists, false, func, literal, or_, select
+from sqlalchemy import ColumnElement, Date, case, exists, false, func, literal, or_, select
 from sqlalchemy.orm import Query as SAQuery
 from sqlalchemy.orm import Session, joinedload
 
@@ -23,6 +23,10 @@ from app.services.case_reads import visible_source_predicate
 from app.services.event_filters import EventFilters, owner_username_matches
 from app.services.storage import get_storage
 
+# Cap per-user, per-mode daily quota exemptions so repeated multi-location or
+# failing submissions cannot bypass personal limits indefinitely.
+ASSIST_DAILY_QUOTA_EXEMPT_CAP = 5
+
 
 def is_configured() -> bool:
     return bool(
@@ -36,11 +40,52 @@ def utc_day_window(now: datetime) -> tuple[datetime, datetime]:
 
 
 def user_daily_runs_filter(user: User, day_start: datetime) -> ColumnElement[bool]:
-    """Filter ``AssistRun`` rows that count toward ``user``'s current UTC-day quota."""
+    """Filter ``AssistRun`` rows in ``user``'s active UTC-day quota window."""
     reset_at = user.assist_quota_reset_at
     if reset_at is not None and reset_at > day_start:
         return AssistRun.created_at > reset_at
     return AssistRun.created_at >= day_start
+
+
+def quota_exempt_run_predicate() -> ColumnElement[bool]:
+    """Runs exempt from personal daily Assist quota (up to the daily exemption cap)."""
+    return or_(
+        AssistRun.status == "failed",
+        (AssistRun.status == "succeeded") & (AssistRun.outcome == "multiple_locations"),
+    )
+
+
+def effective_daily_quota_used(total_runs: int, exempt_runs: int) -> int:
+    """Return quota used after exempting up to ``ASSIST_DAILY_QUOTA_EXEMPT_CAP`` runs."""
+    return max(0, total_runs - min(exempt_runs, ASSIST_DAILY_QUOTA_EXEMPT_CAP))
+
+
+def user_daily_quota_for_user(
+    db: Session,
+    user: User,
+    *,
+    day_start: datetime,
+) -> tuple[int, int]:
+    """Return ``(geolocate_used, prove_used)`` for one user in the active UTC-day window."""
+    exempt_expr = func.coalesce(
+        func.sum(case((quota_exempt_run_predicate(), 1), else_=0)),
+        0,
+    )
+    rows = (
+        db.query(AssistRun.mode, func.count(AssistRun.id), exempt_expr)
+        .filter(AssistRun.user_id == user.id, user_daily_runs_filter(user, day_start))
+        .group_by(AssistRun.mode)
+        .all()
+    )
+    geolocate_used = 0
+    prove_used = 0
+    for mode, total, exempt in rows:
+        used = effective_daily_quota_used(int(total), int(exempt))
+        if mode == "geolocate":
+            geolocate_used = used
+        elif mode == "prove":
+            prove_used = used
+    return geolocate_used, prove_used
 
 
 def user_daily_quota_counts(
@@ -54,8 +99,17 @@ def user_daily_quota_counts(
         return {}
     day_start, _ = utc_day_window(now or datetime.now(UTC))
     user_ids = [u.id for u in users]
+    exempt_expr = func.coalesce(
+        func.sum(case((quota_exempt_run_predicate(), 1), else_=0)),
+        0,
+    )
     rows = (
-        db.query(AssistRun.user_id, AssistRun.mode, func.count(AssistRun.id))
+        db.query(
+            AssistRun.user_id,
+            AssistRun.mode,
+            func.count(AssistRun.id),
+            exempt_expr,
+        )
         .join(User, User.id == AssistRun.user_id)
         .filter(
             AssistRun.user_id.in_(user_ids),
@@ -70,14 +124,15 @@ def user_daily_quota_counts(
         .all()
     )
     counts: dict[uuid.UUID, list[int]] = {u.id: [0, 0] for u in users}
-    for uid, mode, total in rows:
+    for uid, mode, total, exempt in rows:
         bucket = counts.get(uid)
         if bucket is None:
             continue
+        used = effective_daily_quota_used(int(total), int(exempt))
         if mode == "geolocate":
-            bucket[0] = int(total)
+            bucket[0] = used
         elif mode == "prove":
-            bucket[1] = int(total)
+            bucket[1] = used
     return {uid: (vals[0], vals[1]) for uid, vals in counts.items()}
 
 

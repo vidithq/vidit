@@ -81,7 +81,7 @@ const OUTCOMES: {
   {
     badge: "Multiple locations",
     title: "Separate scenes or files",
-    note: "Stops early when submitted media mixes unrelated locations across files or video cuts. Use the shot action button to relaunch Assist on one clip or file.",
+    note: "Stops early when submitted media mixes unrelated locations across files or video cuts, without counting against your daily quota (up to 5 exempt runs per mode per day). Use the shot action button to relaunch Assist on one clip or file.",
   },
   {
     badge: "No match / No proof",
