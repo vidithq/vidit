@@ -100,7 +100,7 @@ from app.services.assist_reads import (
     run_outcome,
     stored_source_media,
     user_can_use_assist,
-    user_daily_runs_filter,
+    user_daily_quota_for_user,
     utc_day_window,
     viewer_can_read_runs,
     visible_runs,
@@ -240,14 +240,7 @@ def _monthly_budget_exhausted(db: Session, now: datetime) -> bool:
 
 def _user_quota(db: Session, user: User, now: datetime) -> AssistQuotaRead:
     day_start, resets_at = utc_day_window(now)
-    # Failed runs remain counted against daily limits (no quota refund on failure).
-    rows = (
-        db.query(AssistRun.mode, func.count(AssistRun.id))
-        .filter(AssistRun.user_id == user.id, user_daily_runs_filter(user, day_start))
-        .group_by(AssistRun.mode)
-        .all()
-    )
-    mode_counts: dict[str, int] = {str(mode): int(count) for mode, count in rows}
+    geolocate_used, prove_used = user_daily_quota_for_user(db, user, day_start=day_start)
     has_active = (
         db.query(AssistRun.id)
         .filter(AssistRun.user_id == user.id, AssistRun.status.in_(_ACTIVE_STATUSES))
@@ -255,9 +248,9 @@ def _user_quota(db: Session, user: User, now: datetime) -> AssistQuotaRead:
         is not None
     )
     return AssistQuotaRead(
-        geolocate_used=int(mode_counts.get("geolocate", 0)),
+        geolocate_used=geolocate_used,
         geolocate_limit=settings.geolocation_assist_daily_geolocate_limit,
-        prove_used=int(mode_counts.get("prove", 0)),
+        prove_used=prove_used,
         prove_limit=settings.geolocation_assist_daily_prove_limit,
         has_active_run=has_active,
         budget_exhausted=_monthly_budget_exhausted(db, now),
@@ -291,16 +284,8 @@ def _enforce_quotas(db: Session, *, user: User, mode: AssistMode, now: datetime)
             )
 
     if not user.is_admin:
-        user_mode_count = (
-            db.query(func.count(AssistRun.id))
-            .filter(
-                AssistRun.user_id == user.id,
-                AssistRun.mode == mode,
-                user_daily_runs_filter(user, day_start),
-            )
-            .scalar()
-            or 0
-        )
+        geolocate_used, prove_used = user_daily_quota_for_user(db, user, day_start=day_start)
+        user_mode_count = geolocate_used if mode == "geolocate" else prove_used
         mode_limit = (
             settings.geolocation_assist_daily_geolocate_limit
             if mode == "geolocate"

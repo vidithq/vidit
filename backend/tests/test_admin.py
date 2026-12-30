@@ -1454,9 +1454,25 @@ def test_reset_user_assist_quota_clears_daily_usage_and_keeps_runs(
             AssistRun(
                 user_id=regular_user.id,
                 mode="geolocate",
-                status="failed",
+                status="cancelled",
                 source_kind="link",
                 created_at=now - timedelta(minutes=5),
+            ),
+            # Exempt runs (failed and multiple_locations) do not consume personal daily quota.
+            AssistRun(
+                user_id=regular_user.id,
+                mode="geolocate",
+                status="failed",
+                source_kind="link",
+                created_at=now - timedelta(minutes=4),
+            ),
+            AssistRun(
+                user_id=regular_user.id,
+                mode="geolocate",
+                status="succeeded",
+                outcome="multiple_locations",
+                source_kind="link",
+                created_at=now - timedelta(minutes=3),
             ),
             AssistRun(
                 user_id=regular_user.id,
@@ -1515,7 +1531,7 @@ def test_reset_user_assist_quota_clears_daily_usage_and_keeps_runs(
     assert event.target["prove_cleared"] == 1
 
     # Past runs remain intact in the database.
-    assert db.query(AssistRun).filter(AssistRun.user_id == regular_user.id).count() == 4
+    assert db.query(AssistRun).filter(AssistRun.user_id == regular_user.id).count() == 6
 
     # Admin search and /assist/config both reflect 0/limit now.
     search_after = client.get(
@@ -1551,8 +1567,8 @@ def test_reset_user_assist_quota_clears_daily_usage_and_keeps_runs(
     config_next = client.get("/api/v1/assist/config", headers=login_as(client, regular_user))
     assert config_next.json()["quota"]["geolocate_used"] == 1
 
-    # Instance-wide global daily cap still applies after a per-user reset.
-    monkeypatch.setattr(settings, "geolocation_assist_global_daily_cap", 4)
+    # Instance-wide global daily cap still counts all runs created today after a per-user reset.
+    monkeypatch.setattr(settings, "geolocation_assist_global_daily_cap", 6)
     with pytest.raises(AssistQuotaExceededError):
         assist_service._enforce_quotas(
             db, user=regular_user, mode="geolocate", now=datetime.now(UTC)

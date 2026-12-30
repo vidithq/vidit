@@ -1594,26 +1594,72 @@ def test_structured_search_notes_parsed_and_retry_preserves_clip_ranges(
     assert submitted_clips[-1] == [{"start_s": 21.0, "end_s": 24.8}]
 
 
-def test_failed_runs_are_not_refunded_and_monthly_budget_caps_runs(
-    client, db, regular_user, monkeypatch
-):
+def test_exempt_runs_cap_and_monthly_budget_caps_runs(client, db, regular_user, monkeypatch):
+    from app.services.assist_reads import ASSIST_DAILY_QUOTA_EXEMPT_CAP
+
     _enable_assist(monkeypatch, geolocate_limit=1, global_cap=20)
     monkeypatch.setattr(settings, "geolocation_assist_monthly_budget_usd", 1.0)
     headers = login_as(client, regular_user)
     upload_id = _stage_image_upload(client, regular_user)
 
-    # Insert one failed run today: must still consume the daily geolocate quota (no refund).
-    db.add(
-        AssistRun(
-            user_id=regular_user.id,
-            mode="geolocate",
-            status="failed",
-            source_kind="link",
-            cost_usd=0.25,
+    monkeypatch.setattr(
+        assist_client,
+        "submit_job",
+        lambda req_payload, _zip, **_kw: assist_client.ProviderSubmitResponse(
+            job_id="job-after-exempt",
+            mode=req_payload["mode"],
+            status="queued",
             created_at=datetime.now(UTC),
-        )
+        ),
+    )
+
+    # Failed and multiple_locations runs do not consume personal daily quota up to the cap.
+    now = datetime.now(UTC)
+    db.add_all(
+        [
+            AssistRun(
+                user_id=regular_user.id,
+                mode="geolocate",
+                status="failed",
+                source_kind="link",
+                cost_usd=0.10,
+                created_at=now,
+            ),
+            AssistRun(
+                user_id=regular_user.id,
+                mode="geolocate",
+                status="succeeded",
+                outcome="multiple_locations",
+                source_kind="link",
+                cost_usd=0.15,
+                created_at=now,
+            ),
+        ]
     )
     db.commit()
+
+    cfg = client.get("/api/v1/assist/config", headers=headers)
+    assert cfg.status_code == 200
+    assert cfg.json()["quota"]["geolocate_used"] == 0
+
+    # Once exempt runs reach ASSIST_DAILY_QUOTA_EXEMPT_CAP + limit, daily quota blocks further runs.
+    for _ in range(ASSIST_DAILY_QUOTA_EXEMPT_CAP - 1):
+        db.add(
+            AssistRun(
+                user_id=regular_user.id,
+                mode="geolocate",
+                status="succeeded",
+                outcome="multiple_locations",
+                source_kind="link",
+                cost_usd=0.05,
+                created_at=now,
+            )
+        )
+    db.commit()
+
+    cfg_capped = client.get("/api/v1/assist/config", headers=headers)
+    assert cfg_capped.status_code == 200
+    assert cfg_capped.json()["quota"]["geolocate_used"] == 1
 
     blocked_daily = client.post(
         "/api/v1/assist/runs",
@@ -1623,22 +1669,22 @@ def test_failed_runs_are_not_refunded_and_monthly_budget_caps_runs(
     assert blocked_daily.status_code == 429
     assert error_code(blocked_daily) == "assist_quota_exceeded"
 
-    # Now push monthly spend past budget and check both config flag and prove refusal.
+    # Exempt runs still count toward monthly spend; pushing spend past budget blocks prove too.
     db.add(
         AssistRun(
             user_id=regular_user.id,
             mode="prove",
             status="succeeded",
             source_kind="link",
-            cost_usd=0.80,
-            created_at=datetime.now(UTC),
+            cost_usd=0.60,
+            created_at=now,
         )
     )
     db.commit()
 
-    cfg = client.get("/api/v1/assist/config", headers=headers)
-    assert cfg.status_code == 200
-    assert cfg.json()["quota"]["budget_exhausted"] is True
+    cfg_budget = client.get("/api/v1/assist/config", headers=headers)
+    assert cfg_budget.status_code == 200
+    assert cfg_budget.json()["quota"]["budget_exhausted"] is True
 
     blocked_budget = client.post(
         "/api/v1/assist/runs",
@@ -1651,6 +1697,95 @@ def test_failed_runs_are_not_refunded_and_monthly_budget_caps_runs(
     )
     assert blocked_budget.status_code == 429
     assert error_code(blocked_budget) == "assist_quota_exceeded"
+
+
+def test_multiple_locations_frees_quota_slot_once_finished(client, db, regular_user, monkeypatch):
+    _enable_assist(monkeypatch, geolocate_limit=1, global_cap=20)
+    headers = login_as(client, regular_user)
+    upload_1 = _stage_image_upload(client, regular_user, content=_jpeg((11, 22, 33)))
+    upload_2 = _stage_image_upload(client, regular_user, content=_jpeg((44, 55, 66)))
+
+    counter = 0
+
+    def fake_submit(req_payload, _zip, **_kw):
+        nonlocal counter
+        counter += 1
+        return assist_client.ProviderSubmitResponse(
+            job_id=f"job-multi-quota-{counter}",
+            mode=req_payload["mode"],
+            status="queued",
+            created_at=datetime.now(UTC),
+        )
+
+    monkeypatch.setattr(assist_client, "submit_job", fake_submit)
+
+    first = client.post(
+        "/api/v1/assist/runs",
+        json={"mode": "geolocate", "upload_id": upload_1},
+        headers=headers,
+    )
+    assert first.status_code == 201
+    run_id = first.json()["id"]
+
+    # While active, the run holds the single daily geolocate slot.
+    assert (
+        client.get("/api/v1/assist/config", headers=headers).json()["quota"]["geolocate_used"] == 1
+    )
+    blocked = client.post(
+        "/api/v1/assist/runs",
+        json={"mode": "geolocate", "upload_id": upload_2},
+        headers=headers,
+    )
+    assert blocked.status_code == 429
+    assert error_code(blocked) == "assist_quota_exceeded"
+
+    # Once the run finishes as multiple_locations, the daily slot is released.
+    monkeypatch.setattr(
+        assist_client,
+        "get_job",
+        lambda _jid: assist_client.ProviderJobStatus(
+            job_id="job-multi-quota-1",
+            mode="geolocate",
+            status="succeeded",
+            stage="package_result",
+            stage_detail=None,
+            progress=1.0,
+            outcome="multiple_locations",
+            created_at=datetime.now(UTC),
+            started_at=datetime.now(UTC),
+            finished_at=datetime.now(UTC),
+            duration_s=25.0,
+            error=None,
+        ),
+    )
+    monkeypatch.setattr(
+        assist_client,
+        "get_job_result",
+        lambda _jid: assist_client.ProviderJobResult(
+            outcome="multiple_locations",
+            json_body={
+                "outcome": "multiple_locations",
+                "text": "Submission combines unrelated locations.",
+                "shots": [{"label": "Scene A", "start_s": 0.0, "end_s": 4.0}],
+            },
+        ),
+    )
+    synced = client.get(f"/api/v1/assist/runs/{run_id}", headers=headers)
+    assert synced.status_code == 200
+    assert synced.json()["outcome"] == "multiple_locations"
+
+    assert (
+        client.get("/api/v1/assist/config", headers=headers).json()["quota"]["geolocate_used"] == 0
+    )
+    second = client.post(
+        "/api/v1/assist/runs",
+        json={"mode": "geolocate", "upload_id": upload_2},
+        headers=headers,
+    )
+    assert second.status_code == 201
+    assert (
+        client.get("/api/v1/assist/config", headers=headers).json()["quota"]["geolocate_used"] == 1
+    )
 
 
 def test_assist_sanitizes_context_neutralizes_filename_and_strips_step_telemetry(
