@@ -1,5 +1,10 @@
 import type { AssistRunCreate, AssistShotRead } from "@/lib/assist";
-import { ASSIST_MAX_MEDIA, ASSIST_MAX_CLIP_RANGES } from "@/lib/api-constants";
+import {
+  ASSIST_MAX_CLIP_RANGES,
+  ASSIST_MAX_MEDIA,
+  ASSIST_MAX_VIDEO_DURATION_S,
+  ASSIST_MIN_CLIP_DURATION_S,
+} from "@/lib/api-constants";
 import { safeHostname } from "@/lib/format";
 import type { Upload } from "@/lib/sources";
 import type { ClipChoice, Detection } from "./AssistClipPreview";
@@ -19,13 +24,82 @@ export interface AssistReusedRunMedia {
   status: Detection;
   shots: AssistShotRead[];
   detectionError?: string;
+  unplayable?: boolean;
 }
 
 export function normalizeClipRanges(ranges: Range[], duration: number): Range[] {
-  if (duration > 0 && ranges.length === 1 && ranges[0][0] === 0 && ranges[0][1] === duration) {
+  if (duration > 0 && ranges.length === 1 && ranges[0][0] <= 0.05 && ranges[0][1] >= duration - 0.05) {
     return [];
   }
   return ranges;
+}
+
+type VideoState = {
+  duration: number;
+  ranges: Range[];
+  status: Detection;
+  shots: AssistShotRead[];
+  unplayable?: boolean;
+};
+
+const MIN_CLIP_MS = Math.round(ASSIST_MIN_CLIP_DURATION_S * 1000);
+
+function clipBoundsInvalid(ranges: Range[], duration: number): boolean {
+  let prevEnd: number | null = null;
+  for (const [start, end] of ranges) {
+    if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0) return true;
+    if (Math.round((end - start) * 1000) < MIN_CLIP_MS) return true;
+    if (prevEnd !== null && start < prevEnd - 1e-3) return true;
+    if (duration > 0 && (start >= duration || end > duration + 0.5)) return true;
+    prevEnd = end;
+  }
+  return false;
+}
+
+function totalClipDuration(ranges: Range[]): number {
+  return ranges.reduce((sum, [start, end]) => sum + Math.max(0, end - start), 0);
+}
+
+/** Inline explanation when a video or its clip selection exceeds backend limits. */
+export function videoLimitError(video: VideoState): string | null {
+  if (video.unplayable || video.status === "rejected") return null;
+  if (video.duration > ASSIST_MAX_VIDEO_DURATION_S) {
+    const mins = Math.round(ASSIST_MAX_VIDEO_DURATION_S / 60);
+    return `Videos can be at most ${mins} minutes long. Remove this video or capture a frame instead.`;
+  }
+  if (video.ranges.length > ASSIST_MAX_CLIP_RANGES) {
+    return `Keep up to ${ASSIST_MAX_CLIP_RANGES} separate clips. Adjacent shots count as one clip.`;
+  }
+  if (video.ranges.length > 0 && clipBoundsInvalid(video.ranges, video.duration)) {
+    return `Each clip must be at least ${ASSIST_MIN_CLIP_DURATION_S} s and within the video duration.`;
+  }
+  if (video.ranges.length > 0 && totalClipDuration(video.ranges) > ASSIST_MAX_VIDEO_DURATION_S) {
+    const mins = Math.round(ASSIST_MAX_VIDEO_DURATION_S / 60);
+    return `Selected clips cannot exceed ${mins} minutes in total.`;
+  }
+  return null;
+}
+
+function inspectVideo(video: VideoState, requireSingleShotSelection: boolean): string | null {
+  if (video.unplayable) return "Unplayable video";
+  if (video.status === "rejected") return "Unsupported video";
+  if (video.duration > ASSIST_MAX_VIDEO_DURATION_S) return "Video too long";
+  if (video.status === "loading") return "Shot detection";
+  if (
+    video.status === "ready" &&
+    (requireSingleShotSelection || video.shots.length > 1) &&
+    !video.ranges.length
+  ) {
+    return "Select shots or edit clips";
+  }
+  if (video.ranges.length > ASSIST_MAX_CLIP_RANGES) return "Too many clips";
+  if (video.ranges.length > 0 && clipBoundsInvalid(video.ranges, video.duration)) {
+    return "Invalid clips";
+  }
+  if (video.ranges.length > 0 && totalClipDuration(video.ranges) > ASSIST_MAX_VIDEO_DURATION_S) {
+    return "Clips too long";
+  }
+  return null;
 }
 
 type FileInfo = {
@@ -42,6 +116,7 @@ export type Film = FileInfo &
     status: Detection;
     shots: AssistShotRead[];
     detectionError?: string;
+    unplayable?: boolean;
   };
 export type Asset = (FileInfo & { kind: "image" }) | Film;
 
@@ -86,21 +161,14 @@ export function inspect(value: AssistSourceValue) {
   if (!value.reusedRun) {
     if (!included.length) missing = "Source media";
     else if (included.length > ASSIST_MAX_MEDIA) missing = "Too many files";
-    if (video?.status === "loading") missing = "Shot detection";
-    else if (video?.status === "ready" && !video.ranges.length) missing = "Select shots or edit clips";
-    else if (video && video.ranges.length > ASSIST_MAX_CLIP_RANGES) missing = "Too many clips";
+    if (video) missing = inspectVideo(video, true) ?? missing;
   } else {
     const rr = value.reusedRun;
     if (rr.mediaCount + included.length > ASSIST_MAX_MEDIA) missing = "Too many files";
     if (reusedHasVideo) {
-      if (rr.status === "loading") missing = "Shot detection";
-      else if (rr.status === "ready" && rr.shots.length > 1 && !rr.ranges.length) {
-        missing = "Select shots or edit clips";
-      } else if (rr.ranges.length > ASSIST_MAX_CLIP_RANGES) missing = "Too many clips";
-    } else {
-      if (video?.status === "loading") missing = "Shot detection";
-      else if (video?.status === "ready" && !video.ranges.length) missing = "Select shots or edit clips";
-      else if (video && video.ranges.length > ASSIST_MAX_CLIP_RANGES) missing = "Too many clips";
+      missing = inspectVideo(rr, false) ?? missing;
+    } else if (video) {
+      missing = inspectVideo(video, true) ?? missing;
     }
   }
   return { videos, video, photos, included, missing };

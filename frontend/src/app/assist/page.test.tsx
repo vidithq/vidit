@@ -229,6 +229,14 @@ describe("Assist retry", () => {
       }),
     );
   });
+
+  it("blocks starting a run when latitude exceeds the 85-degree limit", async () => {
+    navState.search = "mode=prove&lat=87.5&lng=12.0";
+    render(<AssistPage />);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Latitude must be between -85° and 85°.");
+    expect(screen.getByRole("button", { name: "Build proof" })).toBeDisabled();
+  });
 });
 
 describe("Assist walkthroughs", () => {

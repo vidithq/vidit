@@ -20,6 +20,7 @@ import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { CountBadge } from "@/components/ui/CountBadge";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { FieldError } from "@/components/ui/ErrorNotice";
 import { Textarea } from "@/components/ui/Input";
 import { PageLoading, PageShell } from "@/components/ui/PageShell";
 import { Pill } from "@/components/ui/Pill";
@@ -36,6 +37,7 @@ import { useMutation } from "@/hooks/useMutation";
 import { useRequireAuth } from "@/hooks/useRequireAuth";
 import { useWalkthrough } from "@/hooks/useWalkthrough";
 import { apiFetch } from "@/lib/api";
+import { ASSIST_MAX_LATITUDE } from "@/lib/api-constants";
 import {
   ASSIST_CONTEXT_MAX_LEN,
   ASSIST_RADIUS_DEFAULT_M,
@@ -507,10 +509,15 @@ function AssistWorkspace() {
     shape === "polygon"
       ? drawHistory.state.vertices.length > 0
       : lat.trim().length > 0 || lng.trim().length > 0;
+  const latitudeOutOfRange =
+    shape === "polygon"
+      ? drawHistory.state.vertices.some(([, latVal]) => Math.abs(latVal) > ASSIST_MAX_LATITUDE)
+      : pair !== null && Math.abs(pair.lat) > ASSIST_MAX_LATITUDE;
   const locationValid =
-    shape === "point"
+    !latitudeOutOfRange &&
+    (shape === "point"
       ? pair !== null
-      : !hasAreaInput || (shape === "circle" ? pair !== null : drawReady(drawHistory.state));
+      : !hasAreaInput || (shape === "circle" ? pair !== null : drawReady(drawHistory.state)));
 
   const activeRanges = source.reusedRun?.videoUrl
     ? normalizeClipRanges(source.reusedRun.ranges, source.reusedRun.duration)
@@ -565,8 +572,9 @@ function AssistWorkspace() {
   if (!locationValid) {
     missing.push({
       key: "location",
-      label:
-        shape === "point"
+      label: latitudeOutOfRange
+        ? `Latitude between -${ASSIST_MAX_LATITUDE}° and ${ASSIST_MAX_LATITUDE}°`
+        : shape === "point"
           ? "Target location"
           : shape === "polygon"
             ? "Closed search polygon"
@@ -676,6 +684,11 @@ function AssistWorkspace() {
                 : undefined
             }
           />
+        )}
+        {latitudeOutOfRange && (
+          <FieldError alert>
+            Latitude must be between -{ASSIST_MAX_LATITUDE}° and {ASSIST_MAX_LATITUDE}°.
+          </FieldError>
         )}
       </div>
 

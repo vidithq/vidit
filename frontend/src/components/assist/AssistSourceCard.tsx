@@ -17,8 +17,8 @@ import { SourceLabel } from "@/components/ui/SourceLabel";
 import { cn } from "@/lib/cn";
 import { Item } from "@/components/ui/Item";
 import { Pill } from "@/components/ui/Pill";
-import { errorMessage } from "@/lib/api";
-import { ASSIST_MAX_MEDIA, ASSIST_MAX_CLIP_RANGES, SOURCE_URL_MAX_LEN } from "@/lib/api-constants";
+import { ApiError, errorMessage } from "@/lib/api";
+import { ASSIST_MAX_MEDIA, ASSIST_MAX_VIDEO_DURATION_S, SOURCE_URL_MAX_LEN } from "@/lib/api-constants";
 import { detectAssistShots, formatTimecode } from "@/lib/assist";
 import { parseHttp, pluralNoun } from "@/lib/format";
 import { importSourceFile, isAssistLink, uploadVideoFrame } from "@/lib/sources";
@@ -29,6 +29,7 @@ import {
   emptyAssistSource,
   inspect,
   sourceGroups,
+  videoLimitError,
   type Asset,
   type Film,
   type AssistSourceValue,
@@ -101,19 +102,32 @@ export function AssistSourceCard({
     if (!pendingId) return;
     const controller = new AbortController();
     const { signal } = controller;
-    function finish(shots: Film["shots"], duration?: number, detectionError?: string) {
+    function finish(
+      shots: Film["shots"],
+      duration?: number,
+      detectionError?: string,
+      rejected = false,
+    ) {
       if (signal.aborted) return;
       const current = state.current;
       const items = current.items.map((item): Asset => {
         if (item.id !== pendingId || item.kind !== "video") return item;
         const length = duration || item.duration;
+        const status: Film["status"] = detectionError ? (rejected ? "rejected" : "failed") : "ready";
+        const canSelectAll = !rejected && length > 0 && length <= ASSIST_MAX_VIDEO_DURATION_S;
         return {
           ...item,
           duration: length,
           shots,
           detectionError,
-          status: detectionError ? "failed" : "ready",
-          ranges: item.ranges.length ? item.ranges : shots.length > 1 || !length ? [] : [[0, length]],
+          status,
+          ranges: rejected
+            ? []
+            : item.ranges.length
+              ? item.ranges
+              : shots.length > 1 || !canSelectAll
+                ? []
+                : [[0, length]],
         };
       });
       state.current = { ...current, items };
@@ -121,7 +135,14 @@ export function AssistSourceCard({
     }
     void detectAssistShots({ upload_id: pendingId }, { signal })
       .then((result) => finish(result.shots ?? [], result.duration_s))
-      .catch((err) => finish([], undefined, errorMessage(err, "Shot detection failed.")));
+      .catch((err) =>
+        finish(
+          [],
+          undefined,
+          errorMessage(err, "Shot detection failed."),
+          err instanceof ApiError && (err.status === 400 || err.status === 413),
+        ),
+      );
     return () => controller.abort();
   }, [pendingId]);
 
@@ -131,12 +152,19 @@ export function AssistSourceCard({
     if (!pendingReusedRunId) return;
     const controller = new AbortController();
     const { signal } = controller;
-    function finish(shots: Film["shots"], duration?: number, detectionError?: string) {
+    function finish(
+      shots: Film["shots"],
+      duration?: number,
+      detectionError?: string,
+      rejected = false,
+    ) {
       if (signal.aborted) return;
       const current = state.current;
       const rr = current.reusedRun;
       if (!rr || rr.runId !== pendingReusedRunId) return;
       const length = duration || rr.duration;
+      const status: Film["status"] = detectionError ? (rejected ? "rejected" : "failed") : "ready";
+      const canSelectAll = !rejected && length > 0 && length <= ASSIST_MAX_VIDEO_DURATION_S;
       state.current = {
         ...current,
         reusedRun: {
@@ -144,15 +172,28 @@ export function AssistSourceCard({
           duration: length,
           shots,
           detectionError,
-          status: detectionError ? "failed" : "ready",
-          ranges: rr.ranges.length ? rr.ranges : shots.length > 1 || !length ? [] : [[0, length]],
+          status,
+          ranges: rejected
+            ? []
+            : rr.ranges.length
+              ? rr.ranges
+              : shots.length > 1 || !canSelectAll
+                ? []
+                : [[0, length]],
         },
       };
       changeRef.current(state.current);
     }
     void detectAssistShots({ run_id: pendingReusedRunId }, { signal })
       .then((result) => finish(result.shots ?? [], result.duration_s))
-      .catch((err) => finish([], undefined, errorMessage(err, "Shot detection failed.")));
+      .catch((err) =>
+        finish(
+          [],
+          undefined,
+          errorMessage(err, "Shot detection failed."),
+          err instanceof ApiError && (err.status === 400 || err.status === 413),
+        ),
+      );
     return () => controller.abort();
   }, [pendingReusedRunId]);
   function updateVideo(fields: Partial<Film>) {
@@ -427,10 +468,20 @@ export function AssistSourceCard({
                 reusedRun: {
                   ...reusedRun,
                   duration,
-                  ...(reusedRun.status === "failed" && !reusedRun.ranges.length
+                  ...(reusedRun.status === "failed" &&
+                  !reusedRun.ranges.length &&
+                  duration <= ASSIST_MAX_VIDEO_DURATION_S
                     ? { ranges: [[0, duration]] }
                     : {}),
                 },
+              });
+            }
+          }}
+          onPlaybackError={(unplayable) => {
+            if (Boolean(reusedRun.unplayable) !== unplayable) {
+              set({
+                ...state.current,
+                reusedRun: { ...reusedRun, unplayable },
               });
             }
           }}
@@ -449,10 +500,8 @@ export function AssistSourceCard({
           }
         />
       )}
-      {reusedRun.ranges.length > ASSIST_MAX_CLIP_RANGES && (
-        <FieldError alert>
-          Keep up to {ASSIST_MAX_CLIP_RANGES} separate clips. Adjacent shots count as one clip.
-        </FieldError>
+      {reusedRun.videoUrl && videoLimitError(reusedRun) && (
+        <FieldError alert>{videoLimitError(reusedRun)}</FieldError>
       )}
     </div>
   );
@@ -465,7 +514,15 @@ export function AssistSourceCard({
       detectionError={video.detectionError}
       onDuration={(duration) => {
         if (!video.duration && duration > 0)
-          updateVideo({ duration, ...(video.status === "failed" ? { ranges: [[0, duration]] } : {}) });
+          updateVideo({
+            duration,
+            ...(video.status === "failed" && duration <= ASSIST_MAX_VIDEO_DURATION_S
+              ? { ranges: [[0, duration]] }
+              : {}),
+          });
+      }}
+      onPlaybackError={(unplayable) => {
+        if (Boolean(video.unplayable) !== unplayable) updateVideo({ unplayable });
       }}
       shots={video.shots}
       choice={video}
@@ -573,10 +630,8 @@ export function AssistSourceCard({
           </div>
         )}
         {!reusedHasVideo && video?.source === link && player}
-        {!reusedHasVideo && video && video.source === link && video.ranges.length > ASSIST_MAX_CLIP_RANGES && (
-          <FieldError alert>
-            Keep up to {ASSIST_MAX_CLIP_RANGES} separate clips. Adjacent shots count as one clip.
-          </FieldError>
+        {!reusedHasVideo && video && video.source === link && videoLimitError(video) && (
+          <FieldError alert>{videoLimitError(video)}</FieldError>
         )}
         {gallery(photos.filter((photo) => photo.source === link))}
       </section>
