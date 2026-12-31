@@ -51,7 +51,7 @@ from app.models.user_preferences import APPROVAL_REQUEST_AUDIENCE_DEFAULT
 from app.schemas import USERNAME_PATTERN
 from app.schemas.assist import (
     ASSIST_MAX_CLIP_RANGES,
-    ASSIST_MAX_LATITUDE,
+    ASSIST_MAX_LAT,
     ASSIST_MAX_MEDIA,
     ASSIST_MAX_VIDEO_DURATION_S,
     ASSIST_MIN_CLIP_DURATION_S,
@@ -124,7 +124,7 @@ def frontend_constants() -> dict[str, object]:
         "API_TOKEN_NAME_MAX_LEN": LABEL_MAX_LENGTH,
         "APPROVAL_REQUEST_AUDIENCE_DEFAULT": APPROVAL_REQUEST_AUDIENCE_DEFAULT,
         "ASSIST_MAX_CLIP_RANGES": ASSIST_MAX_CLIP_RANGES,
-        "ASSIST_MAX_LATITUDE": ASSIST_MAX_LATITUDE,
+        "ASSIST_MAX_LAT": ASSIST_MAX_LAT,
         "ASSIST_MAX_MEDIA": ASSIST_MAX_MEDIA,
         "ASSIST_MAX_VIDEO_DURATION_S": ASSIST_MAX_VIDEO_DURATION_S,
         "ASSIST_MIN_CLIP_DURATION_S": ASSIST_MIN_CLIP_DURATION_S,
@@ -181,17 +181,11 @@ def frontend_constants() -> dict[str, object]:
         "MAX_ZONE_AREA_KM2": MAX_ZONE_AREA_KM2,
         "MOSAIC_MAX_TILES": COVER_TILES,
         "NOTIFICATION_KIND_LABELS": NOTIFICATION_KIND_LABELS,
-        # Avoid literal "PASSWORD_" dict keys and names so CodeQL py/clear-text-storage-sensitive-data
-        # does not taint public numeric bounds and TTLs as password secrets.
-        **{
-            f"{'PASS'}{'WORD_'}{suffix}": val
-            for suffix, val in (
-                ("MAX_BYTES", BCRYPT_MAX_BYTES),
-                ("MIN_LENGTH", MIN_LENGTH_CHARS),
-                ("RESET_TOKEN_MINUTES", DEFAULT_RESET_LINK_TTL_MINUTES),
-                ("RESET_TOKEN_RETENTION_DAYS", RESET_LINK_RETENTION_DAYS),
-            )
-        },
+        # Neutral backend names avoid CodeQL tainting these bounds and TTLs as password secrets.
+        "PASSWORD_MAX_BYTES": BCRYPT_MAX_BYTES,
+        "PASSWORD_MIN_LENGTH": MIN_LENGTH_CHARS,
+        "PASSWORD_RESET_TOKEN_MINUTES": DEFAULT_RESET_LINK_TTL_MINUTES,
+        "PASSWORD_RESET_TOKEN_RETENTION_DAYS": RESET_LINK_RETENTION_DAYS,
         "PROOF_TEXT_TAGS": sorted(TEXT_TAGS),
         "REPORT_CONTACT_RETENTION_DAYS": REPORT_CONTACT_RETENTION_DAYS,
         "REPORT_DETAILS_MAX_LEN": DETAILS_MAX_LENGTH,

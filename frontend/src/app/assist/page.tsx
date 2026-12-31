@@ -37,7 +37,7 @@ import { useMutation } from "@/hooks/useMutation";
 import { useRequireAuth } from "@/hooks/useRequireAuth";
 import { useWalkthrough } from "@/hooks/useWalkthrough";
 import { apiFetch } from "@/lib/api";
-import { ASSIST_MAX_LATITUDE } from "@/lib/api-constants";
+import { ASSIST_MAX_LAT } from "@/lib/api-constants";
 import {
   ASSIST_CONTEXT_MAX_LEN,
   ASSIST_RADIUS_DEFAULT_M,
@@ -511,8 +511,8 @@ function AssistWorkspace() {
       : lat.trim().length > 0 || lng.trim().length > 0;
   const latitudeOutOfRange =
     shape === "polygon"
-      ? drawHistory.state.vertices.some(([, latVal]) => Math.abs(latVal) > ASSIST_MAX_LATITUDE)
-      : pair !== null && Math.abs(pair.lat) > ASSIST_MAX_LATITUDE;
+      ? drawHistory.state.vertices.some(([, latVal]) => Math.abs(latVal) > ASSIST_MAX_LAT)
+      : pair !== null && Math.abs(pair.lat) > ASSIST_MAX_LAT;
   const locationValid =
     !latitudeOutOfRange &&
     (shape === "point"
@@ -573,7 +573,7 @@ function AssistWorkspace() {
     missing.push({
       key: "location",
       label: latitudeOutOfRange
-        ? `Latitude between -${ASSIST_MAX_LATITUDE}° and ${ASSIST_MAX_LATITUDE}°`
+        ? `Latitude between -${ASSIST_MAX_LAT}° and ${ASSIST_MAX_LAT}°`
         : shape === "point"
           ? "Target location"
           : shape === "polygon"
@@ -687,7 +687,7 @@ function AssistWorkspace() {
         )}
         {latitudeOutOfRange && (
           <FieldError alert>
-            Latitude must be between -{ASSIST_MAX_LATITUDE}° and {ASSIST_MAX_LATITUDE}°.
+            Latitude must be between -{ASSIST_MAX_LAT}° and {ASSIST_MAX_LAT}°.
           </FieldError>
         )}
       </div>
