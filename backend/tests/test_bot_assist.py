@@ -689,6 +689,7 @@ def test_parse_assist_command_prove_with_clip_ranges():
         ("@ViditBot geolocate 0:10-0:10", "after start time"),
         ("@ViditBot geolocate 0:10-0:25, 0:20-0:30", "overlap"),
         ("@ViditBot geolocate 0:75-0:90", "Invalid timestamp"),
+        ("@ViditBot geolocate 0:00-10:01", "10 minutes"),
         (
             "@ViditBot geolocate " + " ".join(f"{i}:00-{i}:10" for i in range(21)),
             "at most 20",

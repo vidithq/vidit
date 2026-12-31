@@ -2,9 +2,17 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { ApiError } from "@/lib/api";
 import type { AssistShotsRead } from "@/lib/assist";
 import { AssistSourceCard } from "./AssistSourceCard";
-import { asset, assistInput, inspect, emptyAssistSource, type AssistSourceValue } from "./assistMedia";
+import {
+  asset,
+  assistInput,
+  inspect,
+  normalizeClipRanges,
+  emptyAssistSource,
+  type AssistSourceValue,
+} from "./assistMedia";
 
 const apiMocks = vi.hoisted(() => ({
   importSourceFile: vi.fn(),
@@ -537,5 +545,83 @@ describe("Post links", () => {
     typeLink(telegram);
     click("Import");
     expect(await screen.findByRole("alert")).toHaveTextContent("one video at most");
+  });
+
+  it("blocks proceeding when shot detection rejects a video with HTTP 400", async () => {
+    apiMocks.importSourceFile.mockResolvedValueOnce(stagedUpload("too-long-1", "video", ["video"]));
+    apiMocks.detectAssistShots.mockRejectedValueOnce(
+      new ApiError("video duration 720.0s exceeds maximum of 600s", 400),
+    );
+
+    const latest: { current: AssistSourceValue } = { current: initialSourceValue() };
+    render(
+      <Harness
+        onValue={(v) => {
+          latest.current = v;
+        }}
+      />,
+    );
+    fireEvent.change(screen.getByLabelText(LINK_LABEL), { target: { value: POST } });
+    fireEvent.click(screen.getByRole("button", { name: "Import" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "video duration 720.0s exceeds maximum of 600s",
+    );
+    expect(screen.queryByRole("button", { name: "Retry detection" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Edit clips" })).toBeDisabled();
+    expect(inspect(latest.current).missing).toBe("Unsupported video");
+  });
+
+  it("blocks proceeding when a video exceeds the 10-minute limit, fails playback, or has invalid clips", async () => {
+    apiMocks.importSourceFile.mockResolvedValueOnce(stagedUpload("vid-guard", "video", ["video"]));
+    apiMocks.detectAssistShots.mockRejectedValueOnce(new Error("Shot detection timed out on this video."));
+
+    const latest: { current: AssistSourceValue } = { current: initialSourceValue() };
+    const { container } = render(
+      <Harness
+        onValue={(v) => {
+          latest.current = v;
+        }}
+      />,
+    );
+    fireEvent.change(screen.getByLabelText(LINK_LABEL), { target: { value: POST } });
+    fireEvent.click(screen.getByRole("button", { name: "Import" }));
+    await screen.findByText("Shot detection timed out on this video.");
+
+    const videoEl = container.querySelector("video")!;
+    Object.defineProperty(videoEl, "duration", { configurable: true, value: 605 });
+    fireEvent.loadedMetadata(videoEl);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("at most 10 minutes long");
+    expect(screen.getByRole("button", { name: "Edit clips" })).toBeDisabled();
+    expect(inspect(latest.current).missing).toBe("Video too long");
+
+    fireEvent.error(videoEl);
+    await waitFor(() => {
+      expect(inspect(latest.current).missing).toBe("Unplayable video");
+    });
+
+    const baseVideo = asset(stagedUpload("v-check", "video", ["video"]), POST);
+    if (baseVideo.kind !== "video") throw new Error("expected video");
+    // A browser playback error does not block submission when server shot detection succeeded.
+    expect(
+      inspect({
+        link: POST,
+        items: [{ ...baseVideo, status: "ready", duration: 20, ranges: [[0, 10]], unplayable: true }],
+      }).missing,
+    ).toBeNull();
+    expect(
+      inspect({
+        link: POST,
+        items: [{ ...baseVideo, status: "ready", duration: 20, ranges: [[1, 1.02]] }],
+      }).missing,
+    ).toBe("Invalid clips");
+    expect(
+      inspect({
+        link: POST,
+        items: [{ ...baseVideo, status: "ready", duration: 20, ranges: [[0, 601]] }],
+      }).missing,
+    ).toBe("Invalid clips");
+    expect(normalizeClipRanges([[0, 457.9]], 457.921)).toEqual([]);
   });
 });

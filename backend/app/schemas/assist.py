@@ -21,6 +21,9 @@ from app.schemas.source import ClipRange, validate_ordered_clips
 ASSIST_CONTEXT_MAX_LENGTH = 3000
 ASSIST_MAX_CLIP_RANGES = MAX_CLIPS_PER_SOURCE
 ASSIST_MAX_MEDIA = 10
+ASSIST_MAX_VIDEO_DURATION_S = 600
+ASSIST_MIN_CLIP_DURATION_S = 0.05
+ASSIST_MAX_LAT = 85
 AssistClipRange = ClipRange
 
 
@@ -162,7 +165,22 @@ class AssistRunCreate(BaseModel):
     def _ordered_clip_ranges(
         cls, ranges: list[AssistClipRange] | None
     ) -> list[AssistClipRange] | None:
-        return validate_ordered_clips(ranges)
+        validated = validate_ordered_clips(ranges)
+        if validated is None:
+            return None
+        total_duration_s = 0.0
+        for item in validated:
+            duration_s = item.end_s - item.start_s
+            if duration_s < ASSIST_MIN_CLIP_DURATION_S - 1e-6:
+                raise ValueError(
+                    f"Each clip must be at least {ASSIST_MIN_CLIP_DURATION_S:.2f} seconds long."
+                )
+            total_duration_s += duration_s
+        if total_duration_s > ASSIST_MAX_VIDEO_DURATION_S:
+            raise ValueError(
+                f"Total clip duration cannot exceed {ASSIST_MAX_VIDEO_DURATION_S} seconds."
+            )
+        return validated
 
     @model_validator(mode="after")
     def _one_media_input(self) -> Self:

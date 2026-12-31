@@ -65,6 +65,7 @@ from app.schemas.admin import (
 )
 from app.schemas.assist import (
     ASSIST_CONTEXT_MAX_LENGTH,
+    ASSIST_MAX_LAT,
     ASSIST_MAX_MEDIA,
     AssistAreaRead,
     AssistCandidateRead,
@@ -166,7 +167,7 @@ _ALLOWED_STEP_METRIC_KEYS: frozenset[str] = frozenset(
     }
 )
 _ACTIVE_RUN_COST_RESERVE_USD: dict[str, float] = {"geolocate": 2.50, "prove": 0.50}
-_MAX_MERCATOR_LAT = 85.0
+_MAX_MERCATOR_LAT = float(ASSIST_MAX_LAT)
 _STALE_RUN_TIMEOUT = timedelta(minutes=45)
 
 

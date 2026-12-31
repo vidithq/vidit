@@ -8,6 +8,7 @@ import { Dialog } from "@/components/ui/Dialog";
 import { RemoveButton } from "@/components/ui/RemoveButton";
 import { FieldError } from "@/components/ui/ErrorNotice";
 import { VideoPlayer } from "@/components/ui/VideoPlayer";
+import { ASSIST_MAX_VIDEO_DURATION_S } from "@/lib/api-constants";
 import { formatTimecode, formatShotRangeLabel, type AssistShotRead } from "@/lib/assist";
 import { cn } from "@/lib/cn";
 
@@ -48,7 +49,7 @@ function paint(base: Range[], a: number, b: number, add: boolean) {
 
 type Stroke = { anchor: number; add: boolean; base: Range[]; pointer: number; last: number };
 
-export type Detection = "loading" | "ready" | "failed";
+export type Detection = "loading" | "ready" | "failed" | "rejected";
 
 export function AssistClipPreview({
   src,
@@ -60,6 +61,7 @@ export function AssistClipPreview({
   detectionError,
   label,
   onDuration,
+  onPlaybackError,
   onRemove,
   onCaptureFrame,
 }: {
@@ -71,6 +73,7 @@ export function AssistClipPreview({
   status: Detection;
   detectionError?: string;
   onDuration: (duration: number) => void;
+  onPlaybackError?: (failed: boolean) => void;
   label: ReactNode;
   onRemove: () => void;
   onCaptureFrame?: () => void;
@@ -175,19 +178,23 @@ export function AssistClipPreview({
     marks[i],
   ]);
   if (selected) gradient.push("rgba(255,255,255,.25) " + (ranges.at(-1)![1] * 100) / duration + "% 100%");
+  const rejected = status === "rejected";
+  const tooLong = duration > ASSIST_MAX_VIDEO_DURATION_S;
   const actions = (
     <div className="flex flex-wrap items-center justify-between gap-1.5">
       <span className="text-xs tabular-nums text-neutral-300" aria-live="polite">
         {busy
           ? ""
-          : selected
-            ? summary + " · " + durationLabel(ranges)
-            : status === "failed" || !hasShots
-              ? "Full video"
-              : "No shots selected"}
+          : rejected || tooLong
+            ? "Video not supported"
+            : selected
+              ? summary + " · " + durationLabel(ranges)
+              : status === "failed" || !hasShots
+                ? "Full video"
+                : "No shots selected"}
       </span>
       <div className="flex flex-wrap gap-1">
-        {!all && selected && !busy && (
+        {!all && selected && !busy && !rejected && !tooLong && (
           <Button
             action={playing ? "cancel" : "play"}
             variant="ghost"
@@ -201,7 +208,7 @@ export function AssistClipPreview({
         <Button
           variant="secondary"
           action="filter"
-          disabled={busy || failed || !duration}
+          disabled={busy || failed || rejected || tooLong || !duration}
           onClick={() => {
             stop();
             setEditAt(video()?.currentTime ?? 0);
@@ -248,6 +255,7 @@ export function AssistClipPreview({
           }}
           onLoadedMetadataCapture={(e) => {
             setFailed(false);
+            onPlaybackError?.(false);
             if (
               e.target instanceof HTMLVideoElement &&
               Number.isFinite(e.target.duration) &&
@@ -255,7 +263,10 @@ export function AssistClipPreview({
             )
               onDuration(Math.round(e.target.duration * 1000) / 1000);
           }}
-          onErrorCapture={() => setFailed(true)}
+          onErrorCapture={() => {
+            setFailed(true);
+            onPlaybackError?.(true);
+          }}
           onPointerDownCapture={(e) => {
             if (e.target instanceof Element && e.target.closest("media-time-range")) setPlaying(false);
           }}
@@ -391,17 +402,24 @@ export function AssistClipPreview({
               ))}
             </div>
           </div>
+        ) : rejected ? (
+          <div className="space-y-2 lg:pt-1">
+            <FieldError alert>{detectionError || "This video cannot be analyzed."}</FieldError>
+            <p className="text-xs text-neutral-400">
+              Remove this video or capture a frame instead.
+            </p>
+          </div>
         ) : (
           <div className="space-y-2 lg:pt-1">
             <h3 className="text-sm font-medium text-neutral-100">
               {status === "failed" ? detectionError || "Shot detection failed" : "No cuts detected"}
             </h3>
-            {status === "failed" && (
+            {status === "failed" && !tooLong && (
               <Button variant="ghost" action="retry" onClick={onRetry}>
                 Retry detection
               </Button>
             )}
-            {!all && duration > 0 && (
+            {!all && duration > 0 && !tooLong && (
               <Button variant="ghost" action="revert" onClick={() => apply(full)}>
                 Use full video
               </Button>

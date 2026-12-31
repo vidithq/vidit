@@ -21,6 +21,8 @@ from app.schemas.assist import (
     ASSIST_CONTEXT_MAX_LENGTH,
     ASSIST_MAX_CLIP_RANGES,
     ASSIST_MAX_MEDIA,
+    ASSIST_MAX_VIDEO_DURATION_S,
+    ASSIST_MIN_CLIP_DURATION_S,
     AssistClipRange,
     AssistRelatedRunRead,
     AssistRunCreate,
@@ -202,6 +204,7 @@ def _extract_clip_ranges(
     ordered = sorted(raw_pairs, key=lambda pair: (pair[0], pair[1]))
     ranges: list[AssistClipRange] = []
     prev_end: float | None = None
+    total_dur = 0.0
     for start_s, end_s in ordered:
         if end_s <= start_s:
             return (
@@ -209,8 +212,21 @@ def _extract_clip_ranges(
                 cleaned_note,
                 f"End time must be after start time ({format_timecode(start_s)} -> {format_timecode(end_s)}).",
             )
+        if end_s - start_s < ASSIST_MIN_CLIP_DURATION_S - 1e-6:
+            return (
+                (),
+                cleaned_note,
+                f"Each timestamp range must be at least {ASSIST_MIN_CLIP_DURATION_S:.2f} seconds long.",
+            )
         if prev_end is not None and start_s < prev_end - 1e-3:
             return (), cleaned_note, "Timestamp ranges must not overlap."
+        total_dur += end_s - start_s
+        if total_dur > ASSIST_MAX_VIDEO_DURATION_S:
+            return (
+                (),
+                cleaned_note,
+                f"Total clip duration cannot exceed {ASSIST_MAX_VIDEO_DURATION_S // 60} minutes.",
+            )
         ranges.append(AssistClipRange(start_s=start_s, end_s=end_s))
         prev_end = end_s
     return tuple(ranges), cleaned_note, None
