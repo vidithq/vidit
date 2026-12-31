@@ -62,7 +62,7 @@ function totalClipDuration(ranges: Range[]): number {
 
 /** Inline explanation when a video or its clip selection exceeds backend limits. */
 export function videoLimitError(video: VideoState): string | null {
-  if (video.unplayable || video.status === "rejected") return null;
+  if ((video.unplayable && video.status === "failed") || video.status === "rejected") return null;
   if (video.duration > ASSIST_MAX_VIDEO_DURATION_S) {
     const mins = Math.round(ASSIST_MAX_VIDEO_DURATION_S / 60);
     return `Videos can be at most ${mins} minutes long. Remove this video or capture a frame instead.`;
@@ -81,8 +81,8 @@ export function videoLimitError(video: VideoState): string | null {
 }
 
 function inspectVideo(video: VideoState, requireSingleShotSelection: boolean): string | null {
-  if (video.unplayable) return "Unplayable video";
   if (video.status === "rejected") return "Unsupported video";
+  if (video.unplayable && video.status === "failed") return "Unplayable video";
   if (video.duration > ASSIST_MAX_VIDEO_DURATION_S) return "Video too long";
   if (video.status === "loading") return "Shot detection";
   if (

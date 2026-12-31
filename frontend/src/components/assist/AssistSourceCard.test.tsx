@@ -603,6 +603,13 @@ describe("Post links", () => {
 
     const baseVideo = asset(stagedUpload("v-check", "video", ["video"]), POST);
     if (baseVideo.kind !== "video") throw new Error("expected video");
+    // A browser playback error does not block submission when server shot detection succeeded.
+    expect(
+      inspect({
+        link: POST,
+        items: [{ ...baseVideo, status: "ready", duration: 20, ranges: [[0, 10]], unplayable: true }],
+      }).missing,
+    ).toBeNull();
     expect(
       inspect({
         link: POST,
