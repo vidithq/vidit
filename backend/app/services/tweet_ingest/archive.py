@@ -206,11 +206,12 @@ def download_cdn_media(parsed: ParsedMedia, *, client: httpx.Client | None = Non
     )
     last_too_large: MediaTooLarge | None = None
     for url in candidates:
+
+        def _fetch(target_url: str = url) -> bytes:
+            return _read_cdn_media(target_url, max_bytes=max_bytes, client=client)
+
         try:
-            return retrying(
-                lambda u=url: _read_cdn_media(u, max_bytes=max_bytes, client=client),
-                what=url,
-            )
+            return retrying(_fetch, what=url)
         except MediaTooLarge as exc:
             last_too_large = exc
     assert last_too_large is not None
