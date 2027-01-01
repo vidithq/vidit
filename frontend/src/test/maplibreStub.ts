@@ -19,7 +19,12 @@ const mapMethods = {
   flyTo: vi.fn(),
   getZoom: vi.fn(() => 4),
   getCenter: vi.fn(() => ({ lat: 45, lng: 0, toArray: () => [0, 45] })),
-  getBounds: vi.fn(() => ({
+  getBounds: vi.fn((): {
+    getSouth: () => number;
+    getWest: () => number;
+    getNorth: () => number;
+    getEast: () => number;
+  } => ({
     getSouth: () => -85,
     getWest: () => -180,
     getNorth: () => 85,

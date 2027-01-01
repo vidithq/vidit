@@ -5,6 +5,7 @@ import MapGL, { AttributionControl, NavigationControl, useMap } from "react-map-
 import "maplibre-gl/dist/maplibre-gl.css";
 import type { StyleSpecification } from "maplibre-gl";
 
+import { getRuntimeConfig } from "@/lib/runtimeConfig";
 import { useTheme } from "@/lib/theme";
 import type { CoordinatePair } from "@/lib/coordinates";
 import type { MapBounds } from "@/lib/viewport";
@@ -15,6 +16,13 @@ import { BasemapControl } from "./BasemapControl";
 import { BasemapFailureNotice } from "./BasemapFailureNotice";
 import { CoordinateGrid } from "./CoordinateGrid";
 import { EventClusterLayers } from "./EventClusterLayers";
+import { GoogleSatelliteAttribution } from "./GoogleSatelliteAttribution";
+import {
+  createGoogleSatelliteSession,
+  getCachedGoogleSatelliteSession,
+  googleSatelliteStyle,
+  type GoogleTilesSession,
+} from "./googleTiles";
 import { GoToCoordinatesControl } from "./GoToCoordinatesControl";
 import type { MapSite } from "./layers";
 import {
@@ -78,11 +86,11 @@ interface MapProps {
  *  MapLibre's diff, which keeps the overlays (`carryOverlays`) and turns an option change into
  *  `setLayoutProperty` and `setFilter` calls. The first swap rebuilds from scratch: a diff against
  *  a style still loading would fail and fall back to the same rebuild, with a console warning. */
-function BasemapStyle({ style }: { style: StyleSpecification }) {
+function BasemapStyle({ style }: { style: StyleSpecification | null }) {
   const { current: map } = useMap();
   const applied = useRef<StyleSpecification | null>(null);
   useEffect(() => {
-    if (!map || applied.current === style) return;
+    if (!map || !style || applied.current === style) return;
     const first = applied.current === null;
     applied.current = style;
     map.getMap().setStyle(style, { diff: !first, transformStyle: carryOverlays });
@@ -136,7 +144,52 @@ export default function Map({
   const [overlaysLoading, setOverlaysLoading] = useState(false);
   const presetId = resolvePreset(basemap.preset, theme);
   const { brightness } = BASEMAP_PRESETS[presetId];
-  const basemapStyle = useMemo(() => BASEMAP_PRESETS[presetId].style(basemap), [presetId, basemap]);
+  const googleMapTilesApiKey = getRuntimeConfig().googleMapTilesApiKey;
+  const hasGoogleSatellite = googleMapTilesApiKey.length > 0;
+  const usesGoogleSatellite = presetId === "satellite" && hasGoogleSatellite;
+  const [googleSession, setGoogleSession] = useState<GoogleTilesSession | null>(() =>
+    hasGoogleSatellite ? getCachedGoogleSatelliteSession(googleMapTilesApiKey) : null,
+  );
+  const [googleSessionFailed, setGoogleSessionFailed] = useState(false);
+
+  useEffect(() => {
+    if (!usesGoogleSatellite) return;
+    let live = true;
+    let refreshTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const ensureSession = () => {
+      createGoogleSatelliteSession(googleMapTilesApiKey).then(
+        (session) => {
+          if (!live) return;
+          setGoogleSession(session);
+          setGoogleSessionFailed(false);
+          const refreshInMs = Math.min(
+            Math.max(session.expiryMs - Date.now() - 5 * 60 * 1000, 60_000),
+            2_000_000_000,
+          );
+          refreshTimer = setTimeout(ensureSession, refreshInMs);
+        },
+        () => {
+          if (!live) return;
+          setGoogleSession(null);
+          setGoogleSessionFailed(true);
+        },
+      );
+    };
+
+    ensureSession();
+    return () => {
+      live = false;
+      if (refreshTimer !== null) clearTimeout(refreshTimer);
+    };
+  }, [usesGoogleSatellite, googleMapTilesApiKey]);
+
+  const basemapStyle = useMemo(() => {
+    if (usesGoogleSatellite) {
+      return googleSession ? googleSatelliteStyle(googleMapTilesApiKey, googleSession) : null;
+    }
+    return BASEMAP_PRESETS[presetId].style(basemap);
+  }, [usesGoogleSatellite, googleSession, googleMapTilesApiKey, presetId, basemap]);
 
   const hasClusterFeatures =
     Boolean(onPointClick) ||
@@ -197,16 +250,24 @@ export default function Map({
         <BoundsReporter onBoundsChange={onBoundsChange} />
         {process.env.NODE_ENV !== "production" && <DevMapHandle />}
         <BasemapStyle style={basemapStyle} />
-        <BasemapFailureNotice />
+        <BasemapFailureNotice failed={usesGoogleSatellite && googleSessionFailed} />
         <BasemapControl
           settings={basemap}
           adjustable={BASEMAP_PRESETS[presetId].adjustable}
+          googleSatellite={hasGoogleSatellite}
           overlaysLoading={overlaysLoading}
           onChange={setBasemap}
         />
         {goToControl && <GoToCoordinatesControl />}
         <NavigationControl position="bottom-left" showCompass={false} />
         <AttributionControl position="bottom-left" compact={false} />
+        {usesGoogleSatellite && googleSession && (
+          <GoogleSatelliteAttribution
+            apiKey={googleMapTilesApiKey}
+            sessionToken={googleSession.session}
+            embedded={embedded}
+          />
+        )}
         {(basemap.dailyImagery || basemap.fires) && (
           <SatelliteOverlays
             imagery={basemap.dailyImagery}

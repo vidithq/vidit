@@ -1,7 +1,7 @@
-import { act, render, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import { createExpression, featureFilter, validateStyleMin } from "@maplibre/maplibre-gl-style-spec";
 import type { FeatureCollection } from "geojson";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { apiFetch } from "@/test/apiStub";
 vi.mock("@/lib/api", () => import("@/test/apiStub"));
@@ -15,6 +15,8 @@ vi.mock("./maplibreWorker", () => ({}));
 
 import Map from "./Map";
 import PointMap from "./PointMap";
+import { saveBasemapSettings } from "./basemapSettings";
+import { clearGoogleTilesSessionCache, GOOGLE_SATELLITE_SOURCE } from "./googleTiles";
 import { PREVIEW_INTENT_MS } from "./MapPreviewCard";
 import { SiteLayers } from "./SiteLayers";
 import SiteMap from "./SiteMap";
@@ -311,5 +313,60 @@ describe("<Map> sites", () => {
       />,
     );
     expect(mapStub.sources.find((s) => s.id === "points")).toBeUndefined();
+  });
+});
+
+describe("<Map> Google Map Tiles satellite basemap", () => {
+  afterEach(() => {
+    saveBasemapSettings({ preset: "auto" });
+    clearGoogleTilesSessionCache();
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+  });
+
+  it("streams Google 2D satellite tiles and dynamic viewport copyright when configured", async () => {
+    vi.stubEnv("NEXT_PUBLIC_GOOGLE_MAP_TILES_API_KEY", "AIzaTestKey");
+    saveBasemapSettings({ preset: "satellite" });
+    vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            session: "sess-live",
+            expiry: String(Math.floor(Date.now() / 1000) + 3600),
+            tileWidth: 256,
+            tileHeight: 256,
+          }),
+          { status: 200 },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ copyright: "Map data ©2027 Google, Airbus" }), { status: 200 }),
+      );
+
+    render(<Map zoom={15} />);
+
+    await waitFor(() => expect(screen.getByText("Google Maps")).toBeInTheDocument());
+    await waitFor(() =>
+      expect(screen.getByText("Map data ©2027 Google, Airbus")).toBeInTheDocument(),
+    );
+
+    const appliedStyle = fakeMap.setStyle.mock.calls.at(-1)?.[0] as {
+      sources?: Record<string, { tiles?: string[] }>;
+    };
+    expect(appliedStyle?.sources?.[GOOGLE_SATELLITE_SOURCE]?.tiles).toEqual([
+      "https://tile.googleapis.com/v1/2dtiles/{z}/{x}/{y}?session=sess-live&key=AIzaTestKey",
+    ]);
+  });
+
+  it("shows the basemap failure notice when Google session creation fails", async () => {
+    vi.stubEnv("NEXT_PUBLIC_GOOGLE_MAP_TILES_API_KEY", "AIzaBadKey");
+    saveBasemapSettings({ preset: "satellite" });
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(new Response("Forbidden", { status: 403 }));
+
+    render(<Map zoom={15} />);
+
+    await waitFor(() =>
+      expect(screen.getByText(/basemap provider does not respond/)).toBeInTheDocument(),
+    );
   });
 });

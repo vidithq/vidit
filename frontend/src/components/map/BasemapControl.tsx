@@ -19,34 +19,42 @@ import { MapPopoverControl } from "./MapPopoverControl";
 
 // Two rows, since six options overflow the panel: the Vidit styles, which take the label and layer
 // settings, then the third-party ones, drawn as published.
-const PRESET_ROWS: { label: string; options: SegmentedControlOption<BasemapPresetId>[] }[] = [
-  {
-    label: "Vidit basemaps",
-    options: [
-      { value: "auto", label: "Auto" },
-      { value: "vidit-dark", label: "Dark" },
-      { value: "vidit-light", label: "Light" },
-    ],
-  },
-  {
-    label: "Other basemaps",
-    options: [
-      { value: "streets", label: "Streets" },
-      { value: "terrain", label: "Terrain" },
-      { value: "satellite", label: "Satellite 2016" },
-    ],
-  },
-];
+function presetRows(
+  googleSatellite: boolean,
+): { label: string; options: SegmentedControlOption<BasemapPresetId>[] }[] {
+  return [
+    {
+      label: "Vidit basemaps",
+      options: [
+        { value: "auto", label: "Auto" },
+        { value: "vidit-dark", label: "Dark" },
+        { value: "vidit-light", label: "Light" },
+      ],
+    },
+    {
+      label: "Other basemaps",
+      options: [
+        { value: "streets", label: "Streets" },
+        { value: "terrain", label: "Terrain" },
+        { value: "satellite", label: googleSatellite ? "Satellite" : "Satellite 2016" },
+      ],
+    },
+  ];
+}
 
 // The `?` beside the heading explains the preset on show, since a `?` cannot sit in a segment.
-const PRESET_HELP: Record<BasemapPresetId, Concept> = {
-  auto: "basemap_auto",
-  "vidit-dark": "basemap_dark",
-  "vidit-light": "basemap_light",
-  streets: "basemap_streets",
-  terrain: "basemap_terrain",
-  satellite: "basemap_satellite",
-};
+function presetHelp(preset: BasemapPresetId, googleSatellite: boolean): Concept {
+  if (preset === "satellite" && googleSatellite) return "basemap_satellite_google";
+  const help: Record<BasemapPresetId, Concept> = {
+    auto: "basemap_auto",
+    "vidit-dark": "basemap_dark",
+    "vidit-light": "basemap_light",
+    streets: "basemap_streets",
+    terrain: "basemap_terrain",
+    satellite: "basemap_satellite",
+  };
+  return help[preset];
+}
 
 const LANGUAGE_OPTIONS: SegmentedControlOption<LabelLanguage>[] = [
   { value: "latin", label: "Latin" },
@@ -100,12 +108,15 @@ function SettingsGroup({ title, children }: { title: string; children: ReactNode
 export function BasemapControl({
   settings,
   adjustable,
+  googleSatellite = false,
   overlaysLoading = false,
   onChange,
 }: {
   settings: BasemapSettings;
   /** Whether the current preset takes the detail settings. */
   adjustable: boolean;
+  /** Whether the Satellite preset uses live Google Map Tiles rather than Sentinel-2 2016. */
+  googleSatellite?: boolean;
   /** Whether the daily imagery or the fire detections are still loading (`<SatelliteOverlays>`). */
   overlaysLoading?: boolean;
   onChange: (patch: Partial<BasemapSettings>) => void;
@@ -133,8 +144,8 @@ export function BasemapControl({
       {() => (
         <div className="max-h-[calc(100dvh-12rem)] space-y-2 overflow-y-auto">
           <div className="space-y-1.5">
-            <FieldLabel label="Basemap" concept={PRESET_HELP[settings.preset]} />
-            {PRESET_ROWS.map((row) => (
+            <FieldLabel label="Basemap" concept={presetHelp(settings.preset, googleSatellite)} />
+            {presetRows(googleSatellite).map((row) => (
               <SegmentedControl
                 key={row.label}
                 aria-label={row.label}

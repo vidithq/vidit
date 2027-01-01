@@ -60,4 +60,9 @@ describe("<BasemapFailureNotice>", () => {
     mapStub.fire("idle");
     expect(screen.queryByText(NOTICE)).toBeNull();
   });
+
+  it("shows the notice immediately when the caller reports a setup failure", () => {
+    render(<BasemapFailureNotice failed />);
+    expect(screen.getAllByRole("status").some((el) => NOTICE.test(el.textContent ?? ""))).toBe(true);
+  });
 });

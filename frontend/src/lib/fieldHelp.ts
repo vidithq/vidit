@@ -299,6 +299,11 @@ export const FIELD_HELP = {
     label: "What is the Satellite 2016 basemap?",
     sources: [MAP_SOURCES.sentinel2Cloudless],
   },
+  basemap_satellite_google: {
+    text: "Satellite and aerial imagery streamed directly from Google Map Tiles. Imagery dates vary by location.",
+    label: "What is the Satellite basemap?",
+    sources: [MAP_SOURCES.googleMapTiles],
+  },
   map_label_language: {
     text: "Latin: the name in Latin script. Local: the name used on the ground. Both: Latin over local.",
     label: "What is the label language?",

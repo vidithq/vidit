@@ -95,6 +95,23 @@ describe("<BasemapControl>", () => {
     expect(screen.getByRole("link", { name: "EOX Sentinel-2 cloudless" })).toBeInTheDocument();
   });
 
+  it("labels the Satellite preset for live Google Map Tiles when configured", () => {
+    const onChange = vi.fn();
+    render(
+      <BasemapControl
+        settings={{ ...SETTINGS, preset: "satellite" }}
+        adjustable={false}
+        googleSatellite
+        onChange={onChange}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Basemap" }));
+    expect(screen.getByRole("button", { name: "Satellite" })).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(screen.getByRole("button", { name: FIELD_HELP.basemap_satellite_google.label }));
+    expect(screen.getByRole("tooltip")).toHaveTextContent(FIELD_HELP.basemap_satellite_google.text);
+    expect(screen.getByRole("link", { name: "Google Map Tiles" })).toBeInTheDocument();
+  });
+
   it("puts a help button beside each setting with a source, outside its switch", () => {
     const onChange = open();
     for (const concept of [

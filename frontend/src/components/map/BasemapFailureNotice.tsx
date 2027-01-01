@@ -58,8 +58,8 @@ function useBasemapUnreachable(): boolean {
 
 /** A line over the map while its basemap's tile server does not answer, so a blank map says why.
  *  It takes no pointer event, so the map stays usable under it. */
-export function BasemapFailureNotice() {
-  const unreachable = useBasemapUnreachable();
+export function BasemapFailureNotice({ failed = false }: { failed?: boolean }) {
+  const unreachable = useBasemapUnreachable() || failed;
   return (
     <div
       role="status"

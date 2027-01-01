@@ -358,6 +358,7 @@ const config = [
       "src/lib/api.ts",
       "src/components/ui/MediaDownloadButton.tsx",
       "src/components/map/gibs.ts",
+      "src/components/map/googleTiles.ts",
       "src/app/_og/data.ts",
     ],
     rules: restrictSyntax(

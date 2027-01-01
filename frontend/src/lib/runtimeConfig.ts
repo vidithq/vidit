@@ -7,6 +7,7 @@ export interface PublicRuntimeConfig {
   legacyMediaHost: string;
   demoVideoUrl: string;
   legalHosts: string;
+  googleMapTilesApiKey: string;
 }
 
 declare global {
@@ -33,6 +34,7 @@ export function readServerRuntimeConfig(): PublicRuntimeConfig {
     legacyMediaHost: readEnv("NEXT_PUBLIC_LEGACY_MEDIA_HOST"),
     demoVideoUrl: readEnv("NEXT_PUBLIC_DEMO_VIDEO_URL"),
     legalHosts: readEnv("NEXT_PUBLIC_LEGAL_HOSTS"),
+    googleMapTilesApiKey: readEnv("NEXT_PUBLIC_GOOGLE_MAP_TILES_API_KEY"),
   };
 }
 
@@ -64,5 +66,6 @@ export function getRuntimeConfig(): PublicRuntimeConfig {
     legacyMediaHost: injected.legacyMediaHost?.trim() || fromEnv.legacyMediaHost,
     demoVideoUrl: injected.demoVideoUrl?.trim() || fromEnv.demoVideoUrl,
     legalHosts: injected.legalHosts?.trim() || fromEnv.legalHosts,
+    googleMapTilesApiKey: injected.googleMapTilesApiKey?.trim() || fromEnv.googleMapTilesApiKey,
   };
 }

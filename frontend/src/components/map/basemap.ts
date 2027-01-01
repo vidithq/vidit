@@ -315,7 +315,11 @@ export const BLANK_STYLE: StyleSpecification = {
 };
 
 /** A basemap of one raster source. MapLibre scales the source's last level past its `maxzoom`. */
-function rasterStyle(name: string, id: string, source: RasterSourceSpecification): StyleSpecification {
+export function rasterStyle(
+  name: string,
+  id: string,
+  source: RasterSourceSpecification,
+): StyleSpecification {
   return {
     version: 8,
     name,
