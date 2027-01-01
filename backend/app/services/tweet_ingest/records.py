@@ -19,8 +19,8 @@ PHOTO_CONTENT_TYPE = "image/jpeg"
 VIDEO_CONTENT_TYPE = "video/mp4"
 
 
-def best_mp4_url(variants: Any, *, bitrate_key: str) -> str | None:
-    """The highest-bitrate mp4 among a video's ``variants``, or ``None``.
+def mp4_urls_by_bitrate(variants: Any, *, bitrate_key: str) -> tuple[str, ...]:
+    """Every ``video/mp4`` variant URL sorted from highest to lowest bitrate.
 
     ``bitrate_key`` names the bitrate field: ``bit_rate`` in the X API,
     ``bitrate`` (serialised as a string) in an export.
@@ -32,15 +32,29 @@ def best_mp4_url(variants: Any, *, bitrate_key: str) -> str | None:
         except (TypeError, ValueError):
             return 0
 
-    best: dict[str, Any] | None = None
-    for variant in variants if isinstance(variants, list) else []:
-        if not isinstance(variant, dict) or variant.get("content_type") != "video/mp4":
-            continue
-        if not isinstance(variant.get("url"), str) or not variant["url"]:
-            continue
-        if best is None or bitrate(variant) > bitrate(best):
-            best = variant
-    return str(best["url"]) if best is not None else None
+    candidates = [
+        variant
+        for variant in (variants if isinstance(variants, list) else [])
+        if isinstance(variant, dict)
+        and variant.get("content_type") == "video/mp4"
+        and isinstance(variant.get("url"), str)
+        and variant["url"]
+    ]
+    candidates.sort(key=bitrate, reverse=True)
+    seen: set[str] = set()
+    ordered: list[str] = []
+    for variant in candidates:
+        url = str(variant["url"])
+        if url not in seen:
+            seen.add(url)
+            ordered.append(url)
+    return tuple(ordered)
+
+
+def best_mp4_url(variants: Any, *, bitrate_key: str) -> str | None:
+    """The highest-bitrate mp4 among a video's ``variants``, or ``None``."""
+    urls = mp4_urls_by_bitrate(variants, bitrate_key=bitrate_key)
+    return urls[0] if urls else None
 
 
 @dataclass(frozen=True)
@@ -57,6 +71,12 @@ class ParsedMedia:
     # source footage, images annotated screenshots). Do not assume one origin
     # maps to one bucket.
     origin: Literal["op", "quote"] = "op"
+    # Lower-bitrate trusted variants tried in order when ``remote_url`` exceeds the size cap.
+    fallback_urls: tuple[str, ...] = ()
+
+    @property
+    def candidate_urls(self) -> tuple[str, ...]:
+        return (self.remote_url, *self.fallback_urls)
 
     @property
     def content_type(self) -> str:

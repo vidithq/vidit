@@ -494,6 +494,11 @@ def test_fetch_post_reads_a_lookup_response():
         ("image", "https://pbs.twimg.com/media/SHOT.jpg"),
         ("video", "https://video.twimg.com/amplify_video/2/vid/avc1/480x852/high.mp4"),
     )
+    parsed = post.parsed_media("op")
+    assert parsed[0].fallback_urls == ()
+    assert parsed[1].fallback_urls == (
+        "https://video.twimg.com/amplify_video/2/vid/avc1/320x568/low.mp4",
+    )
     assert post.own_parent_id == "1650000000000000001"
     assert post.quoted_id == "1650000000000000002"
     # The full text's links, then the quote's permalink; the media wrapper is no link.

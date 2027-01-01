@@ -406,3 +406,68 @@ def test_archive_media_fetcher_rejects_path_traversal(tmp_path):
     fetch = archive_media_fetcher(archive)
     escaping = ParsedMedia(kind="image", remote_url="tweets_media/../../secret.png")
     assert fetch(escaping) is None
+
+
+def test_download_cdn_media_falls_back_to_smaller_video_variant(monkeypatch):
+    """An oversized 4K variant falls back to the highest lower-bitrate variant within max_video_size."""
+    import pytest
+
+    import app.services.tweet_ingest.archive as archive_mod
+    from app.config import settings
+    from app.services.tweet_ingest.errors import MediaTooLarge, TweetNotAccessible
+
+    monkeypatch.setattr(settings, "max_video_size", 32)
+    seen: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        seen.append(url)
+        if url.endswith("4k.mp4"):
+            # Declared Content-Length exceeds cap: rejected before buffering the body.
+            return httpx.Response(200, headers={"Content-Length": "165799217"}, content=b"x")
+        if url.endswith("1080p.mp4"):
+            # Chunked/undeclared oversized stream: rejected while streaming.
+            return httpx.Response(200, content=b"y" * 64)
+        return httpx.Response(200, content=b"720p-ok")
+
+    parsed = ParsedMedia(
+        kind="video",
+        remote_url="https://video.twimg.com/4k.mp4",
+        fallback_urls=(
+            "https://video.twimg.com/1080p.mp4",
+            "https://video.twimg.com/720p.mp4",
+        ),
+    )
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        data = archive_mod.download_cdn_media(parsed, client=client)
+
+    assert data == b"720p-ok"
+    assert seen == [
+        "https://video.twimg.com/4k.mp4",
+        "https://video.twimg.com/1080p.mp4",
+        "https://video.twimg.com/720p.mp4",
+    ]
+
+    # When every variant exceeds max_video_size, MediaTooLarge propagates.
+    all_too_big = ParsedMedia(
+        kind="video",
+        remote_url="https://video.twimg.com/4k.mp4",
+        fallback_urls=("https://video.twimg.com/1080p.mp4",),
+    )
+    with (
+        httpx.Client(transport=httpx.MockTransport(handler)) as client,
+        pytest.raises(MediaTooLarge),
+    ):
+        archive_mod.download_cdn_media(all_too_big, client=client)
+
+    # An untrusted fallback host is rejected before any fetch.
+    untrusted = ParsedMedia(
+        kind="video",
+        remote_url="https://video.twimg.com/4k.mp4",
+        fallback_urls=("https://evil.example/720p.mp4",),
+    )
+    with (
+        httpx.Client(transport=httpx.MockTransport(handler)) as client,
+        pytest.raises(TweetNotAccessible),
+    ):
+        archive_mod.download_cdn_media(untrusted, client=client)

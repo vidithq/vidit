@@ -16,6 +16,7 @@ from typing import Any
 
 import httpx
 
+from app.config import settings
 from app.services.storage import safe_local_path
 
 from . import telegram_api
@@ -187,18 +188,33 @@ def download_cdn_media(parsed: ParsedMedia, *, client: httpx.Client | None = Non
     """The bytes of a chased source media (absolute ``remote_url``).
 
     A Telegram post URL is a file of :func:`telegram_api.read_media`; anything else is on a CDN.
-    SSRF-guarded by ``is_trusted_media_url``. Streamed under
-    ``MEDIA_FETCH_MAX_BYTES`` so a CDN lying about size cannot OOM the worker.
-    A throttled or unreachable CDN is retried (:mod:`tweet_ingest.retry`) first.
+    SSRF-guarded by ``is_trusted_media_url``. Streamed under ``MEDIA_FETCH_MAX_BYTES`` (and
+    ``settings.max_video_size`` for videos) so an oversized variant cannot OOM the worker; when
+    ``parsed.fallback_urls`` carries lower-bitrate variants, an oversized variant falls back to
+    the next one. A throttled or unreachable CDN is retried (:mod:`tweet_ingest.retry`) first.
     """
     if telegram_api.enabled() and telegram_post_url(parsed.remote_url) is not None:
         return telegram_api.download(parsed.remote_url)
-    if not is_trusted_media_url(parsed.remote_url):
-        raise TweetNotAccessible("media URL is not on a trusted CDN")
-    return retrying(
-        lambda: _read_cdn_media(parsed.remote_url, client=client),
-        what=parsed.remote_url,
+    candidates = parsed.candidate_urls
+    for url in candidates:
+        if not is_trusted_media_url(url):
+            raise TweetNotAccessible("media URL is not on a trusted CDN")
+    max_bytes = (
+        min(MEDIA_FETCH_MAX_BYTES, settings.max_video_size)
+        if parsed.kind == "video"
+        else MEDIA_FETCH_MAX_BYTES
     )
+    last_too_large: MediaTooLarge | None = None
+    for url in candidates:
+        try:
+            return retrying(
+                lambda u=url: _read_cdn_media(u, max_bytes=max_bytes, client=client),
+                what=url,
+            )
+        except MediaTooLarge as exc:
+            last_too_large = exc
+    assert last_too_large is not None
+    raise last_too_large
 
 
 def fetch_cdn_media(
@@ -216,15 +232,29 @@ def fetch_cdn_media(
     return (media, parsed.content_type) if media else None
 
 
-def _stream_cdn_response(resp: httpx.Response) -> bytes:
+def _content_length(resp: httpx.Response) -> int | None:
+    raw = resp.headers.get("content-length")
+    if not raw:
+        return None
+    try:
+        value = int(raw.strip())
+    except ValueError:
+        return None
+    return value if value >= 0 else None
+
+
+def _stream_cdn_response(resp: httpx.Response, *, max_bytes: int) -> bytes:
     raise_if_busy(resp, who="cdn")
     if resp.status_code != 200:
         raise TweetNotAccessible(f"cdn returned {resp.status_code}")
+    declared = _content_length(resp)
+    if declared is not None and declared > max_bytes:
+        raise MediaTooLarge(f"cdn content-length {declared} over {max_bytes} bytes")
     buffer = bytearray()
     for chunk in resp.iter_bytes():
         buffer.extend(chunk)
-        if len(buffer) > MEDIA_FETCH_MAX_BYTES:
-            raise MediaTooLarge(f"cdn body over {MEDIA_FETCH_MAX_BYTES} bytes")
+        if len(buffer) > max_bytes:
+            raise MediaTooLarge(f"cdn body over {max_bytes} bytes")
     return bytes(buffer)
 
 
@@ -234,7 +264,7 @@ def _cdn_headers(url: str) -> dict[str, str] | None:
     return None
 
 
-def _read_cdn_media(url: str, *, client: httpx.Client | None = None) -> bytes:
+def _read_cdn_media(url: str, *, max_bytes: int, client: httpx.Client | None = None) -> bytes:
     """One streamed GET. Only throttling or an unreachable CDN raises an error that earns
     the retry."""
     headers = _cdn_headers(url)
@@ -244,9 +274,9 @@ def _read_cdn_media(url: str, *, client: httpx.Client | None = None) -> bytes:
                 httpx.Client(timeout=20.0) as own_client,
                 own_client.stream("GET", url, headers=headers) as resp,
             ):
-                return _stream_cdn_response(resp)
+                return _stream_cdn_response(resp, max_bytes=max_bytes)
         with client.stream("GET", url, headers=headers, timeout=20.0) as resp:
-            return _stream_cdn_response(resp)
+            return _stream_cdn_response(resp, max_bytes=max_bytes)
 
 
 def archive_media_fetcher(
