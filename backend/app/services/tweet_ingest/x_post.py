@@ -26,8 +26,8 @@ from .records import (
     ParsedMedia,
     SourceLink,
     SourcePost,
-    best_mp4_url,
     extract_source_links,
+    mp4_urls_by_bitrate,
 )
 from .retry import retrying
 from .urls import is_trusted_media_url
@@ -86,9 +86,19 @@ class XPost:
     own_parent_id: str | None
     quoted_id: str | None
     links: tuple[SourceLink, ...]
+    # Lower-bitrate trusted MP4 variants per entry in ``media`` (empty for photos).
+    media_fallbacks: tuple[tuple[str, ...], ...] = ()
 
     def parsed_media(self, origin: Literal["op", "quote"]) -> list[ParsedMedia]:
-        return [ParsedMedia(kind=kind, remote_url=url, origin=origin) for kind, url in self.media]
+        return [
+            ParsedMedia(
+                kind=kind,
+                remote_url=url,
+                origin=origin,
+                fallback_urls=self.media_fallbacks[idx] if idx < len(self.media_fallbacks) else (),
+            )
+            for idx, (kind, url) in enumerate(self.media)
+        ]
 
 
 def fetch_post(tweet_id: str, *, client: httpx.Client | None = None) -> XPost:
@@ -174,9 +184,12 @@ def _author(post: dict[str, Any], includes: dict[str, Any]) -> str | None:
     return None
 
 
-def _media(post: dict[str, Any], includes: dict[str, Any]) -> tuple[tuple[MediaKind, str], ...]:
-    """The post's media in its declared order: a photo's ``url``, a video's or
-    gif's best mp4 variant. An entry with neither, or off the trusted hosts, is dropped."""
+def _media(
+    post: dict[str, Any], includes: dict[str, Any]
+) -> tuple[tuple[tuple[MediaKind, str], ...], tuple[tuple[str, ...], ...]]:
+    """The post's media in its declared order: a photo's ``url``, or a video's/gif's
+    highest-bitrate mp4 variant alongside its lower-bitrate fallbacks. Entries off the
+    trusted hosts are dropped."""
     attachments = post.get("attachments")
     keys = attachments.get("media_keys") if isinstance(attachments, dict) else None
     entries = includes.get("media")
@@ -186,20 +199,26 @@ def _media(post: dict[str, Any], includes: dict[str, Any]) -> tuple[tuple[MediaK
         if isinstance(entry, dict)
     }
     out: list[tuple[MediaKind, str]] = []
+    fallbacks: list[tuple[str, ...]] = []
     for key in keys if isinstance(keys, list) else []:
         entry = by_key.get(key)
         if entry is None:
             continue
-        kind: MediaKind
         if entry.get("type") == "photo":
-            kind, url = "image", entry.get("url")
+            url = entry.get("url")
+            if isinstance(url, str) and url and is_trusted_media_url(url):
+                out.append(("image", url))
+                fallbacks.append(())
         elif entry.get("type") in ("video", "animated_gif"):
-            kind, url = "video", best_mp4_url(entry.get("variants"), bitrate_key="bit_rate")
-        else:
-            continue
-        if isinstance(url, str) and url and is_trusted_media_url(url):
-            out.append((kind, url))
-    return tuple(out)
+            urls = tuple(
+                u
+                for u in mp4_urls_by_bitrate(entry.get("variants"), bitrate_key="bit_rate")
+                if is_trusted_media_url(u)
+            )
+            if urls:
+                out.append(("video", urls[0]))
+                fallbacks.append(urls[1:])
+    return tuple(out), tuple(fallbacks)
 
 
 def _links(post: dict[str, Any], note: Any) -> tuple[SourceLink, ...]:
@@ -221,15 +240,17 @@ def _map_post(tweet_id: str, post: dict[str, Any], includes: dict[str, Any]) -> 
     full_text = note.get("text") if isinstance(note, dict) else None
     author_id = post.get("author_id")
     own_reply = isinstance(author_id, str) and post.get("in_reply_to_user_id") == author_id
+    media, media_fallbacks = _media(post, includes)
     return XPost(
         post_id=tweet_id,
         author=_author(post, includes),
         text=full_text if isinstance(full_text, str) else _str(post.get("text")),
         created_at=_str(post.get("created_at")),
-        media=_media(post, includes),
+        media=media,
         own_parent_id=referenced_post_id(post, "replied_to") if own_reply else None,
         quoted_id=referenced_post_id(post, "quoted"),
         links=_links(post, note),
+        media_fallbacks=media_fallbacks,
     )
 
 
