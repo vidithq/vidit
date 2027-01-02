@@ -7,6 +7,7 @@ export interface PublicRuntimeConfig {
   legacyMediaHost: string;
   demoVideoUrl: string;
   legalHosts: string;
+  mapboxAccessToken: string;
 }
 
 declare global {
@@ -33,6 +34,7 @@ export function readServerRuntimeConfig(): PublicRuntimeConfig {
     legacyMediaHost: readEnv("NEXT_PUBLIC_LEGACY_MEDIA_HOST"),
     demoVideoUrl: readEnv("NEXT_PUBLIC_DEMO_VIDEO_URL"),
     legalHosts: readEnv("NEXT_PUBLIC_LEGAL_HOSTS"),
+    mapboxAccessToken: readEnv("NEXT_PUBLIC_MAPBOX_ACCESS_TOKEN"),
   };
 }
 
@@ -64,5 +66,6 @@ export function getRuntimeConfig(): PublicRuntimeConfig {
     legacyMediaHost: injected.legacyMediaHost?.trim() || fromEnv.legacyMediaHost,
     demoVideoUrl: injected.demoVideoUrl?.trim() || fromEnv.demoVideoUrl,
     legalHosts: injected.legalHosts?.trim() || fromEnv.legalHosts,
+    mapboxAccessToken: injected.mapboxAccessToken?.trim() || fromEnv.mapboxAccessToken,
   };
 }

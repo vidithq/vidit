@@ -58,7 +58,7 @@ describe("CoordinateInputs", () => {
     render(<CoordinateInputs {...baseProps} lat="48.015883" lng="37.802411" />);
     expect(screen.getByRole("link", { name: /View on Maps/ })).toHaveAttribute(
       "href",
-      "https://www.google.com/maps?q=48.015883,37.802411"
+      "https://www.google.com/maps?q=48.015883,37.802411&t=k"
     );
     expect(screen.getByRole("link", { name: /View on Maps/ })).toHaveAttribute(
       "rel",

@@ -95,6 +95,23 @@ describe("<BasemapControl>", () => {
     expect(screen.getByRole("link", { name: "EOX Sentinel-2 cloudless" })).toBeInTheDocument();
   });
 
+  it("labels the Satellite preset for Mapbox Satellite when configured", () => {
+    const onChange = vi.fn();
+    render(
+      <BasemapControl
+        settings={{ ...SETTINGS, preset: "satellite" }}
+        adjustable={false}
+        mapboxSatellite
+        onChange={onChange}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Basemap" }));
+    expect(screen.getByRole("button", { name: "Satellite" })).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(screen.getByRole("button", { name: FIELD_HELP.basemap_satellite_mapbox.label }));
+    expect(screen.getByRole("tooltip")).toHaveTextContent(FIELD_HELP.basemap_satellite_mapbox.text);
+    expect(screen.getByRole("link", { name: "Mapbox Satellite" })).toBeInTheDocument();
+  });
+
   it("puts a help button beside each setting with a source, outside its switch", () => {
     const onChange = open();
     for (const concept of [

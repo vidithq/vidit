@@ -345,6 +345,23 @@ const SATELLITE_STYLE = rasterStyle("Sentinel-2 cloudless 2016", "s2cloudless-20
     '<a href="https://s2maps.eu" target="_blank">Sentinel-2 cloudless 2016</a> by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2016), <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank">CC BY 4.0</a>',
 });
 
+export const MAPBOX_SATELLITE_SOURCE = "mapbox-satellite";
+
+/** Sub-meter satellite basemap streamed directly from the Mapbox Raster Tiles API when
+ *  `NEXT_PUBLIC_MAPBOX_ACCESS_TOKEN` is configured. */
+export function mapboxSatelliteStyle(accessToken: string): StyleSpecification {
+  return rasterStyle("Mapbox Satellite", MAPBOX_SATELLITE_SOURCE, {
+    type: "raster",
+    tiles: [
+      `https://api.mapbox.com/v4/mapbox.satellite/{z}/{x}/{y}@2x.jpg90?access_token=${encodeURIComponent(accessToken)}`,
+    ],
+    tileSize: 256,
+    maxzoom: 22,
+    attribution:
+      '<a href="https://www.mapbox.com/about/maps/" target="_blank">&copy; Mapbox</a> <a href="https://www.maxar.com/" target="_blank">&copy; Maxar</a> <a href="https://www.mapbox.com/map-feedback/" target="_blank">Improve this map</a>',
+  });
+}
+
 export const BASEMAP_PRESET_IDS = [
   "auto",
   "vidit-dark",

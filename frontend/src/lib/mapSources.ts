@@ -11,6 +11,7 @@ export const MAP_SOURCES = {
   },
   openTopoMap: { name: "OpenTopoMap", href: "https://opentopomap.org/about" },
   sentinel2Cloudless: { name: "EOX Sentinel-2 cloudless", href: "https://cloudless.eox.at/" },
+  mapboxSatellite: { name: "Mapbox Satellite", href: "https://www.mapbox.com/maps/satellite" },
   terrainTiles: { name: "Terrain Tiles", href: "https://registry.opendata.aws/terrain-tiles/" },
   nasaGibs: {
     name: "NASA GIBS",

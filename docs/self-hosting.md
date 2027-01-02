@@ -250,6 +250,7 @@ The frontend reads instance configuration from its runtime environment and injec
 | `NEXT_PUBLIC_LEGACY_MEDIA_HOST` | Runtime | No | Empty | Optional second bare media hostname accepted alongside `NEXT_PUBLIC_MEDIA_HOST` during a media host migration. |
 | `NEXT_PUBLIC_DEMO_VIDEO_URL` | Runtime | No | Empty | Landing-page demo video URL (embed URL or direct video file). When unset, the landing page shows a static placeholder. |
 | `NEXT_PUBLIC_LEGAL_HOSTS` | Runtime | No | Empty | Optional JSON array of hosting providers displayed on `/legal` (`[{ name, role, address, site? }]`). When unset or invalid JSON, `/legal` displays a generic operator-configured notice. Valid `http` or `https` `site` URLs open in one click via `OutboundLink`. |
+| `NEXT_PUBLIC_MAPBOX_ACCESS_TOKEN` | Runtime | No | Empty | Optional Mapbox public access token (`pk.*`) for the Satellite basemap preset. Restrict the token to your deployment's URLs and raster tile reads only. Tiles stream directly in the browser without server-side caching. When unset, Satellite uses EOX Sentinel-2 cloudless 2016. |
 | `NEXT_PUBLIC_BUILD_VERSION` | Build | No | `git describe` or `dev` | Version string shown in the application version badge. |
 | `PORT` | Runtime | No | `3000` | Listen port for the standalone Node.js server (`server.js`). |
 | `HOSTNAME` | Runtime | No | `0.0.0.0` | Bind address for the standalone Node.js server. |
