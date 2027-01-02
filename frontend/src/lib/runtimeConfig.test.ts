@@ -17,6 +17,7 @@ describe("runtimeConfig", () => {
     vi.stubEnv("NEXT_PUBLIC_LEGACY_MEDIA_HOST", "old.example.test");
     vi.stubEnv("NEXT_PUBLIC_DEMO_VIDEO_URL", "https://media.example.test/demo.mp4");
     vi.stubEnv("NEXT_PUBLIC_LEGAL_HOSTS", '[{"name":"Host","role":"R","address":"A"}]');
+    vi.stubEnv("NEXT_PUBLIC_MAPBOX_ACCESS_TOKEN", "  pk.test-token  ");
 
     expect(readServerRuntimeConfig()).toEqual({
       apiUrl: "https://api.example.test/api/v1",
@@ -24,6 +25,7 @@ describe("runtimeConfig", () => {
       legacyMediaHost: "old.example.test",
       demoVideoUrl: "https://media.example.test/demo.mp4",
       legalHosts: '[{"name":"Host","role":"R","address":"A"}]',
+      mapboxAccessToken: "pk.test-token",
     });
   });
 
@@ -47,6 +49,7 @@ describe("runtimeConfig", () => {
       legacyMediaHost: "",
       demoVideoUrl: "",
       legalHosts: '</script><script>alert("x")</script>&\u2028\u2029',
+      mapboxAccessToken: "",
     });
 
     expect(serialized).not.toContain("<");

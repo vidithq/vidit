@@ -20,6 +20,8 @@ import {
   DEFAULT_BASEMAP_OPTIONS,
   isOverlaySource,
   LOW_ZOOM,
+  MAPBOX_SATELLITE_SOURCE,
+  mapboxSatelliteStyle,
   resolvePreset,
   VIDIT_STYLES,
   type BasemapOptions,
@@ -362,6 +364,27 @@ describe("basemap presets", () => {
     const credit = new DOMParser().parseFromString(source.attribution, "text/html").body.textContent ?? "";
     expect(credit).toContain("EOX IT Services GmbH");
     expect(credit).toContain("CC BY 4.0");
+  });
+
+  it("builds a valid Mapbox Satellite raster style with attribution when a token is set", () => {
+    const style = mapboxSatelliteStyle("pk.abc+123");
+    expect(validateStyleMin(style)).toEqual([]);
+    const source = style.sources[MAPBOX_SATELLITE_SOURCE] as {
+      type: string;
+      tiles: string[];
+      tileSize: number;
+      maxzoom: number;
+      attribution: string;
+    };
+    expect(source.type).toBe("raster");
+    expect(source.tileSize).toBe(256);
+    expect(source.maxzoom).toBe(22);
+    expect(source.tiles).toEqual([
+      "https://api.mapbox.com/v4/mapbox.satellite/{z}/{x}/{y}@2x.jpg90?access_token=pk.abc%2B123",
+    ]);
+    const credit = new DOMParser().parseFromString(source.attribution, "text/html").body.textContent ?? "";
+    expect(credit).toContain("Mapbox");
+    expect(credit).toContain("Maxar");
   });
 });
 

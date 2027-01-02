@@ -1,7 +1,7 @@
 import { act, render, waitFor } from "@testing-library/react";
 import { createExpression, featureFilter, validateStyleMin } from "@maplibre/maplibre-gl-style-spec";
 import type { FeatureCollection } from "geojson";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { apiFetch } from "@/test/apiStub";
 vi.mock("@/lib/api", () => import("@/test/apiStub"));
@@ -15,6 +15,8 @@ vi.mock("./maplibreWorker", () => ({}));
 
 import Map from "./Map";
 import PointMap from "./PointMap";
+import { MAPBOX_SATELLITE_SOURCE } from "./basemap";
+import { saveBasemapSettings } from "./basemapSettings";
 import { PREVIEW_INTENT_MS } from "./MapPreviewCard";
 import { SiteLayers } from "./SiteLayers";
 import SiteMap from "./SiteMap";
@@ -311,5 +313,26 @@ describe("<Map> sites", () => {
       />,
     );
     expect(mapStub.sources.find((s) => s.id === "points")).toBeUndefined();
+  });
+});
+
+describe("<Map> Mapbox Satellite basemap", () => {
+  afterEach(() => {
+    saveBasemapSettings({ preset: "auto" });
+    vi.unstubAllEnvs();
+  });
+
+  it("uses Mapbox Satellite tiles when NEXT_PUBLIC_MAPBOX_ACCESS_TOKEN is configured", () => {
+    vi.stubEnv("NEXT_PUBLIC_MAPBOX_ACCESS_TOKEN", "pk.live-token");
+    saveBasemapSettings({ preset: "satellite" });
+
+    render(<Map zoom={15} />);
+
+    const appliedStyle = fakeMap.setStyle.mock.calls.at(-1)?.[0] as {
+      sources?: Record<string, { tiles?: string[] }>;
+    };
+    expect(appliedStyle?.sources?.[MAPBOX_SATELLITE_SOURCE]?.tiles).toEqual([
+      "https://api.mapbox.com/v4/mapbox.satellite/{z}/{x}/{y}@2x.jpg90?access_token=pk.live-token",
+    ]);
   });
 });

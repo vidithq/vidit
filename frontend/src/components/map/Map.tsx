@@ -5,11 +5,18 @@ import MapGL, { AttributionControl, NavigationControl, useMap } from "react-map-
 import "maplibre-gl/dist/maplibre-gl.css";
 import type { StyleSpecification } from "maplibre-gl";
 
+import { getRuntimeConfig } from "@/lib/runtimeConfig";
 import { useTheme } from "@/lib/theme";
 import type { CoordinatePair } from "@/lib/coordinates";
 import type { MapBounds } from "@/lib/viewport";
 import type { MapPoint } from "@/types";
-import { BASEMAP_PRESETS, BLANK_STYLE, carryOverlays, resolvePreset } from "./basemap";
+import {
+  BASEMAP_PRESETS,
+  BLANK_STYLE,
+  carryOverlays,
+  mapboxSatelliteStyle,
+  resolvePreset,
+} from "./basemap";
 import { useBasemapSettings } from "./basemapSettings";
 import { BasemapControl } from "./BasemapControl";
 import { BasemapFailureNotice } from "./BasemapFailureNotice";
@@ -136,7 +143,15 @@ export default function Map({
   const [overlaysLoading, setOverlaysLoading] = useState(false);
   const presetId = resolvePreset(basemap.preset, theme);
   const { brightness } = BASEMAP_PRESETS[presetId];
-  const basemapStyle = useMemo(() => BASEMAP_PRESETS[presetId].style(basemap), [presetId, basemap]);
+  const mapboxAccessToken = getRuntimeConfig().mapboxAccessToken;
+  const hasMapboxSatellite = mapboxAccessToken.length > 0;
+  const basemapStyle = useMemo(
+    () =>
+      presetId === "satellite" && hasMapboxSatellite
+        ? mapboxSatelliteStyle(mapboxAccessToken)
+        : BASEMAP_PRESETS[presetId].style(basemap),
+    [presetId, hasMapboxSatellite, mapboxAccessToken, basemap],
+  );
 
   const hasClusterFeatures =
     Boolean(onPointClick) ||
@@ -201,6 +216,7 @@ export default function Map({
         <BasemapControl
           settings={basemap}
           adjustable={BASEMAP_PRESETS[presetId].adjustable}
+          mapboxSatellite={hasMapboxSatellite}
           overlaysLoading={overlaysLoading}
           onChange={setBasemap}
         />

@@ -156,7 +156,7 @@ export function formatCoordinates(lat: number, lng: number, decimals = 6): strin
 /** The least zoom a typed coordinate lands at on the map, where roads and buildings read. */
 export const GO_TO_ZOOM = 14;
 
-/** External map link for checking a point against satellite imagery. */
+/** External map link opening Google Maps in satellite view at the coordinate. */
 export function mapsUrl(lat: number, lng: number): string {
-  return `https://www.google.com/maps?q=${lat},${lng}`;
+  return `https://www.google.com/maps?q=${lat},${lng}&t=k`;
 }

@@ -177,7 +177,7 @@ flowchart BT
   end
 ```
 
-**Basemap.** Vidit Dark and Light fork OpenFreeMap (`components/map/styles/LICENSE`). Each preset declares its brightness so point selection halos adapt to the basemap rather than the app theme. Satellite names its capture year so readers do not confuse it with current imagery.
+**Basemap.** Vidit Dark and Light fork OpenFreeMap (`components/map/styles/LICENSE`). Each preset declares its brightness so point selection halos adapt to the basemap rather than the app theme. Satellite streams Mapbox Satellite raster tiles directly in the browser when `NEXT_PUBLIC_MAPBOX_ACCESS_TOKEN` is configured, and falls back to EOX Sentinel-2 cloudless 2016 (naming its capture year) otherwise.
 
 - **Sparse labels & Latin priority:** low-zoom views label only countries and capitals; labels prefer Latin names and fall back to local script.
 - **Overlays & resilience:** military, airport, and fire overlays take non-accent `MAP_LAYER_COLORS`; an unreachable tile server shows an inline warning without blocking map interaction; `carryOverlays` preserves active overlays across style swaps.

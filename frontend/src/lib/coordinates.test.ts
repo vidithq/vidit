@@ -236,9 +236,9 @@ describe("formatCoordinates", () => {
 });
 
 describe("mapsUrl", () => {
-  it("builds the external map link", () => {
+  it("builds the external map link in satellite view", () => {
     expect(mapsUrl(48.015883, 37.802411)).toBe(
-      "https://www.google.com/maps?q=48.015883,37.802411"
+      "https://www.google.com/maps?q=48.015883,37.802411&t=k"
     );
   });
 });
